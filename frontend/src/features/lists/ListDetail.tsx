@@ -1809,15 +1809,8 @@ export function ListDetail({
               className={`relative z-10 -mt-4 -mb-4 dense:-my-2 dense:min-h-9 ${hasChecked ? "" : "invisible"}`}
               onToggle={() => setShowChecked((shown) => !shown)}
             />
-            {/* SC-07-11・D-106：持ち物やチェック済みの空グループがすべて隠れた場合に案内する。
-              未チェックの空リストは追加行で分かるので、案内文を出さない。 */}
-            {(items.length > 0 || groups.some((group) => group.is_checked)) &&
-              visibleItems.length === 0 &&
-              visibleGroups.length === 0 && (
-                <p>
-                  すべてチェック済みです。上の「チェック済みを表示」をオンにすると確認できます。
-                </p>
-              )}
+            {/* SC-07-11・D-101（利用者の指示）：全部チェック済みで何も見えなくなっても案内の文は出さない。
+              すぐ上の「チェック済みを表示（n件）」で隠していることが分かり、文が重なるため */}
             <DndContext
               id={dndId}
               sensors={sensors}
