@@ -48,11 +48,31 @@ export function publicListDetailHref(
   return `${PUBLIC_LISTS_PATH}/${id}?${new URLSearchParams({ from })}`;
 }
 
+// D-136：自分のリストの内容（SC-07）。チェック済みの表示（show_checked）と開いた元のまとめ表示（from）だけを添えられる
+const OWN_LIST_PATH = /^\/lists\/[1-9][0-9]*(\?[A-Za-z0-9_=&-]*)?$/;
+
+/**
+ * D-136（利用者の指示）：SC-07 の「…」の「公開ページを見る」から開く公開リスト詳細。「←」でそのリストへ戻す。
+ */
+export function publicListDetailFromListHref(
+  id: number,
+  listPath: string,
+): string {
+  return `${PUBLIC_LISTS_PATH}/${id}?${new URLSearchParams({ from: listPath })}`;
+}
+
+/**
+ * 公開リスト詳細（SC-11）の「←」の行き先。公開リスト一覧（検索条件つき）か、「公開ページを見る」で開いた自分のリスト。
+ * それ以外の値は、外のサイトへ移らないよう公開リスト一覧にする。
+ */
 export function publicListBackHref(
   from: string | string[] | undefined,
 ): string {
   const path = safeNextPath(from);
-  return path === PUBLIC_LISTS_PATH || path?.startsWith(`${PUBLIC_LISTS_PATH}?`)
+  if (path === null) return PUBLIC_LISTS_PATH;
+  return path === PUBLIC_LISTS_PATH ||
+    path.startsWith(`${PUBLIC_LISTS_PATH}?`) ||
+    OWN_LIST_PATH.test(path)
     ? path
     : PUBLIC_LISTS_PATH;
 }

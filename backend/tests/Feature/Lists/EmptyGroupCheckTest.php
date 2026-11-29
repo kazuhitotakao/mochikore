@@ -150,9 +150,9 @@ class EmptyGroupCheckTest extends ListApiTestCase
 
     public function test_公開と整理には空グループの記録を返さずコピー先も未チェック(): void
     {
-        $this->list->forceFill(['is_public' => true])->save();
         $this->group->update(['is_checked' => true]);
         PackingListItem::factory()->for($this->list)->create();
+        $this->publish($this->list);
         $this->getJson("/api/public/lists/{$this->list->id}")->assertOk()->assertJsonMissingPath('data.groups.0.is_checked');
         $this->actingAsUser($this->user)->getJson("/api/lists/{$this->list->id}/grouping")
             ->assertOk()->assertJsonMissingPath('data.groups.0.is_checked');

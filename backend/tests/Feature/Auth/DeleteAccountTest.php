@@ -50,12 +50,12 @@ class DeleteAccountTest extends TestCase
     {
         $other = User::factory()->create();
         $user = User::factory()->create(['password' => 'Password1!', 'pending_email' => $other->email]);
-        $list = PackingList::factory()->for($user)->create(['is_public' => true]);
+        $list = $this->publish(PackingList::factory()->for($user)->create());
         $group = PackingListGroup::factory()->for($list)->create();
         $item = PackingListItem::factory()->for($list)->create(['group_id' => $group->id, 'is_checked' => true]);
         $deletedItem = PackingListItem::factory()->for($list)->create(['deleted_at' => now()]);
         $report = ListReport::create(['packing_list_id' => $list->id, 'reason' => 'other']);
-        $original = PackingList::factory()->for($other)->create(['is_public' => true]);
+        $original = $this->publish(PackingList::factory()->for($other)->create());
         $ownCopy = PackingList::factory()->for($user)->create(['source_list_id' => $original->id]);
         $otherCopy = PackingList::factory()->for($other)->create(['source_list_id' => $list->id]);
         $copyGroup = PackingListGroup::factory()->for($otherCopy)->create();

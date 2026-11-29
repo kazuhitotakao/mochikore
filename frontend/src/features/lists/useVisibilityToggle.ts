@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
-import type { PackingList } from "@/types/api";
+import type { ListVisibilityResult } from "@/types/api";
 import { visibilityErrorMessage } from "./visibility";
 
 // D-85：公開する前の準備（SC-06 の未保存の入力の保存）の結果
@@ -24,14 +24,17 @@ type Options = {
   beforePublish?: () => Promise<BeforePublishResult>;
   // 切り替えを始めるとき（前の通知・エラーを消すため）
   onStart?: () => void;
-  // API-14 が成功した後、保存できた値で呼ぶ
-  onChanged: (isPublic: boolean) => void;
+  // API-14 が成功した後、保存できた値（公開中か・公開内容の日付）で呼ぶ
+  onChanged: (result: ListVisibilityResult) => void;
+  // D-136：API-73 で公開内容を更新できた後、保存できた値で呼ぶ
+  onRefreshed: (result: ListVisibilityResult) => void;
   // 403 list_moderated：運営により非公開になっていた
   onModerated: () => void;
 };
 
 /**
- * 公開・非公開の切り替え（F-08・API-14）。リスト編集（SC-06）と自分のリストの内容（SC-07）で同じ動きにする（D-73）。
+ * 公開・非公開の切り替え（F-08・API-14）と公開内容の更新（API-73、D-136）。リスト編集（SC-06）と自分のリストの内容（SC-07）で同じ動きにする（D-73）。
+ * ・公開するとそのときの内容が公開され、後で変えても公開内容は変わらない。「公開内容を更新」で置き換える（D-136）。
  * ・公開にするときだけ確認し（D-42）、非公開に戻すときは確認せずすぐ送る。
  * ・送信中は連打を受け付けない。成功してから画面の公開状態を変える。
  * ・公開の失敗は確認の中に、非公開の失敗はスイッチの下に理由を出す。
@@ -44,6 +47,7 @@ export function useVisibilityToggle({
   beforePublish,
   onStart,
   onChanged,
+  onRefreshed,
   onModerated,
 }: Options) {
   const router = useRouter();
@@ -52,6 +56,8 @@ export function useVisibilityToggle({
   const [sending, setSending] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // D-136：「公開内容を更新」の確認を出しているか
+  const [refreshConfirming, setRefreshConfirming] = useState(false);
   // 状態の反映を待たずに二重送信を防ぐ
   const inFlight = useRef(false);
 
@@ -83,12 +89,12 @@ export function useVisibilityToggle({
         saved = prepared.saved;
       }
 
-      const result = await clientApi<Pick<PackingList, "is_public">>(
+      const result = await clientApi<ListVisibilityResult>(
         `/lists/${listId}/visibility`,
         { method: "PATCH", body: { is_public: next } },
       );
       setConfirming(false);
-      onChanged(result.is_public);
+      onChanged(result);
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       // 共通9・D-43：ほかの画面で先に削除されていたら、読み直して「ページが見つかりません」にする
@@ -117,14 +123,79 @@ export function useVisibilityToggle({
     }
   }
 
+  // D-136：公開内容を、今のリストの内容で置き換える（API-73）。確認してから送り、失敗は確認の中に出す。
+  // 公開していなかった（別の画面で非公開にした）ときは404なので、読み直して今の状態を出す
+  function requestRefresh() {
+    if (blocked || inFlight.current) return;
+    setError(null);
+    setDialogError(null);
+    onStart?.();
+    setRefreshConfirming(true);
+  }
+
+  async function sendRefresh() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    setDialogError(null);
+    let saved = false;
+
+    try {
+      // SC-06：未保存の入力があれば、先に保存してから今の内容で置き換える（D-85 と同じ）
+      if (beforePublish) {
+        const prepared = await beforePublish();
+        if (!prepared.proceed) {
+          if (prepared.error) setDialogError(prepared.error);
+          else setRefreshConfirming(false);
+          return;
+        }
+        saved = prepared.saved;
+      }
+
+      const result = await clientApi<ListVisibilityResult>(
+        `/lists/${listId}/public-content`,
+        { method: "PUT" },
+      );
+      setRefreshConfirming(false);
+      onRefreshed(result);
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return;
+      if (failure instanceof ApiError && failure.status === 404) {
+        setRefreshConfirming(false);
+        router.refresh();
+        return;
+      }
+      const message =
+        (saved ? "変更内容は保存しました。" : "") +
+        visibilityErrorMessage(failure, "refresh");
+      if (failure instanceof ApiError && failure.code === "list_moderated") {
+        onModerated();
+        if (saved) setDialogError(message);
+        else setRefreshConfirming(false);
+      } else {
+        setDialogError(message);
+      }
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
+  }
+
   return {
     confirming,
+    refreshConfirming,
     sending,
     dialogError,
     error,
     toggle,
     confirmPublish: () => void send(true),
     cancelPublish: () => setConfirming(false),
+    requestRefresh,
+    confirmRefresh: () => void sendRefresh(),
+    cancelRefresh: () => {
+      setRefreshConfirming(false);
+      setDialogError(null);
+    },
   };
 }
 

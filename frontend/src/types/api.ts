@@ -49,13 +49,13 @@ export type PackingListSummary = {
   updated_at: string;
 };
 
-// API-15。公開一覧では作成者・件数・本人のチェックを扱わない（D-63）
+// API-15。公開一覧では作成者・件数・本人のチェックを扱わない（D-63）。
+// 日時（公開リストは最初に公開した日時 published_at、限定公開のリンクは作成日時 created_at、D-136）は画面で使わない
 export type PublicPackingListSummary = {
   id: number;
   title: string;
   description: string | null;
   category: CategorySummary;
-  created_at: string;
 };
 
 export type PaginatedResponse<T> = {
@@ -177,7 +177,7 @@ export type GroupFromItemUndoResult = {
   item: PackingListItem;
 };
 
-// API-12 持ち物の削除。最後の1件を消すと非公開になることがある（D-51）
+// API-12 持ち物の削除。is_public は親リストの公開状態（D-136で、削除しても変わらない）
 export type ItemDeleteResult = {
   is_public: boolean;
 };
@@ -188,9 +188,15 @@ export type ItemImportResult = {
   count: number;
 };
 
-// API-51・52 選んだ持ち物を別のリストへコピー・移動した結果（D-118）。is_public は元のリストの公開状態（D-51）
+// API-51・52 選んだ持ち物を別のリストへコピー・移動した結果（D-118）。is_public は元のリストの公開状態（D-136で、移しても変わらない）
 export type ItemTransferResult = ItemImportResult & {
   is_public: boolean;
+};
+
+// API-14・73 公開・非公開の切り替えと公開内容の更新の結果（D-136）
+export type ListVisibilityResult = {
+  is_public: boolean;
+  public_updated_at: string | null;
 };
 
 // API-07 自分のリストの内容。削除済みの持ち物は含まない
@@ -198,6 +204,8 @@ export type PackingListDetail = PackingList & {
   grouping_revision: number;
   // D-114：限定公開のリンク（32文字の英数字）。本人用の取得にだけ含め、なければ null
   share_token: string | null;
+  // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
+  public_updated_at: string | null;
   // D-119：is_owner は自分が所有者か、member_count は所有者を除く共同編集のメンバーの数。
   // 招待リンク（32文字の英数字）と期限は所有者にだけ、期限内のものを返す
   is_owner: boolean;

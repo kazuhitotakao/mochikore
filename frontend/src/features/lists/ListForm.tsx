@@ -12,7 +12,8 @@ import {
 } from "@/features/auth/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
-import type { Category, PackingList } from "@/types/api";
+import { Icon } from "@/components/Icon";
+import type { Category, PackingList, PackingListDetail } from "@/types/api";
 import {
   DESCRIPTION_MAX_LENGTH,
   TITLE_MAX_LENGTH,
@@ -27,19 +28,32 @@ import {
   type BeforePublishResult,
   useVisibilityToggle,
 } from "./useVisibilityToggle";
-import { visibilityChangedNotice, visibilityErrorMessage } from "./visibility";
+import {
+  publicContentLabel,
+  REFRESHED_NOTICE,
+  visibilityChangedNotice,
+  visibilityErrorMessage,
+} from "./visibility";
 import {
   ModeratedNotice,
   PublishConfirmDialog,
+  RefreshConfirmDialog,
   VisibilitySwitch,
 } from "./VisibilitySwitch";
 
 // 画面の上からの並び。C-04 で最初のエラーへカーソルを移すのに使う
 const FIELDS = ["title", "category_id", "description"] as const;
 
+// D-136：公開中なら、公開内容を保存した日時（public_updated_at）も使う
 type EditableList = Pick<
-  PackingList,
-  "id" | "title" | "description" | "category" | "is_public" | "moderated_at"
+  PackingListDetail,
+  | "id"
+  | "title"
+  | "description"
+  | "category"
+  | "is_public"
+  | "moderated_at"
+  | "public_updated_at"
 >;
 
 type Props = {
@@ -87,13 +101,20 @@ export function ListForm({
       setFormError(null);
       setNotice(null);
     },
-    onChanged: (isPublic) => {
-      setSavedList((current) => current && { ...current, is_public: isPublic });
-      setNotice(visibilityChangedNotice(isPublic));
+    onChanged: (result) => {
+      setSavedList((current) => current && { ...current, ...result });
+      setNotice(visibilityChangedNotice(result.is_public));
+    },
+    onRefreshed: (result) => {
+      setSavedList((current) => current && { ...current, ...result });
+      setNotice(REFRESHED_NOTICE);
     },
     onModerated: () => {
       setModerated(true);
-      setSavedList((current) => current && { ...current, is_public: false });
+      setSavedList(
+        (current) =>
+          current && { ...current, is_public: false, public_updated_at: null },
+      );
     },
   });
   // 保存中・公開の切り替え中は、入力も保存ボタンも止める
@@ -101,11 +122,21 @@ export function ListForm({
 
   useEffect(() => {
     // C-04：確認が閉じ、送信中の無効化が解けてから、入力欄へフォーカスする
-    if (!busy && !visibility.confirming && focusRequested.current) {
+    if (
+      !busy &&
+      !visibility.confirming &&
+      !visibility.refreshConfirming &&
+      focusRequested.current
+    ) {
       focusRequested.current = false;
       focusFirstError(fieldErrors.errors, FIELDS);
     }
-  }, [busy, visibility.confirming, fieldErrors.errors]);
+  }, [
+    busy,
+    visibility.confirming,
+    visibility.refreshConfirming,
+    fieldErrors.errors,
+  ]);
 
   useEffect(() => {
     if (!notice) return;
@@ -219,7 +250,11 @@ export function ListForm({
         method: "PATCH",
         body: changes,
       });
-      setSavedList(saved);
+      // API-08 は公開内容の日付を返さないので、前の値を残す（D-136：入力を保存しても公開内容は変わらない）
+      setSavedList((current) => ({
+        ...saved,
+        public_updated_at: current?.public_updated_at ?? null,
+      }));
       return { proceed: true, saved: true };
     } catch (error) {
       if (redirectIfAuthError(error)) return { proceed: false };
@@ -365,6 +400,23 @@ export function ListForm({
               onToggle={visibility.toggle}
             />
           </div>
+          {/* D-136：公開しているのは公開した時点の内容。いつの内容かを出し、今の内容（未保存の入力は先に保存）で置き換えられる */}
+          {savedList.is_public && savedList.public_updated_at && (
+            <div className="flex items-center justify-between gap-3">
+              <span suppressHydrationWarning className="text-sm text-muted">
+                {publicContentLabel(savedList.public_updated_at)}を公開中
+              </span>
+              <button
+                type="button"
+                disabled={busy || moderated || collaborative}
+                onClick={visibility.requestRefresh}
+                className="btn-outline btn-sm tap-target shrink-0 gap-1.5"
+              >
+                <Icon name="refresh" className="size-4" />
+                公開内容を更新
+              </button>
+            </div>
+          )}
           {/* 非公開にできなかった理由はスイッチの下に出す。公開の失敗は確認の中に出す */}
           {visibility.error && (
             <p role="alert" className="text-sm text-danger">
@@ -389,6 +441,7 @@ export function ListForm({
         保存
       </button>
       <PublishConfirmDialog visibility={visibility} />
+      <RefreshConfirmDialog visibility={visibility} />
     </form>
   );
 }

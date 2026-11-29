@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * 選んだ持ち物を、自分の別のリストへコピー・移動する（F-32、SC-07、D-118）。
- * 画面は元のリストに残るので、移し先（id・title）と件数、元のリストの is_public（D-51）を返す。
+ * 画面は元のリストに残るので、移し先（id・title）と件数、元のリストの is_public を返す（D-136で、移しても公開は変わらない）。
  */
 class TransferItemsController extends Controller
 {

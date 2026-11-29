@@ -39,6 +39,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "DELETE", path: /^\/lists\/\d+$/ },
   // API-14
   { method: "PATCH", path: /^\/lists\/\d+\/visibility$/ },
+  // API-73・D-136：公開内容を、今のリストの内容で置き換える
+  { method: "PUT", path: /^\/lists\/\d+\/public-content$/ },
   // API-46・47：限定公開のリンクを作る・止める（D-114）
   { method: "POST", path: /^\/lists\/\d+\/share-link$/ },
   { method: "DELETE", path: /^\/lists\/\d+\/share-link$/ },

@@ -23,7 +23,9 @@ import { bulkDeleteErrorMessage } from "./itemErrors";
 import { ShareLinkDialog } from "./ShareLinkDialog";
 import { listPagePath } from "@/features/combined-views/returnPath";
 import type { VisibilityToggle } from "./useVisibilityToggle";
-import { PublishConfirmDialog } from "./VisibilitySwitch";
+import { publicListDetailFromListHref } from "./publicSearch";
+import { publicContentLabel } from "./visibility";
+import { PublishConfirmDialog, RefreshConfirmDialog } from "./VisibilitySwitch";
 
 type Props = {
   listId: number;
@@ -47,6 +49,8 @@ type Props = {
   onSelectToTransfer: () => void;
   // SC-07-4・F-08：公開の切り替え。処理（確認・送信・エラー）は画面側の useVisibilityToggle が持つ
   isPublic: boolean;
+  // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
+  publicUpdatedAt: string | null;
   publishDisabled: boolean;
   // 運営による非公開の案内の id。押せない理由として読み上げる
   publishDescribedBy?: string;
@@ -73,7 +77,7 @@ type Props = {
 type Confirming = "grouping" | "reset-checks" | "delete-checked" | null;
 
 // 確認で「キャンセル」を押した後に、カーソルを戻す「…」の項目
-type MenuItemKey = "public" | "reset-checks" | "delete-checked";
+type MenuItemKey = "public" | "refresh" | "reset-checks" | "delete-checked";
 
 // SC-07-4「…」メニュー
 export function ListMenu({
@@ -90,6 +94,7 @@ export function ListMenu({
   canSelectToTransfer,
   onSelectToTransfer,
   isPublic,
+  publicUpdatedAt,
   publishDisabled,
   publishDescribedBy,
   visibility,
@@ -197,6 +202,12 @@ export function ListMenu({
     showChecked,
     combinedViewId,
   });
+  // D-136（利用者の指示）：公開ページ（SC-11）の「←」で公開リスト一覧ではなくこのリストへ戻れるよう、戻り先を渡す。
+  // チェック済みの表示・開いた元のまとめ表示も、SC-06 と同じく引き継ぐ
+  const publicPageHref = publicListDetailFromListHref(
+    listId,
+    listPagePath(`/lists/${listId}`, { showChecked, combinedViewId }),
+  );
 
   // SC-07-4・F-19：押したときだけ整理画面（SC-09）を開く（D-56）
   function openGrouping() {
@@ -352,6 +363,44 @@ export function ListMenu({
                     </span>
                   </button>
                 </li>
+                {/* D-136：公開しているのは公開した時点の内容。いつの内容かを右端に出し、今の内容で置き換えられる。
+                    何が公開されているかは公開リスト詳細（SC-11）で確かめる */}
+                {isPublic && (
+                  <>
+                    <li>
+                      <button
+                        type="button"
+                        aria-describedby={publishDescribedBy}
+                        disabled={publishDisabled}
+                        data-menu-item="refresh"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          visibility.requestRefresh();
+                        }}
+                        className={MENU_ITEM}
+                      >
+                        <MenuLabel icon="refresh">公開内容を更新</MenuLabel>
+                        {publicUpdatedAt && (
+                          <span
+                            suppressHydrationWarning
+                            className="mr-1 ml-auto text-sm text-muted"
+                          >
+                            {publicContentLabel(publicUpdatedAt)}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                    <li>
+                      <Link
+                        href={publicPageHref}
+                        prefetch={false}
+                        className={MENU_ITEM}
+                      >
+                        <MenuLabel icon="view">公開ページを見る</MenuLabel>
+                      </Link>
+                    </li>
+                  </>
+                )}
                 {/* SC-07-4・D-114：公開とは別に、リンクを知っている人だけに見せる。非公開のまま・0件でも使える */}
                 <li>
                   <button
@@ -508,6 +557,12 @@ export function ListMenu({
       <PublishConfirmDialog
         visibility={visibility}
         onCancel={() => reopenMenu("public")}
+      />
+
+      {/* D-136：公開内容を今の内容で置き換える前に確認する。「キャンセル」で「…」を開き直す */}
+      <RefreshConfirmDialog
+        visibility={visibility}
+        onCancel={() => reopenMenu("refresh")}
       />
 
       {collaborating && (

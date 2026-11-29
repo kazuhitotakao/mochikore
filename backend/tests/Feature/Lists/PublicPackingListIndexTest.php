@@ -8,16 +8,16 @@ use App\Models\User;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * F-09・SC-10・API-15、V-15・V-25・C-01〜08、D-18・23・32・53・63・81・92・117。
+ * F-09・SC-10・API-15、V-15・V-25・C-01〜08、D-18・23・32・53・63・81・92・117・136。
  */
 class PublicPackingListIndexTest extends ListApiTestCase
 {
     public function test_ログインなしで公開リストだけを公開用の項目で返す(): void
     {
-        $list = PackingList::factory()->create(['is_public' => true, 'description' => '公開する説明']);
+        $list = $this->publish(PackingList::factory()->create(['description' => '公開する説明']));
         PackingListItem::factory()->for($list)->create(['is_checked' => true]);
         PackingList::factory()->create(['title' => '非公開']);
-        PackingList::factory()->create(['title' => '運営非公開', 'is_public' => true, 'moderated_at' => now()]);
+        $this->publish(PackingList::factory()->create(['title' => '運営非公開', 'moderated_at' => now()]));
 
         $response = $this->getJson('/api/public/lists')->assertOk()
             ->assertJsonCount(1, 'data')
@@ -29,13 +29,13 @@ class PublicPackingListIndexTest extends ListApiTestCase
             'title' => $list->title,
             'description' => '公開する説明',
             'category' => ['id' => $list->category->id, 'name' => $list->category->name],
-            'created_at' => $list->created_at->toJSON(),
+            'published_at' => $list->publicList->published_at->toJSON(),
         ], $response->json('data.0'));
     }
 
     public function test_メール未認証でも期限切れのトークンでも公開一覧は閲覧できる(): void
     {
-        PackingList::factory()->create(['is_public' => true]);
+        $this->publish(PackingList::factory()->create());
         $this->actingAsUser(User::factory()->unverified()->create())->getJson('/api/public/lists')->assertOk();
         $this->withHeader('Authorization', 'Bearer invalid-token')->getJson('/api/public/lists')->assertOk();
     }
@@ -43,9 +43,9 @@ class PublicPackingListIndexTest extends ListApiTestCase
     public function test_キーワードとカテゴリーを組み合わせリスト名だけを検索する(): void
     {
         $category = $this->categoryId('旅行・お泊まり');
-        $expected = PackingList::factory()->create(['is_public' => true, 'title' => '週末の旅行', 'category_id' => $category]);
-        PackingList::factory()->create(['is_public' => true, 'title' => '旅行の買い物', 'category_id' => $this->categoryId('買い物')]);
-        $description = PackingList::factory()->create(['is_public' => true, 'title' => '準備', 'description' => '旅行', 'category_id' => $category]);
+        $expected = $this->publish(PackingList::factory()->create(['title' => '週末の旅行', 'category_id' => $category]));
+        $this->publish(PackingList::factory()->create(['title' => '旅行の買い物', 'category_id' => $this->categoryId('買い物')]));
+        $description = $this->publish(PackingList::factory()->create(['title' => '準備', 'description' => '旅行', 'category_id' => $category]));
         PackingListItem::factory()->for($description)->create(['name' => '旅行']);
         PackingList::factory()->create(['title' => '旅行', 'category_id' => $category]);
 
@@ -64,26 +64,26 @@ class PublicPackingListIndexTest extends ListApiTestCase
     #[DataProvider('literalKeywords')]
     public function test_ワイルドカードと_sq_lに似た入力も文字として検索する(string $keyword): void
     {
-        $expected = PackingList::factory()->create(['is_public' => true, 'title' => '前'.$keyword.'後']);
-        PackingList::factory()->create(['is_public' => true, 'title' => '前後']);
-        PackingList::factory()->create(['is_public' => true, 'title' => '無関係なリスト']);
+        $expected = $this->publish(PackingList::factory()->create(['title' => '前'.$keyword.'後']));
+        $this->publish(PackingList::factory()->create(['title' => '前後']));
+        $this->publish(PackingList::factory()->create(['title' => '無関係なリスト']));
 
         $this->getJson($this->url(['keyword' => $keyword]))
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $expected->id);
     }
 
-    public function test_作成が新しい順に20件ずつ返し検索条件もページ移動に保つ(): void
+    public function test_最初に公開した日時が新しい順に20件ずつ返し検索条件もページ移動に保つ(): void
     {
         $user = User::factory()->create();
         $category = $this->categoryId('旅行・お泊まり');
         $lists = [];
         for ($i = 0; $i < 23; $i++) {
-            $lists[] = PackingList::factory()->for($user)->create([
-                'is_public' => true,
+            // D-23・D-136：作成した順とは逆に公開しても、最初に公開した日時の順に並ぶ
+            $lists[] = $this->publish(PackingList::factory()->for($user)->create([
                 'title' => '旅行'.$i,
                 'category_id' => $category,
-                'created_at' => now()->subDays(23 - $i),
-            ]);
+                'created_at' => now()->subDays($i),
+            ]), now()->subDays(23 - $i));
         }
         $lists[0]->update(['title' => '旅行を編集しました']);
         $filters = ['keyword' => '旅行', 'category_id' => $category];
@@ -102,9 +102,11 @@ class PublicPackingListIndexTest extends ListApiTestCase
         $this->assertSame(array_slice($expected, 20), array_column($second->json('data'), 'id'));
     }
 
-    public function test_同じ作成日時では_i_dが大きい順に返す(): void
+    public function test_同じ公開日時では_i_dが大きい順に返す(): void
     {
-        $lists = PackingList::factory()->count(3)->create(['is_public' => true, 'created_at' => now()->subDay()]);
+        $lists = PackingList::factory()->count(3)->create();
+        $publishedAt = now()->subDay();
+        $lists->each(fn (PackingList $list) => $this->publish($list, $publishedAt));
         $response = $this->getJson('/api/public/lists')->assertOk();
         $this->assertSame($lists->pluck('id')->reverse()->values()->all(), array_column($response->json('data'), 'id'));
     }
@@ -112,7 +114,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
     public function test_よくコピーされている順はコピーした人の数が多い順で、同じ数なら新しい順(): void
     {
         [$owner, $a, $b, $c] = User::factory()->count(4)->create()->all();
-        $public = fn (int $daysAgo) => PackingList::factory()->for($owner)->create(['is_public' => true, 'created_at' => now()->subDays($daysAgo)]);
+        $public = fn (int $daysAgo) => $this->publish(PackingList::factory()->for($owner)->create(), now()->subDays($daysAgo));
         $copy = fn (User $user, PackingList $source) => PackingList::factory()->for($user)->create(['source_list_id' => $source->id]);
         $oldest = $public(5);
         $most = $public(4);
@@ -150,9 +152,9 @@ class PublicPackingListIndexTest extends ListApiTestCase
             array_column($response->json('data'), 'id'),
         );
         // D-63：コピーした数は返さない
-        $this->assertSame(['id', 'title', 'description', 'category', 'created_at'], array_keys($response->json('data.0')));
+        $this->assertSame(['id', 'title', 'description', 'category', 'published_at'], array_keys($response->json('data.0')));
 
-        // 新しい順（省略と newest は同じ）は、コピーの数に関係なく作成が新しい順
+        // 新しい順（省略と newest は同じ）は、コピーの数に関係なく最初に公開した日時が新しい順
         $newestOrder = [$newest->id, $none->id, $deletedCopy->id, $most->id, $oldest->id];
         foreach ([[], ['sort' => 'newest']] as $filters) {
             $this->assertSame($newestOrder, array_column($this->getJson($this->url($filters))->json('data'), 'id'));
@@ -167,8 +169,9 @@ class PublicPackingListIndexTest extends ListApiTestCase
         $lists = PackingList::factory()->count(21)->for($owner)->sequence(fn ($sequence) => [
             'title' => '旅行'.$sequence->index,
             'created_at' => now()->subDays(30 - $sequence->index),
-        ])->create(['is_public' => true, 'category_id' => $category]);
-        PackingList::factory()->create(['is_public' => true, 'title' => '旅行（別のカテゴリー）', 'category_id' => $this->categoryId('買い物')]);
+        ])->create(['category_id' => $category]);
+        $lists->each(fn (PackingList $list) => $this->publish($list, $list->created_at));
+        $this->publish(PackingList::factory()->create(['title' => '旅行（別のカテゴリー）', 'category_id' => $this->categoryId('買い物')]));
         PackingList::factory()->for($copier)->create(['source_list_id' => $lists[0]->id]);
         $filters = ['keyword' => '旅行', 'category_id' => $category, 'sort' => ' most_copied '];
 
@@ -185,7 +188,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
 
     public function test_空の検索語と標準の前後空白は条件なしとして扱う(): void
     {
-        PackingList::factory()->create(['is_public' => true]);
+        $this->publish(PackingList::factory()->create());
         foreach (['', " \t\n\u{3000}\u{00A0}\u{200B}"] as $keyword) {
             $this->getJson($this->url(['keyword' => $keyword]))->assertOk()->assertJsonCount(1, 'data');
         }
@@ -194,7 +197,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
     public function test_キーワードは変換後にコードポイントで50文字まで許可する(): void
     {
         $keyword = str_repeat('😀', 50);
-        $list = PackingList::factory()->create(['is_public' => true, 'title' => $keyword]);
+        $list = $this->publish(PackingList::factory()->create(['title' => $keyword]));
         $this->getJson($this->url(['keyword' => ' '.$keyword.' ']))->assertOk()->assertJsonPath('data.0.id', $list->id);
         $this->getJson($this->url(['keyword' => $keyword.'😀']))->assertUnprocessable()
             ->assertJsonPath('code', 'validation_error')->assertJsonPath('errors.keyword', ['キーワードは50文字以内で入力してください。']);
@@ -202,7 +205,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
 
     public function test_該当なしと範囲外のページも標準の空の一覧を返す(): void
     {
-        PackingList::factory()->create(['is_public' => true]);
+        $this->publish(PackingList::factory()->create());
         $this->getJson($this->url(['keyword' => '存在しない語']))->assertOk()->assertJsonCount(0, 'data');
         $this->getJson($this->url(['page' => '9007199254740991']))->assertOk()->assertJsonCount(0, 'data');
     }

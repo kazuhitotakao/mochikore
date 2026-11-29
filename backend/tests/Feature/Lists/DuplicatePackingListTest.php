@@ -27,7 +27,7 @@ class DuplicatePackingListTest extends ListApiTestCase
     {
         $source = PackingList::factory()->for($this->user)->create([
             'title' => '夏の旅行', 'description' => "1行目\n2行目", 'category_id' => $this->categoryId('旅行・お泊まり'),
-            'is_public' => true, 'share_token' => str_repeat('a', 32), 'grouping_revision' => 9,
+            'share_token' => str_repeat('a', 32), 'grouping_revision' => 9,
             'created_at' => now()->subMonth(), 'updated_at' => now()->subDay(),
         ]);
         $later = PackingListGroup::factory()->for($source)->create(['name' => '洗面', 'sort_order' => 2]);
@@ -38,6 +38,7 @@ class DuplicatePackingListTest extends ListApiTestCase
         $checked = PackingListItem::factory()->for($source)->create(['name' => '服', 'group_id' => $first->id, 'sort_order' => 1, 'is_checked' => true]);
         PackingListItem::factory()->for($source)->create(['name' => '充電器', 'sort_order' => 8]);
         PackingListItem::factory()->for($source)->create(['name' => '削除済み', 'deleted_at' => now()]);
+        $this->publish($source);
         $sourceUpdatedAt = $source->fresh()->updated_at->toJSON();
 
         $response = $this->actingAsUser($this->user)
@@ -223,7 +224,7 @@ class DuplicatePackingListTest extends ListApiTestCase
     {
         $other = User::factory()->create();
         $private = PackingList::factory()->for($other)->create();
-        $public = PackingList::factory()->for($other)->create(['is_public' => true]);
+        $public = $this->publish(PackingList::factory()->for($other)->create());
         PackingListItem::factory()->for($public)->create();
         $deleted = PackingList::factory()->for($this->user)->create();
         $deleted->delete();

@@ -11,7 +11,7 @@ class ModeratePackingListTest extends ListApiTestCase
     public function test_管理コマンドで非公開にし本人による再公開を拒否し解除後は本人が公開できる(): void
     {
         $user = User::factory()->create();
-        $list = PackingList::factory()->for($user)->create(['is_public' => true, 'grouping_revision' => 3]);
+        $list = $this->publish(PackingList::factory()->for($user)->create(['grouping_revision' => 3]));
         PackingListItem::factory()->for($list)->create();
 
         $this->artisan('lists:moderate', ['list' => $list->id])->assertSuccessful();
@@ -42,7 +42,7 @@ class ModeratePackingListTest extends ListApiTestCase
 
     public function test_存在しない_i_dと不正な_i_dでは失敗しほかのリストを変えない(): void
     {
-        $list = PackingList::factory()->create(['is_public' => true]);
+        $list = $this->publish(PackingList::factory()->create());
         $before = $list->fresh()->getAttributes();
         foreach (['999999', '0', $list->id.'abc'] as $id) {
             $this->artisan('lists:moderate', ['list' => $id])->assertFailed();

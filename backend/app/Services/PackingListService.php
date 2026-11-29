@@ -6,21 +6,28 @@ use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
+use App\Models\PublicList;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class PackingListService
 {
+    public function __construct(private PublicListService $publicLists) {}
+
+    /**
+     * API-17 公開リストを自分用にコピーする。D-136：元のリストの今の内容ではなく、公開用の写しを写す。
+     * コピー元には元のリストの番号を記録し、よくコピーされている順（D-117）に数える。
+     */
     public function copyPublic(User $user, PackingList $source): PackingList
     {
         return DB::transaction(function () use ($user, $source) {
             // C-05・D-50：通常の新規作成と同じ本人のロックで、同時操作でも100件に収める
             User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $original = PackingList::whereKey($source->id)->lockForUpdate()->firstOrFail();
-            abort_unless($original->is_public && $original->moderated_at === null, 404);
+            // 公開内容の更新（PublicListService::refresh）と直列にし、置き換えの途中を写さない
+            $original = PublicList::whereKey($source->id)->lockForUpdate()->first() ?? abort(404);
 
-            return $this->copyLocked($user, $original, $original->title, $original->id);
+            return $this->copyLocked($user, $original, $original->title, $original->packing_list_id);
         });
     }
 
@@ -97,9 +104,10 @@ class PackingListService
     }
 
     /**
-     * ロックした元のリストを、本人の非公開・未チェックのリストとして写す（API-17・API-49・API-50）。
+     * ロックした元のリスト（API-49・API-50）か公開用の写し（API-17、D-136）を、本人の非公開・未チェックのリストとして写す。
+     * どちらも名前・説明文・カテゴリー・グループ・持ち物を同じ項目名で持つ。
      */
-    private function copyLocked(User $user, PackingList $original, string $title, ?int $sourceListId): PackingList
+    private function copyLocked(User $user, PackingList|PublicList $original, string $title, ?int $sourceListId): PackingList
     {
         if ($user->packingLists()->count() >= PackingList::MAX_PER_USER) {
             throw new ApiException(ApiErrorCode::ListLimitReached, 'リストは100件までです。');
@@ -146,51 +154,22 @@ class PackingListService
         return $copy->refresh();
     }
 
-    public function updateVisibility(PackingList $list, bool $isPublic): PackingList
-    {
-        return DB::transaction(function () use ($list, $isPublic) {
-            // D-50・51：最後の持ち物の削除と同時でも、0件のリストが公開されないよう同じ親をロックする
-            $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
-
-            if ($isPublic) {
-                if ($locked->moderated_at !== null) {
-                    throw new ApiException(ApiErrorCode::ListModerated, 'このリストは運営により非公開になっています。');
-                }
-
-                if (! $locked->items()->exists()) {
-                    throw new ApiException(ApiErrorCode::ListHasNoItems, '公開するには持ち物が1件以上必要です。');
-                }
-
-                // D-119：共同編集中のリストは非公開だけ。招待と同時に押されても、同じ親のロックで片方を断る
-                if ($locked->isCollaborative()) {
-                    throw new ApiException(ApiErrorCode::ListCollaborative, '共同編集中のリストは公開できません。');
-                }
-            }
-
-            // D-24：公開範囲が変わったときだけ更新日時を変える。構造は変わらないのでrevisionは保つ
-            $locked->is_public = $isPublic;
-            $locked->save();
-
-            return $locked;
-        });
-    }
-
     public function moderate(PackingList $list, bool $release): void
     {
         DB::transaction(function () use ($list, $release) {
             // D-48：本人の公開操作と同じロックで、運営による非公開を優先する
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
             $locked->moderated_at = $release ? null : now();
-            // 解除後の公開は本人が確認して切り替える（D-42・48）
-            if (! $release) {
-                $locked->is_public = false;
-            }
             $locked->save();
+            // D-136：公開用の写しも消す。解除後の公開は本人が確認して切り替える（D-42・48）
+            if (! $release) {
+                $this->publicLists->removeLocked($locked);
+            }
         });
     }
 
     /**
-     * API-06 リストの作成。D-16：最初は非公開（is_public の既定値 false）。
+     * API-06 リストの作成。D-16：最初は非公開（公開用の写しを作らない、D-136）。
      *
      * @param  array{title: string, category_id: int, description?: string|null}  $attributes
      */
@@ -204,7 +183,7 @@ class PackingListService
                 throw new ApiException(ApiErrorCode::ListLimitReached, 'リストは100件までです。');
             }
 
-            // is_public・grouping_revision などのDBの既定値を、応答にもそのまま返すため読み直す
+            // grouping_revision などのDBの既定値を、応答にもそのまま返すため読み直す
             return $user->packingLists()->create($attributes)->refresh();
         });
     }

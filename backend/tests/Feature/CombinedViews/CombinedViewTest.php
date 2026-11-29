@@ -122,7 +122,7 @@ class CombinedViewTest extends ListApiTestCase
     public function test_見られないリストは、存在するかを区別しない同じ422で、何も作らない(): void
     {
         $others = PackingList::factory()->for($this->stranger)->create();
-        $public = PackingList::factory()->for($this->stranger)->create(['is_public' => true]);
+        $public = $this->publish(PackingList::factory()->for($this->stranger)->create());
         $missing = PackingList::max('id') + 100;
         $this->actingAsUser($this->me);
 

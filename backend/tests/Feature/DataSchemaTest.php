@@ -39,7 +39,8 @@ class DataSchemaTest extends TestCase
         $itemId = $this->insert('packing_list_items', ['packing_list_id' => $listId, 'name' => '牛乳']);
 
         $list = DB::table('packing_lists')->find($listId);
-        $this->assertSame(0, $list->is_public);
+        // D-136：公開中かは公開用の写し（public_lists）があるかで決め、列は持たない
+        $this->assertObjectNotHasProperty('is_public', $list);
         $this->assertSame(0, $list->grouping_revision);
         $this->assertNull($list->description);
         $this->assertNull($list->source_list_id);
@@ -203,7 +204,7 @@ class DataSchemaTest extends TestCase
         // D-22：退会でコピー元の作成者ごと消えても、ほかの人のコピーは残す
         $owner = User::factory()->create();
         $copier = User::factory()->create();
-        $sourceId = $this->insertList($owner->id, ['is_public' => true]);
+        $sourceId = $this->insertList($owner->id);
         $copyId = $this->insertList($copier->id, ['source_list_id' => $sourceId]);
 
         DB::table('users')->where('id', $owner->id)->delete();

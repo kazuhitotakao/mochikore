@@ -393,7 +393,7 @@ class RepeatGroupCheckTest extends ListApiTestCase
     {
         $this->at('2026-11-25 10:00:00');
         $this->check($this->milk)->assertOk();
-        $this->list->forceFill(['is_public' => true])->save();
+        $this->publish($this->list);
 
         // API-16：「繰り返し利用」の印を出すための設定だけを返す
         $this->app['auth']->forgetGuards();

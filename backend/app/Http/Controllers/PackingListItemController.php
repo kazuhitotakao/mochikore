@@ -38,7 +38,7 @@ class PackingListItemController extends Controller
     }
 
     /**
-     * API-12 持ち物の削除。画面が非公開の案内を出せるよう、親リストの is_public を返す（D-51・D-62）。
+     * API-12 持ち物の削除。親リストの is_public を返す（D-62。D-136で、削除しても公開は変わらない）。
      */
     public function destroy(PackingListItem $item, PackingListItemService $service): JsonResource
     {

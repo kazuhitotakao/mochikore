@@ -6,6 +6,8 @@ use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
+use App\Models\PublicList;
+use App\Models\PublicListItem;
 use App\Models\User;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -54,18 +56,21 @@ class ItemTransferService
 
     /**
      * API-53 公開リストから取り込む。写し方はコピーと同じで、元のリストは変えない（D-118）。
+     * D-136：元のリストの今の内容ではなく、公開用の写しの持ち物を取り込む。item_ids は写しの持ち物の番号。
      *
      * @param  list<int>  $itemIds
      * @return array{list: PackingList, count: int, is_public: bool}
      */
     public function importFromPublic(User $user, PackingList $source, array $itemIds, ?int $destinationListId, ?string $newListTitle, ?int $groupId): array
     {
+        $public = PublicList::whereKey($source->id)->first() ?? abort(404);
+
         return $this->additionLimiter->attempt(
             $user->id,
             count($itemIds),
-            // D-43・D-48：ロックした後も公開中で、運営が非公開にしていないリストだけ。そうでなければ存在を知らせない404
-            fn () => $this->transfer($user, $source, $itemIds, $destinationListId, $newListTitle, $groupId, self::IMPORT,
-                fn (PackingList $from) => abort_unless($from->is_public && $from->moderated_at === null, 404)),
+            // D-43・D-48：ロックした後も写しがあり（公開中）、運営が非公開にしていないリストだけ。そうでなければ存在を知らせない404
+            fn () => $this->transfer($user, $public, $itemIds, $destinationListId, $newListTitle, $groupId, self::IMPORT,
+                fn (PublicList $from) => abort_unless($from->packingList()->whereNull('moderated_at')->exists(), 404)),
         );
     }
 
@@ -99,21 +104,26 @@ class ItemTransferService
     }
 
     /**
+     * @param  PackingList|PublicList  $source  元のリスト。公開リストからの取り込みは公開用の写し（D-136）
      * @param  list<int>  $itemIds
-     * @param  Closure(PackingList): void  $ensureSource  ロックした元のリストを、操作ごとの条件で確かめる
+     * @param  Closure(PackingList|PublicList): void  $ensureSource  ロックした元を、操作ごとの条件で確かめる
      * @return array{list: PackingList, count: int, is_public: bool}
      */
-    private function transfer(User $user, PackingList $source, array $itemIds, ?int $destinationListId, ?string $newListTitle, ?int $groupId, string $mode, Closure $ensureSource): array
+    private function transfer(User $user, PackingList|PublicList $source, array $itemIds, ?int $destinationListId, ?string $newListTitle, ?int $groupId, string $mode, Closure $ensureSource): array
     {
         return DB::transaction(function () use ($user, $source, $itemIds, $destinationListId, $newListTitle, $groupId, $mode, $ensureSource) {
             if ($destinationListId === null) {
                 // C-05・D-50：新しいリストを作るので、作成・複製と同じく本人を先にロックして100件に収める
                 User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             }
-            // 2つのリストはIDの順にロックし、逆向きのコピー・移動が同時に来ても互いに待ち続けないようにする
-            $locked = PackingList::whereKey(array_filter([$source->id, $destinationListId]))
+            // 2つのリストはIDの順にロックし、逆向きのコピー・移動が同時に来ても互いに待ち続けないようにする。
+            // 公開用の写しは、リストのロックの後でロックする（公開内容の更新と同じ順にし、置き換えの途中を写さない）
+            $sourceListId = $source instanceof PublicList ? $source->packing_list_id : $source->id;
+            $locked = PackingList::whereKey(array_filter([$source instanceof PackingList ? $source->id : null, $destinationListId]))
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-            $from = $locked->get($source->id) ?? abort(404);
+            $from = $source instanceof PublicList
+                ? (PublicList::whereKey($sourceListId)->lockForUpdate()->first() ?? abort(404))
+                : ($locked->get($source->id) ?? abort(404));
             $ensureSource($from);
 
             $to = null;
@@ -121,7 +131,7 @@ class ItemTransferService
                 $to = $locked->get($destinationListId);
                 // V-26・D-119：移し先は、元とは別の、自分が所有するか共同編集のメンバーであるリストだけ。
                 // 他人のリストかどうかは知らせない
-                if ($to === null || ! $to->isAccessibleBy($user) || $to->id === $from->id) {
+                if ($to === null || ! $to->isAccessibleBy($user) || $to->id === $sourceListId) {
                     $key = $mode === self::IMPORT ? 'validation.import_items.destination' : 'validation.transfer_items.destination';
                     throw ValidationException::withMessages(['destination_list_id' => [__($key)]]);
                 }
@@ -172,7 +182,7 @@ class ItemTransferService
             } else {
                 // コピー・取り込みは新しい持ち物として、未チェックで入れる（元のチェックは写さない）
                 $now = now();
-                PackingListItem::insert($items->values()->map(fn (PackingListItem $item, int $index) => [
+                PackingListItem::insert($items->values()->map(fn (PackingListItem|PublicListItem $item, int $index) => [
                     'packing_list_id' => $to->id,
                     'group_id' => $groupId,
                     'name' => $item->name,
@@ -191,15 +201,12 @@ class ItemTransferService
             $to->increment('grouping_revision');
 
             if ($mode === self::MOVE) {
-                // D-51：公開中のリストから全部移して0件になったら、自動で非公開にする
-                $changes = ['grouping_revision' => $from->grouping_revision + 1];
-                if ($from->is_public && ! $from->items()->exists()) {
-                    $changes['is_public'] = false;
-                }
-                $from->forceFill($changes)->save();
+                // D-136：公開内容は写しなので、全部移して0件になっても自動で非公開にしない（D-51をやめた）
+                $from->increment('grouping_revision');
             }
 
-            return ['list' => $to, 'count' => $items->count(), 'is_public' => $from->is_public];
+            // is_public は元のリストの公開状態（コピー・移動の画面が使う）。公開リストからの取り込みでは使わない
+            return ['list' => $to, 'count' => $items->count(), 'is_public' => $from instanceof PackingList && $from->is_public];
         });
     }
 }

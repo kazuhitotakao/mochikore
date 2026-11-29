@@ -191,7 +191,7 @@ class AvatarTest extends TestCase
     {
         $user = User::factory()->create(['password' => 'Password1!']);
         $user->avatar()->create(['image' => self::fixture('square-256.jpg')]);
-        $list = PackingList::factory()->for($user)->create(['is_public' => true]);
+        $list = $this->publish(PackingList::factory()->for($user)->create());
         PackingListItem::factory()->for($list)->create();
 
         $response = $this->getJson("/api/public/lists/{$list->id}")->assertOk();

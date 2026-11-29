@@ -74,8 +74,8 @@ class UpdatePackingListItemTest extends ListApiTestCase
     public function test_公開中のリストを全部チェックしても公開のままで、追加した持ち物は未チェックで末尾に入る(): void
     {
         // D-95・12_手動テスト 05-09：公開の条件は、チェック済みかどうかに関係なく全件で判定する
-        $this->list->forceFill(['is_public' => true])->save();
         $towel = PackingListItem::factory()->for($this->list)->create(['name' => 'タオル', 'sort_order' => 3]);
+        $this->publish($this->list);
 
         // 1件ずつ（API-11）とまとめて（API-37）の両方で、全部をチェック済みにする
         $this->actingAsUser($this->user)

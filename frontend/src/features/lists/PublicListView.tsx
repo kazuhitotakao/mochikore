@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { ItemImportResult, PublicPackingListDetail } from "@/types/api";
 import { CopyPublicListButton } from "./CopyPublicListButton";
 import { PublicListContent } from "./PublicListContent";
+import { PublicListMenu } from "./PublicListMenu";
 import { TransferItemsDialog } from "./TransferItemsDialog";
 import { useVerifiedUserGate } from "./useVerifiedUserGate";
 
@@ -18,9 +19,11 @@ type Props = {
   importPath: string;
   loggedIn: boolean;
   emailVerified: boolean;
-  // 本文の上（SC-11 の「←」）と下（SC-11 の「通報する」）。SC-18 には置かない（D-114）
+  // 本文の上の「←」（SC-11）。SC-18 には置かない（D-114）
   before?: ReactNode;
-  after?: ReactNode;
+  // SC-11-5：true のときだけ「←」の行の右端に「…」（このページを送る・リンクをコピー・通報する）を置く。
+  // SC-18 には置かない（限定公開のリンクは所有者が渡す相手を決めるため、D-114）
+  showMenu?: boolean;
 };
 
 /**
@@ -34,7 +37,7 @@ export function PublicListView({
   loggedIn,
   emailVerified,
   before,
-  after,
+  showMenu = false,
 }: Props) {
   const requireVerifiedUser = useVerifiedUserGate(loggedIn, emailVerified);
   const [selecting, setSelecting] = useState(false);
@@ -43,7 +46,8 @@ export function PublicListView({
   );
   // 取り込み先を選んでいる間。開いたときに選んでいた持ち物を保つ
   const [importing, setImporting] = useState<number[] | null>(null);
-  const [notice, setNotice] = useState<{ text: string; href: string } | null>(
+  // 取り込んだときは取り込み先を「開く」を添える。リンクのコピー・通報を送ったときは文だけ
+  const [notice, setNotice] = useState<{ text: string; href?: string } | null>(
     null,
   );
 
@@ -88,12 +92,26 @@ export function PublicListView({
   return (
     <>
       <main className="flex flex-col gap-6 pt-8 pb-44">
-        {before}
+        {!showMenu ? (
+          before
+        ) : (
+          // SC-11-5（利用者の指示）：「←」の行の右端に「…」を置く。SC-07 と同じく、
+          // 「…」の押せる範囲（44px）は上下の余白に重ね、見出しの位置は「←」だけのときと変えない（D-73）
+          <div className="-mb-1 flex items-start justify-between gap-3">
+            {before}
+            <div className="-mt-1 -mb-2">
+              <PublicListMenu
+                listId={list.id}
+                listTitle={list.title}
+                onNotice={(text) => setNotice({ text })}
+              />
+            </div>
+          </div>
+        )}
         <PublicListContent
           list={list}
           selection={selecting ? { selectedIds, onToggle: toggle } : undefined}
         />
-        {after}
       </main>
 
       <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background sm:border-x">
@@ -101,13 +119,15 @@ export function PublicListView({
           {notice && (
             <p role="status" className="text-sm">
               {notice.text}
-              <Link
-                href={notice.href}
-                prefetch={false}
-                className="tap-target ml-2 text-link"
-              >
-                開く
-              </Link>
+              {notice.href && (
+                <Link
+                  href={notice.href}
+                  prefetch={false}
+                  className="tap-target ml-2 text-link"
+                >
+                  開く
+                </Link>
+              )}
             </p>
           )}
           {selecting ? (

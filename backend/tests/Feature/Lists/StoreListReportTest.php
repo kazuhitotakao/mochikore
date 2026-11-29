@@ -5,6 +5,7 @@ namespace Tests\Feature\Lists;
 use App\Enums\ReportReason;
 use App\Models\ListReport;
 use App\Models\PackingList;
+use App\Models\PublicList;
 use App\Models\User;
 use App\Services\ListReportService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -27,7 +28,7 @@ class StoreListReportTest extends ListApiTestCase
     public function test_匿名で4種類を保存し通報者情報・自動非公開・即時メールを加えない(string $reason): void
     {
         Mail::spy();
-        $list = PackingList::factory()->create(['is_public' => true, 'grouping_revision' => 4]);
+        $list = $this->publish(PackingList::factory()->create(['grouping_revision' => 4]));
         $updated = $list->updated_at;
         $this->travel(5)->seconds();
         $response = $this->postJson("/api/public/lists/{$list->id}/reports", ['reason' => $reason])->assertNoContent();
@@ -46,7 +47,7 @@ class StoreListReportTest extends ListApiTestCase
 
     public function test_未認証・無効トークンでも標準変換後の理由を受け付ける(): void
     {
-        $list = PackingList::factory()->create(['is_public' => true]);
+        $list = $this->publish(PackingList::factory()->create());
         $this->actingAsUser(User::factory()->unverified()->create())->postJson("/api/public/lists/{$list->id}/reports", ['reason' => ' spam '])->assertNoContent();
         $this->withToken('invalid-token')->postJson("/api/public/lists/{$list->id}/reports", ['reason' => 'other'])->assertNoContent();
         $this->assertSame(['spam', 'other'], ListReport::orderBy('id')->pluck('reason')->all());
@@ -68,7 +69,7 @@ class StoreListReportTest extends ListApiTestCase
     #[DataProvider('invalidReasons')]
     public function test_不正な理由は確定した1文で返し保存しない(array $body, bool $typeError): void
     {
-        $list = PackingList::factory()->create(['is_public' => true]);
+        $list = $this->publish(PackingList::factory()->create());
         $this->postJson("/api/public/lists/{$list->id}/reports", $body)->assertUnprocessable()
             ->assertJsonPath('code', 'validation_error')
             ->assertJsonPath('errors.reason', [$typeError ? '通報理由を文字で入力してください。' : '通報理由を選択してください。']);
@@ -77,7 +78,7 @@ class StoreListReportTest extends ListApiTestCase
 
     public function test_未定義の本文キーを拒否する(): void
     {
-        $list = PackingList::factory()->create(['is_public' => true]);
+        $list = $this->publish(PackingList::factory()->create());
         $body = ['reason' => 'other', 'user_id' => 1, 'ip_address' => '127.0.0.1', 'reviewed_at' => now()->toJSON(), 'packing_list_id' => $list->id];
         $response = $this->postJson("/api/public/lists/{$list->id}/reports", $body)->assertUnprocessable();
         foreach (['user_id', 'ip_address', 'reviewed_at', 'packing_list_id'] as $field) {
@@ -90,7 +91,7 @@ class StoreListReportTest extends ListApiTestCase
     {
         $owner = User::factory()->create();
         $private = PackingList::factory()->for($owner)->create();
-        $moderated = PackingList::factory()->for($owner)->create(['is_public' => true, 'moderated_at' => now()]);
+        $moderated = $this->publish(PackingList::factory()->for($owner)->create(['moderated_at' => now()]));
         foreach ([$private->id, $moderated->id, '9999999', 'abc'] as $id) {
             foreach ([[], ['reason' => 'spam']] as $body) {
                 $this->postJson("/api/public/lists/{$id}/reports", $body)->assertNotFound()
@@ -103,8 +104,8 @@ class StoreListReportTest extends ListApiTestCase
 
     public function test_リストをまたいでも同じ_i_pは1時間10回までで別_i_pと別_ap_iには影響しない(): void
     {
-        $first = PackingList::factory()->create(['is_public' => true]);
-        $second = PackingList::factory()->create(['is_public' => true]);
+        $first = $this->publish(PackingList::factory()->create());
+        $second = $this->publish(PackingList::factory()->create());
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.10']);
         for ($i = 0; $i < 10; $i++) {
             $id = $i % 2 === 0 ? $first->id : $second->id;
@@ -122,8 +123,8 @@ class StoreListReportTest extends ListApiTestCase
 
     public function test_読み込み後に非公開になってもロック内で再確認する(): void
     {
-        $list = PackingList::factory()->create(['is_public' => true]);
-        PackingList::whereKey($list->id)->update(['is_public' => false]);
+        $list = $this->publish(PackingList::factory()->create());
+        PublicList::whereKey($list->id)->delete();
         try {
             app(ListReportService::class)->create($list, 'other');
             $this->fail('非公開リストへの通報を拒否する必要があります。');
@@ -135,7 +136,7 @@ class StoreListReportTest extends ListApiTestCase
 
     public function test_読み込み後に削除されても通報を残さない(): void
     {
-        $list = PackingList::factory()->create(['is_public' => true]);
+        $list = $this->publish(PackingList::factory()->create());
         $list->delete();
         $this->expectException(ModelNotFoundException::class);
         app(ListReportService::class)->create($list, 'other');

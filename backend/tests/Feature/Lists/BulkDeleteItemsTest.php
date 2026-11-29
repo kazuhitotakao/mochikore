@@ -5,12 +5,13 @@ namespace Tests\Feature\Lists;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
+use App\Models\PublicListItem;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * API-38 選んだ持ち物とグループをまとめて削除する（F-26、V-20、D-100・D-51・D-24・D-59）。
+ * API-38 選んだ持ち物とグループをまとめて削除する（F-26、V-20、D-100・D-136・D-24・D-59）。
  */
 class BulkDeleteItemsTest extends ListApiTestCase
 {
@@ -33,7 +34,6 @@ class BulkDeleteItemsTest extends ListApiTestCase
 
         $this->user = User::factory()->create();
         $this->list = PackingList::factory()->for($this->user)->create([
-            'is_public' => true,
             'grouping_revision' => 5,
             'updated_at' => now()->subDay(),
         ]);
@@ -45,6 +45,7 @@ class BulkDeleteItemsTest extends ListApiTestCase
             'C' => PackingListItem::factory()->for($this->list)->create(['sort_order' => 3, 'group_id' => $this->group->id]),
             'D' => PackingListItem::factory()->for($this->list)->create(['sort_order' => 4, 'deleted_at' => now()]),
         ];
+        $this->publish($this->list);
     }
 
     /**
@@ -81,14 +82,15 @@ class BulkDeleteItemsTest extends ListApiTestCase
         $this->assertTrue($list->updated_at->isAfter(now()->subMinute()));
     }
 
-    public function test_公開中のリストが0件になったら、自動で非公開にする(): void
+    public function test_公開中のリストが0件になっても、公開内容は残り非公開にしない(): void
     {
-        // D-51
+        // D-136：公開内容は公開した時点の写しなので、元のリストの持ち物を消しても変わらない（D-51をやめた）
         $this->bulkDelete(['item_ids' => $this->ids(['A', 'B', 'C']), 'group_ids' => []])
             ->assertOk()
-            ->assertExactJson(['data' => ['is_public' => false]]);
+            ->assertExactJson(['data' => ['is_public' => true]]);
 
-        $this->assertFalse($this->list->fresh()->is_public);
+        $this->assertTrue($this->list->fresh()->is_public);
+        $this->assertSame(3, PublicListItem::where('packing_list_id', $this->list->id)->count());
     }
 
     public function test_グループだけを選んで削除できる(): void

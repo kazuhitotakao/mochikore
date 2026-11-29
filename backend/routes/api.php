@@ -24,6 +24,7 @@ use App\Http\Controllers\PackingListGroupingController;
 use App\Http\Controllers\PackingListItemController;
 use App\Http\Controllers\PublicPackingListController;
 use App\Http\Controllers\RealtimeAuthController;
+use App\Http\Controllers\RefreshPublicContentController;
 use App\Http\Controllers\RegisterController;
 use App\Http\Controllers\ReorderGroupsController;
 use App\Http\Controllers\ReorderPackingListItemsController;
@@ -99,6 +100,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/lists/{list}', [PackingListController::class, 'update'])->middleware(NotifyListChange::class);
         Route::delete('/lists/{list}', [PackingListController::class, 'destroy'])->middleware(NotifyListChange::class);
         Route::patch('/lists/{list}/visibility', UpdateListVisibilityController::class);
+        // API-73・D-136：公開内容を、今のリストの内容で置き換える（所有者だけ）
+        Route::put('/lists/{list}/public-content', RefreshPublicContentController::class);
         // API-46・47・D-114：限定公開のリンクを作る・止める
         Route::post('/lists/{list}/share-link', [ShareLinkController::class, 'store']);
         Route::delete('/lists/{list}/share-link', [ShareLinkController::class, 'destroy']);
