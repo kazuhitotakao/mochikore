@@ -34,7 +34,7 @@ class StorePackingListItemRequest extends FormRequest
     {
         return [
             // V-08：同じ名前も別の持ち物として追加する（D-29）
-            'name' => ['bail', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            'name' => ['bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
             // V-33：任意。省略・空文字・空白だけ・null はメモなし。途中の改行は残す（D-141）
             'memo' => ['bail', 'nullable', 'string', 'max:200'],
         ];

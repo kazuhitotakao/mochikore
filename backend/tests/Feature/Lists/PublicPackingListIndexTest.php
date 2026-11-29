@@ -194,13 +194,13 @@ class PublicPackingListIndexTest extends ListApiTestCase
         }
     }
 
-    public function test_キーワードは変換後にコードポイントで50文字まで許可する(): void
+    public function test_キーワードは変換後にコードポイントで100文字まで許可する(): void
     {
-        $keyword = str_repeat('😀', 50);
+        $keyword = str_repeat('😀', 100);
         $list = $this->publish(PackingList::factory()->create(['title' => $keyword]));
         $this->getJson($this->url(['keyword' => ' '.$keyword.' ']))->assertOk()->assertJsonPath('data.0.id', $list->id);
         $this->getJson($this->url(['keyword' => $keyword.'😀']))->assertUnprocessable()
-            ->assertJsonPath('code', 'validation_error')->assertJsonPath('errors.keyword', ['キーワードは50文字以内で入力してください。']);
+            ->assertJsonPath('code', 'validation_error')->assertJsonPath('errors.keyword', ['キーワードは100文字以内で入力してください。']);
     }
 
     public function test_該当なしと範囲外のページも標準の空の一覧を返す(): void

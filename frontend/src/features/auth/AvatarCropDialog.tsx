@@ -9,6 +9,7 @@ import {
   type PointerEvent,
 } from "react";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
+import { openModal } from "@/components/openModal";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { MyAvatar } from "@/types/api";
@@ -64,7 +65,7 @@ export function AvatarCropDialog({ photo, onCancel, onSaved }: Props) {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    openModal(dialog);
   }, []);
 
   // 枠の大きさは画面の幅で変わるので、測ってから描く

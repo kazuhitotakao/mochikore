@@ -278,7 +278,7 @@ class UpdateGroupingTest extends ListApiTestCase
             'グループ名が空' => [fn (self $t) => ['groups' => $group('')], 'グループ名を入力してください。'],
             'グループ名が空白だけ' => [fn (self $t) => ['groups' => $group(" \u{3000}")], 'グループ名を入力してください。'],
             'グループ名が文字でない' => [fn (self $t) => ['groups' => [['key' => 'g', 'id' => null, 'name' => 1]]], 'グループ名を文字で入力してください。'],
-            'グループ名が51文字' => [fn (self $t) => ['groups' => $group(str_repeat('あ', 51))], 'グループ名は50文字以内で入力してください。'],
+            'グループ名が101文字' => [fn (self $t) => ['groups' => $group(str_repeat('あ', 101))], 'グループ名は100文字以内で入力してください。'],
             'グループ名の途中に改行' => [fn (self $t) => ['groups' => $group("スー\nパー")], 'グループ名は改行せずに入力してください。'],
             '予約名' => [fn (self $t) => ['groups' => $group('未分類')], 'このグループ名は使用できません。'],
             '空白付きの予約名' => [fn (self $t) => ['groups' => $group(' 未分類 ')], 'このグループ名は使用できません。'],

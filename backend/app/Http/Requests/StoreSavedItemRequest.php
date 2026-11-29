@@ -29,7 +29,7 @@ class StoreSavedItemRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['bail', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            'name' => ['bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
             'category_id' => ['bail', 'required', 'integer:strict', Rule::exists('categories', 'id')],
         ];
     }

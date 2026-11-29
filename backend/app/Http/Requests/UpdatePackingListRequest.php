@@ -35,7 +35,7 @@ class UpdatePackingListRequest extends FormRequest
     {
         return [
             // V-04：null・空文字・空白だけは、作成と同じ必須のエラー
-            'title' => ['bail', 'sometimes', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            'title' => ['bail', 'sometimes', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
             // V-05：編集で未選択にはできない
             'category_id' => ['bail', 'sometimes', 'required', 'integer:strict', Rule::exists('categories', 'id')],
             // V-06：送られた空文字・空白だけ・null は説明文を消す

@@ -247,7 +247,7 @@ class GroupingService
                 ]);
             }
 
-            // D-57：持ち物名とグループ名は同じ1〜50文字・改行なしなので、予約名・同名・件数だけを確かめる。
+            // D-57：持ち物名とグループ名は同じ1〜100文字・改行なしなので、予約名・同名・件数だけを確かめる。
             // 同名は照合順序に頼らず、PHP で完全一致を比べる（API-44 と同じ）
             $names = $locked->groups()->pluck('name');
             if ($target->name === PackingListGroup::RESERVED_NAME) {

@@ -84,8 +84,8 @@ class StorePackingListTest extends ListApiTestCase
         $user = User::factory()->create();
 
         $this->actingAsUser($user)->postJson('/api/lists', [
-            // C-01：絵文字1つは1文字。UTF-16では100文字分になる
-            'title' => str_repeat('😀', 50),
+            // C-01：絵文字1つは1文字。UTF-16では200文字分になる
+            'title' => str_repeat('😀', 100),
             'category_id' => $this->categoryId('その他'),
             // 改行をLFにそろえた後で500文字
             'description' => str_repeat('あ', 249)."\r\n".str_repeat('い', 250),
@@ -101,7 +101,7 @@ class StorePackingListTest extends ListApiTestCase
             'リスト名なし' => [['title' => null], 'title', 'リスト名を入力してください。'],
             'リスト名が空白だけ' => [['title' => " \u{3000}\t"], 'title', 'リスト名を入力してください。'],
             'リスト名が文字でない' => [['title' => 123], 'title', 'リスト名を文字で入力してください。'],
-            'リスト名が51文字' => [['title' => str_repeat('あ', 51)], 'title', 'リスト名は50文字以内で入力してください。'],
+            'リスト名が101文字' => [['title' => str_repeat('あ', 101)], 'title', 'リスト名は100文字以内で入力してください。'],
             'リスト名の途中に改行' => [['title' => "旅行\n準備"], 'title', 'リスト名は改行せずに入力してください。'],
             'リスト名の途中にタブ' => [['title' => "旅行\t準備"], 'title', 'リスト名は改行せずに入力してください。'],
             'カテゴリーなし' => [['category_id' => null], 'category_id', 'カテゴリーを選択してください。'],

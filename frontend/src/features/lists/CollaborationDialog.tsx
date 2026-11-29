@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
+import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
@@ -72,7 +73,7 @@ export function CollaborationDialog({
 
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    openModal(dialog);
   }, []);
 
   // 開くたびに最新のメンバーを読む（ほかの人が参加・抜けた後でも、今の顔ぶれを見せる）

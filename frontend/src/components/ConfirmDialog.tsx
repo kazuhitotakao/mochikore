@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { useBackdropDismiss } from "./useBackdropDismiss";
+import { openModal } from "./openModal";
 
 type Props = {
   open: boolean;
@@ -42,13 +43,10 @@ export function ConfirmDialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-      // 共通5（利用者の指示）：ブラウザは最初のボタン（「キャンセル」）にカーソルを置き、iPhone の Safari では
-      // 指で開いてもカーソルの丸い線が出る。ボタンではなくダイアログ自体にカーソルを置き、線を出さない。
-      // Enter を押しただけでは実行されず、Tab で「キャンセル」から順に移れる
-      dialog.focus();
-    }
+    // 共通5（利用者の指示）：ブラウザは最初のボタン（「キャンセル」）にカーソルを置き、iPhone の Safari では
+    // 指で開いてもカーソルの丸い線が出る。ボタンではなくダイアログ自体にカーソルを置き、線を出さない。
+    // Enter を押しただけでは実行されず、Tab で「キャンセル」から順に移れる（D-143 で全部のダイアログを同じにした）
+    if (open) openModal(dialog);
     if (!open && dialog.open) dialog.close();
   }, [open]);
 

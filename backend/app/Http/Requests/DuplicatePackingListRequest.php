@@ -28,7 +28,7 @@ class DuplicatePackingListRequest extends FormRequest
     {
         return [
             // V-04：作成（API-06）と同じ条件。元と同じ名前でも複製できる（D-30）
-            'title' => ['bail', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            'title' => ['bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
         ];
     }
 

@@ -103,11 +103,11 @@ class DuplicatePackingListTest extends ListApiTestCase
         $this->assertSame(3, $this->user->packingLists()->count());
     }
 
-    public function test_50文字までの名前は複製できる(): void
+    public function test_100文字までの名前は複製できる(): void
     {
         $source = PackingList::factory()->for($this->user)->create();
         // C-01：文字数はコードポイントで数える（絵文字1つは1文字）
-        $title = str_repeat('あ', 49).'🎒';
+        $title = str_repeat('あ', 99).'🎒';
 
         $this->actingAsUser($this->user)
             ->postJson("/api/lists/{$source->id}/duplicate", ['title' => $title])
@@ -127,7 +127,7 @@ class DuplicatePackingListTest extends ListApiTestCase
             '空白だけ' => [['title' => " 　\t"], 'リスト名を入力してください。'],
             '数値' => [['title' => 123], 'リスト名を文字で入力してください。'],
             '配列' => [['title' => ['冬の旅行']], 'リスト名を文字で入力してください。'],
-            '51文字' => [['title' => str_repeat('あ', 51)], 'リスト名は50文字以内で入力してください。'],
+            '101文字' => [['title' => str_repeat('あ', 101)], 'リスト名は100文字以内で入力してください。'],
             '途中の改行' => [['title' => "冬の\n旅行"], 'リスト名は改行せずに入力してください。'],
             '途中のタブ' => [['title' => "冬の\t旅行"], 'リスト名は改行せずに入力してください。'],
         ];

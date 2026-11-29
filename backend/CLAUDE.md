@@ -25,6 +25,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 - 入力条件は `09_バリデーション` の対象行・J列のセルメモ・共通C-01〜08、送受信の形は `06_API詳細` に合わせる。API-11 で `group_id` を受け取らない。
 - 入力エラーの文言は `lang/ja/validation.php` に日本語で用意する。
 - 応答は Resource で返し、Model をそのまま返さない。公開用は別の Resource にする。
+- 名前（リスト名・持ち物名・グループ名・よく使う項目・よく使うグループ・まとめ表示の名前）と公開リストの検索のキーワードは `max:100`、DBの列は VARCHAR(100)（公開の写しも同じ、D-143）。上限を変えるときは FormRequest・`lang/ja/validation.php`・テスト・migration と、frontend の定数をそろえる。
 - 持ち物のメモ（`memo`、D-141・V-33）は説明文と同じ扱い：`NormalizesListText::normalizeLineBreaks('memo')` で CRLF・CR を LF にし、`nullable|string|max:200`。API-11 では送られた空欄・null で消し、省略は変えない。メモを変えたら名前と同じく親の `updated_at` だけを新しくし、`grouping_revision` は増やさない。持ち物を写す処理（公開の写し `PublicListService::writeSnapshot`・複製とコピー `PackingListService::copyLocked`・コピーと取り込み `ItemTransferService`）はメモも写す。よく使う項目には写さない。
 - 公開APIに作成者の情報と `is_checked`・`last_checked_at`・`checked_by` を返さない（F-09・F-10・D-122・D-130）。限定公開のリンク（API-48）も同じ。グループの `check_mode` は「繰り返し利用」の印のために返す。`share_token` は本人用の API-07 だけに返す（D-114）。
 - 公開（D-136）：公開リスト（API-15〜17・26・53）は公開用の写し（`PublicList`・`public_list_groups`・`public_list_items`）を使い、元のリストの今の内容を読まない。公開中かは写しがあるかで決める（`packing_lists.is_public` の列はない。一覧は `withExists('publicList as is_public')`）。写しを作る・置き換える・消すのは `PublicListService` だけで、元のリストをロックしてから行う。限定公開のリンク（API-48・49・54）は今までどおり元のリストを使う。

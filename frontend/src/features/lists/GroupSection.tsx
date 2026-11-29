@@ -13,15 +13,21 @@ import {
   type ReactNode,
 } from "react";
 import { Icon } from "@/components/Icon";
+import { LimitedInput } from "@/components/LimitedInput";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
-import { validateGroupName } from "@/features/grouping/validation";
+import {
+  GROUP_NAME_MAX_LENGTH,
+  validateGroupName,
+} from "@/features/grouping/validation";
 import { clientApi } from "@/lib/api/client";
 import type { GroupCheckMode, PackingListGroup } from "@/types/api";
 import { isNotFound, itemErrorMessage } from "./itemErrors";
 import { ITEM_NAME_FIELD } from "./ItemRow";
+import { RemainingCount } from "./ListForm";
 import { sectionId } from "./itemSorting";
 import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
+import { titleLength } from "./validation";
 import { useSwipeToDelete } from "./useSwipeToDelete";
 
 type Props = {
@@ -97,6 +103,7 @@ function SortableGroupSection({
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   const errorId = useId();
+  const countId = useId();
   const contentId = useId();
   const nameButton = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
@@ -258,7 +265,9 @@ function SortableGroupSection({
             className={`flex min-w-0 flex-1 cursor-grab touch-pan-y touch-pinch-zoom items-center gap-1 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${HEADING}`}
           >
             {editing ? (
-              <input
+              // D-143：上限を超える文字は入らない。名前を押して始めた編集なので、カーソルは入れる
+              <LimitedInput
+                maxChars={GROUP_NAME_MAX_LENGTH}
                 type="text"
                 value={draft}
                 autoFocus
@@ -266,7 +275,7 @@ function SortableGroupSection({
                 readOnly={renaming}
                 aria-label="グループ名"
                 aria-invalid={Boolean(nameError)}
-                aria-describedby={errorId}
+                aria-describedby={`${countId} ${errorId}`}
                 onChange={(event) => {
                   setDraft(event.target.value);
                   setNameError(null);
@@ -333,6 +342,15 @@ function SortableGroupSection({
           </button>
         </div>
       </div>
+      {/* D-143：名前を入力している間だけ、見出しの下に文字数（1/100 の形）を出す */}
+      {editing && (
+        <RemainingCount
+          id={countId}
+          max={GROUP_NAME_MAX_LENGTH}
+          length={titleLength(draft)}
+          className="px-2"
+        />
+      )}
       {nameError && (
         <p id={errorId} role="alert" className="px-2 text-sm text-danger">
           {nameError}

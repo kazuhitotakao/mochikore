@@ -44,7 +44,7 @@ class TransferItemsRequest extends FormRequest
                 'bail',
                 Rule::prohibitedIf(fn () => ! $newList()),
                 Rule::requiredIf($newList),
-                'nullable', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB,
+                'nullable', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB,
             ],
             // 新しいリストにはグループがないので、グループは選べない
             'destination_group_id' => ['bail', Rule::prohibitedIf($newList), 'nullable', 'integer:strict', 'min:1'],

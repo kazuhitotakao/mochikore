@@ -123,7 +123,7 @@ class UpdatePackingListItemTest extends ListApiTestCase
         return [
             '名前がnull' => [['name' => null], 'name', '持ち物名を入力してください。'],
             '名前が空文字' => [['name' => ''], 'name', '持ち物名を入力してください。'],
-            '名前が51文字' => [['name' => str_repeat('あ', 51)], 'name', '持ち物名は50文字以内で入力してください。'],
+            '名前が101文字' => [['name' => str_repeat('あ', 101)], 'name', '持ち物名は100文字以内で入力してください。'],
             'チェックが文字列' => [['is_checked' => 'false'], 'is_checked', $check],
             'チェックが1' => [['is_checked' => 1], 'is_checked', $check],
             'チェックがnull' => [['is_checked' => null], 'is_checked', $check],

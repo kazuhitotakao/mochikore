@@ -179,7 +179,7 @@ class StorePackingListItemTest extends ListApiTestCase
             'なし' => [null, '持ち物名を入力してください。'],
             '空白だけ' => [" \u{3000}", '持ち物名を入力してください。'],
             '文字でない' => [1, '持ち物名を文字で入力してください。'],
-            '51文字' => [str_repeat('あ', 51), '持ち物名は50文字以内で入力してください。'],
+            '101文字' => [str_repeat('あ', 101), '持ち物名は100文字以内で入力してください。'],
             '途中に改行' => ["歯\nブラシ", '持ち物名は改行せずに入力してください。'],
             '途中にタブ' => ["歯\tブラシ", '持ち物名は改行せずに入力してください。'],
         ];
@@ -198,10 +198,10 @@ class StorePackingListItemTest extends ListApiTestCase
         $this->assertSame(0, $this->list->fresh()->grouping_revision);
     }
 
-    public function test_50文字はコードポイントで数えて受け付ける(): void
+    public function test_100文字はコードポイントで数えて受け付ける(): void
     {
         $this->actingAsUser($this->user)
-            ->postJson("/api/lists/{$this->list->id}/items", ['name' => str_repeat('😀', 50)])
+            ->postJson("/api/lists/{$this->list->id}/items", ['name' => str_repeat('😀', 100)])
             ->assertCreated();
     }
 

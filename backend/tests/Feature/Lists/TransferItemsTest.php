@@ -244,7 +244,7 @@ class TransferItemsTest extends ListApiTestCase
             '移し先のものでないグループ' => ['other-group', 'destination_group_id'],
             '新しいリストにグループ' => ['new-with-group', 'destination_group_id'],
             '新しいリストの名前が空' => ['empty-title', 'new_list_title'],
-            '新しいリストの名前が51文字' => ['long-title', 'new_list_title'],
+            '新しいリストの名前が101文字' => ['long-title', 'new_list_title'],
             '定義していない項目' => ['undefined', 'is_checked'],
         ];
     }
@@ -275,7 +275,7 @@ class TransferItemsTest extends ListApiTestCase
             'other-group' => [...$base, 'destination_group_id' => $otherGroup->id],
             'new-with-group' => ['item_ids' => [$item->id], 'destination_list_id' => null, 'new_list_title' => '新しい', 'destination_group_id' => $otherGroup->id],
             'empty-title' => ['item_ids' => [$item->id], 'destination_list_id' => null, 'new_list_title' => '　'],
-            'long-title' => ['item_ids' => [$item->id], 'destination_list_id' => null, 'new_list_title' => str_repeat('あ', 51)],
+            'long-title' => ['item_ids' => [$item->id], 'destination_list_id' => null, 'new_list_title' => str_repeat('あ', 101)],
             'undefined' => [...$base, 'is_checked' => true],
         };
         $message = match ($case) {
@@ -284,7 +284,7 @@ class TransferItemsTest extends ListApiTestCase
             'no-destination', 'same-list', 'others-list', 'missing-list', 'both' => '移し先のリストを選び直してください。',
             'other-group', 'new-with-group' => '入れるグループを選び直してください。',
             'empty-title' => 'リスト名を入力してください。',
-            'long-title' => 'リスト名は50文字以内で入力してください。',
+            'long-title' => 'リスト名は100文字以内で入力してください。',
             'undefined' => 'この項目は送信できません。',
             default => '選んだ持ち物の情報が正しくありません。リストを読み直してください。',
         };

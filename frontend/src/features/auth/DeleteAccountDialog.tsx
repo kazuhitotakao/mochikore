@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
+import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
@@ -18,7 +19,6 @@ export function DeleteAccountDialog() {
   const router = useRouter();
   const redirectOnAuthError = useAuthErrorRedirect();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
@@ -36,11 +36,8 @@ export function DeleteAccountDialog() {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (open && dialog && !dialog.open) {
-      dialog.showModal();
-      // Enterだけで削除へ進まないよう、開いた直後は「キャンセル」にフォーカスする
-      cancelRef.current?.focus();
-    }
+    // D-143：開いたときはダイアログそのものにカーソルを置く（Enter だけでは削除へ進まない）
+    if (open) openModal(dialog);
     if (!open && dialog?.open) dialog.close();
   }, [open]);
 
@@ -181,7 +178,6 @@ export function DeleteAccountDialog() {
           <div className="flex justify-end gap-3">
             <button
               type="button"
-              ref={cancelRef}
               disabled={submitting}
               onClick={() => setOpen(false)}
               className="btn-outline"

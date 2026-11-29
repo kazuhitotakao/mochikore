@@ -10,6 +10,7 @@ import {
   type FormEvent,
 } from "react";
 import { FieldError } from "@/components/FieldError";
+import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useDismiss } from "@/components/useDismiss";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
@@ -83,7 +84,7 @@ export function PublicListMenu({ listId, listTitle, onNotice }: Props) {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (open && dialog && !dialog.open) dialog.showModal();
+    if (open) openModal(dialog);
     if (!open && dialog?.open) dialog.close();
   }, [open]);
 
@@ -287,7 +288,6 @@ export function PublicListMenu({ listId, listTitle, onNotice }: Props) {
           <div className="flex justify-end gap-3">
             <button
               type="button"
-              autoFocus
               disabled={submitting}
               onClick={closeIfIdle}
               className="btn-outline"

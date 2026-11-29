@@ -195,7 +195,7 @@ class StoreSavedGroupTest extends ListApiTestCase
             '名前なし' => [['name' => null], 'name', '保存するグループ名を入力してください。'],
             '名前が空白だけ' => [['name' => " \u{3000}"], 'name', '保存するグループ名を入力してください。'],
             '名前が文字でない' => [['name' => 1], 'name', 'グループ名を文字で入力してください。'],
-            '名前が51文字' => [['name' => str_repeat('あ', 51)], 'name', 'グループ名は50文字以内で入力してください。'],
+            '名前が101文字' => [['name' => str_repeat('あ', 101)], 'name', 'グループ名は100文字以内で入力してください。'],
             '名前の途中に改行' => [['name' => "冷\n蔵"], 'name', 'グループ名は改行せずに入力してください。'],
             '名前の途中にタブ' => [['name' => "冷\t蔵"], 'name', 'グループ名は改行せずに入力してください。'],
             '予約名の未分類' => [['name' => '未分類'], 'name', 'このグループ名は使用できません。'],
@@ -219,9 +219,9 @@ class StoreSavedGroupTest extends ListApiTestCase
         $this->assertSame(0, SavedGroup::count());
     }
 
-    public function test_50文字はコードポイントで数えて受け付ける(): void
+    public function test_100文字はコードポイントで数えて受け付ける(): void
     {
-        $this->save(['name' => str_repeat('😀', 50), 'category_id' => $this->categoryId('その他')])->assertCreated();
+        $this->save(['name' => str_repeat('😀', 100), 'category_id' => $this->categoryId('その他')])->assertCreated();
     }
 
     public function test_メール未認証なら403、ログインしていなければ401(): void

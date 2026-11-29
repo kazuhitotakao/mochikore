@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { openModal } from "@/components/openModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadingRows } from "@/components/LoadingRows";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
@@ -77,7 +78,7 @@ export function SavedItemPanel({
       : null;
 
   useEffect(() => {
-    ref.current?.showModal();
+    openModal(ref.current);
   }, []);
 
   // Esc・外枠を押したときは「閉じる」と同じ。削除の確認を開いているとき・追加の送信中は閉じない

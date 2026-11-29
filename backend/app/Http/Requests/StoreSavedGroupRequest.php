@@ -33,7 +33,7 @@ class StoreSavedGroupRequest extends FormRequest
     {
         return [
             'name' => [
-                'bail', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB,
+                'bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB,
                 Rule::notIn([PackingListGroup::RESERVED_NAME]),
             ],
             'category_id' => ['bail', 'required', 'integer:strict', Rule::exists('categories', 'id')],

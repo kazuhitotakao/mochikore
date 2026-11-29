@@ -125,7 +125,7 @@ class UpdateGroupNameTest extends ListApiTestCase
             '空欄' => ['', 'グループ名を入力してください。'],
             '空白だけ' => ['　 ', 'グループ名を入力してください。'],
             'null' => [null, 'グループ名を入力してください。'],
-            '51文字' => [str_repeat('あ', 51), 'グループ名は50文字以内で入力してください。'],
+            '101文字' => [str_repeat('あ', 101), 'グループ名は100文字以内で入力してください。'],
             '途中の改行' => ["食\n品", 'グループ名は改行せずに入力してください。'],
             '途中のタブ' => ["食\t品", 'グループ名は改行せずに入力してください。'],
             '予約名' => ['未分類', 'このグループ名は使用できません。'],
@@ -146,10 +146,10 @@ class UpdateGroupNameTest extends ListApiTestCase
         $this->assertSame(4, $this->list->fresh()->grouping_revision);
     }
 
-    public function test_50文字までは使える(): void
+    public function test_100文字までは使える(): void
     {
-        $this->rename(str_repeat('あ', 50))->assertOk();
-        $this->assertSame(str_repeat('あ', 50), $this->group->fresh()->name);
+        $this->rename(str_repeat('あ', 100))->assertOk();
+        $this->assertSame(str_repeat('あ', 100), $this->group->fresh()->name);
     }
 
     public function test_空の送信と定義していない項目は拒否する(): void

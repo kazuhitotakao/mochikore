@@ -109,7 +109,7 @@ class UpdatePackingListTest extends ListApiTestCase
         return [
             'リスト名がnull' => [['title' => null], 'title', 'リスト名を入力してください。'],
             'リスト名が空文字' => [['title' => ''], 'title', 'リスト名を入力してください。'],
-            'リスト名が51文字' => [['title' => str_repeat('あ', 51)], 'title', 'リスト名は50文字以内で入力してください。'],
+            'リスト名が101文字' => [['title' => str_repeat('あ', 101)], 'title', 'リスト名は100文字以内で入力してください。'],
             'リスト名の途中に改行' => [['title' => "旅行\r\n準備"], 'title', 'リスト名は改行せずに入力してください。'],
             'カテゴリーがnull' => [['category_id' => null], 'category_id', 'カテゴリーを選択してください。'],
             'カテゴリーが数字の文字列' => [['category_id' => '1'], 'category_id', '有効なカテゴリーを選択してください。'],

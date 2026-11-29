@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from "react";
 import { FieldError } from "@/components/FieldError";
+import { openModal } from "@/components/openModal";
+import { LimitedInput } from "@/components/LimitedInput";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
@@ -128,7 +130,7 @@ export function TransferItemsDialog<R extends ItemImportResult>({
 
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    openModal(dialog);
   }, []);
 
   // 開いた後に自分のリスト一覧（API-05）を読む。並びは更新が新しい順（D-24）
@@ -307,11 +309,13 @@ export function TransferItemsDialog<R extends ItemImportResult>({
         </fieldset>
 
         {destination === NEW_LIST && (
-          <div>
+          // D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field）
+          <div className="group/field">
             <label htmlFor={TITLE_ID} className="mb-1 block font-bold">
               新しいリストの名前
             </label>
-            <input
+            <LimitedInput
+              maxChars={TITLE_MAX_LENGTH}
               id={TITLE_ID}
               type="text"
               value={title}
@@ -328,6 +332,7 @@ export function TransferItemsDialog<R extends ItemImportResult>({
               id={`${TITLE_ID}-count`}
               max={TITLE_MAX_LENGTH}
               length={titleLength(title)}
+              className="invisible group-focus-within/field:visible"
             />
             <FieldError id={`${TITLE_ID}-error`} message={titleError} />
             {/* D-118：カテゴリーは元と同じで作る。変えるときはリストを編集（SC-06）で */}
@@ -398,7 +403,8 @@ export function TransferItemsDialog<R extends ItemImportResult>({
   );
 }
 
-// 1行で押しやすい選択肢。押せる高さは44px以上（D-73）、選んでいるものは丸の印と色で示す
+// 1行で押しやすい選択肢。押せる高さは44px以上（D-73）、選んでいるものは丸の印と色で示す。
+// 一覧は高さに上限のある縦並びの箱なので、長い名前（100文字、D-143）の行が縮んで重ならないよう shrink-0 にする
 function Choice({
   name,
   checked,
@@ -412,7 +418,7 @@ function Choice({
 }) {
   return (
     <label
-      className={`flex min-h-11 items-center gap-3 border-b border-line-soft px-3 py-2 last:border-b-0 ${
+      className={`flex min-h-11 shrink-0 items-center gap-3 border-b border-line-soft px-3 py-2 last:border-b-0 ${
         checked ? "bg-brand-soft" : "hover:bg-sunken"
       }`}
     >

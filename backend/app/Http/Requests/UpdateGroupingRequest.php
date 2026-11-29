@@ -45,10 +45,10 @@ class UpdateGroupingRequest extends FormRequest
             'groups.*.key' => ['bail', 'required', 'string', 'regex:/\A[A-Za-z0-9_-]{1,64}\z/', 'distinct:strict'],
             // 既存のグループはID、新しいグループは null
             'groups.*.id' => ['bail', 'present', 'nullable', 'integer:strict', 'min:1', 'distinct:strict'],
-            // D-57：前後空白を削った後で1〜50文字。予約名「未分類」と、同じリストの中の同名（完全一致）は使えない。
+            // D-57：前後空白を削った後で1〜100文字。予約名「未分類」と、同じリストの中の同名（完全一致）は使えない。
             // 照合順序（utf8mb4_unicode_ci）に頼らず、送られた名前どうしを PHP で比べる（distinct:strict）
             'groups.*.name' => [
-                'bail', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB,
+                'bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB,
                 Rule::notIn([PackingListGroup::RESERVED_NAME]), 'distinct:strict',
             ],
             // V-29・D-122：グループごとのチェックの動き。SC-09 の下書きは全グループの設定を持つので、必ず送る
