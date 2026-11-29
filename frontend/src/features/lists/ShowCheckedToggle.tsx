@@ -14,7 +14,7 @@ type Props = {
  * 四角と件数だけにして目立たせない。隠している間はチェックなしの四角と灰色の件数、表示中はチェックありの四角と
  * 緑の件数に薄い緑の地。四角と件数を含むボタン全体を押せる。
  * 読み上げとマウスを乗せたときの文は「チェック済みを表示（n件）」で、オン・オフは role="switch" で伝える。
- * 画面の表示だけを変え、通信はしない。チェック済みが0件になっても表示中のまま変えない（D-94）。
+ * 画面の表示だけを変え、通信はしない。隠すものがないときは出さない（ListDetail が決める、D-139）。
  * グループ整理（SC-09）は ShowCheckedSwitch のまま。
  */
 export function ShowCheckedToggle({
@@ -44,7 +44,7 @@ export function ShowCheckedToggle({
         {/* Noto Sans JP の数字は行の真ん中より少し下に描かれるので、四角を0.5px下げて件数の字面とそろえる */}
         <span
           aria-hidden="true"
-          className={`check-square translate-y-[0.5px] ${on ? "check-square-on" : ""}`}
+          className={`check-square translate-y-[0.5px] large:size-6 ${on ? "check-square-on" : ""}`}
         />
         {count > 0 && (
           <span aria-hidden="true" className="tabular-nums">
