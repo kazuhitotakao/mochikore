@@ -233,7 +233,7 @@ function SortableGroupSection({
           }}
         />
         {/* 見出しだけを薄く塗り、持ち物の行と見分けられるようにする（利用者の指示）。
-            持ち物の行と同じ高さ（44px。まとめ表示でリストが2件のスマホでは36pxに詰める、D-125）にし、赤い「削除」の縦幅もそろえる（D-105） */}
+            持ち物の行と同じ高さ（44px。文字の大きさが小のときは36px、大のときは52px、D-135）にし、赤い「削除」の縦幅もそろえる（D-105） */}
         <div
           {...swipe.handlers}
           style={
@@ -241,7 +241,7 @@ function SortableGroupSection({
               ? { transform: `translateX(${swipe.offset}px)` }
               : undefined
           }
-          className={`relative flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-2 dense:min-h-9 ${swipe.swiping ? "" : "transition-transform duration-200"}`}
+          className={`relative flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-2 dense:min-h-9 large:min-h-13 ${swipe.swiping ? "" : "transition-transform duration-200"}`}
         >
           <GroupCheckbox
             title={title}
@@ -284,7 +284,7 @@ function SortableGroupSection({
                 ref={nameButton}
                 type="button"
                 onClick={startEditing}
-                className="min-w-0 cursor-grab text-left font-bold wrap-break-word dense:text-sm"
+                className="min-w-0 cursor-grab text-left font-bold wrap-break-word dense:text-sm large:text-lg"
               >
                 {title}
                 <span className="sr-only">（名前を変更）</span>
@@ -294,7 +294,7 @@ function SortableGroupSection({
                 開いているときは持ち物が並んでいるので出さない。
                 右のボタンと矢印は h2 の外にあるので、件数の有無で位置は変わらない */}
             {collapsed && (
-              <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint">
+              <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint large:text-base">
                 （{count}件）
               </span>
             )}
@@ -381,7 +381,8 @@ function GroupCheckbox({
       disabled={disabled}
       aria-label={`${title}の持ち物をまとめてチェック`}
       onChange={onToggle}
-      className="size-5 shrink-0"
+      // D-135：文字の大きさが「大」のときは、持ち物の行と同じくチェック欄も少し大きくする
+      className="size-5 shrink-0 large:size-6"
     />
   );
 }

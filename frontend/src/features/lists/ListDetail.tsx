@@ -200,7 +200,7 @@ function keepExisting(
 const DRAG_MODIFIERS = [restrictToVerticalAxis];
 const SPLIT_DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToScrollArea];
 // D-125：分割表示の上下の一方に出すときの、中身のスクロールする入れ物。左右の余白まで広げ、余白の分だけ中を戻す。
-// 上下に分けると見える量が減るので、間の余白も詰める（利用者の指示。行・見出しは各部品の dense: で詰める）
+// 上下に分けると見える量が減るので、間の余白を詰める（利用者の指示）。行・見出しの大きさは、選んだ文字の大きさのまま（D-135）
 const COMBINED_SPLIT_SCROLL =
   "split:-mx-5 split:flex split:min-h-0 split:flex-1 split:flex-col split:gap-2 split:overflow-x-hidden split:overflow-y-auto split:overscroll-contain split:px-5 split:pt-2 split:pb-4";
 
@@ -1624,16 +1624,16 @@ export function ListDetail({
   // スマホでは、そのリストを見ている間は画面の上に残し、どのリストの持ち物かが分かるようにする。
   // 個人用のリストには印を付けない（SC-05・SC-07 と同じ）。
   // D-125：分割表示では、上下それぞれの上に固定する。たたむと見出しだけになり、もう一方が残りの高さを使う。
-  // リストが2件のスマホでは（分割表示・通常表示とも、dense:）、見える量を増やすため高さ40px・文字16pxに詰める（利用者の指示）
+  // D-135：文字の大きさに合わせる。ふつう（中）は高さ48px・文字18px、小は40px・16px、大は56px・20px
   function renderCombinedHeader(frame: CombinedFrame) {
     return (
       <div
         data-split-head
-        className="sticky top-0 z-20 -mx-5 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-background px-5 lg:mx-0 lg:px-0 dense:min-h-10"
+        className="sticky top-0 z-20 -mx-5 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-background px-5 lg:mx-0 lg:px-0 dense:min-h-10 large:min-h-14"
       >
         <h2
           id={combinedHeadingId}
-          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 text-lg font-medium dense:text-base"
+          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 text-lg font-medium dense:text-base large:text-xl"
         >
           <Link
             href={listPagePath(`/lists/${list.id}`, {
@@ -1908,13 +1908,13 @@ export function ListDetail({
                         checked={draggingItem.is_checked}
                         readOnly
                         tabIndex={-1}
-                        className="size-5 shrink-0"
+                        className="size-5 shrink-0 large:size-6"
                       />
-                      <span className="min-w-0 flex-1 wrap-break-word dense:text-sm">
+                      <span className="min-w-0 flex-1 wrap-break-word dense:text-sm large:text-lg">
                         {draggingItem.name}
                       </span>
-                      {/* 元の行と同じ寸法で動かす（D-98）ので、行の「…」と同じ大きさにする（まとめ表示で詰めるときは詰めた大きさ、D-125） */}
-                      <span className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted dense:min-h-9 dense:min-w-9">
+                      {/* 元の行と同じ寸法で動かす（D-98）ので、行の「…」と同じ大きさにする（文字の大きさに合わせる、D-135） */}
+                      <span className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted dense:min-h-9 dense:min-w-9 large:min-h-13">
                         …
                       </span>
                     </div>

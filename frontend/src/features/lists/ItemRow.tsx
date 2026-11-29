@@ -24,7 +24,9 @@ import { useSwipeToDelete } from "./useSwipeToDelete";
 import { validateItemName } from "./validation";
 
 // 持ち物の名前の入力欄。名前を直すときと、末尾の追加欄で入力しているときに同じ見た目にする（利用者の指示）
-export const ITEM_NAME_FIELD = "field min-h-9 min-w-0 flex-1 px-2 py-1";
+// D-135：文字の大きさが「大」のときは、名前を直す欄の文字も18pxにする
+export const ITEM_NAME_FIELD =
+  "field min-h-9 min-w-0 flex-1 px-2 py-1 large:min-h-10 large:text-lg";
 
 type Props = {
   item: PackingListItem;
@@ -289,7 +291,8 @@ export function ItemRow({
                 .filter(Boolean)
                 .join(" ")}
               onChange={() => void toggleChecked()}
-              className="size-5 shrink-0"
+              // D-135：文字の大きさが「大」のときは、チェック欄も少し大きくする
+              className="size-5 shrink-0 large:size-6"
             />
             {editing ? (
               <input
@@ -317,9 +320,9 @@ export function ItemRow({
                   setDraft(item.name);
                   setEditing(true);
                 }}
-                // D-125：まとめ表示でリストが2件のスマホでは（分割表示・通常表示とも、dense:）、見える量を増やすため文字を14px・行を36pxに詰める
-                // （利用者の指示。押せる範囲44pxの例外）。名前の入力欄は、iPhone で拡大されないよう16pxのまま
-                className="min-w-0 flex-1 cursor-grab text-left wrap-break-word dense:text-sm"
+                // D-135：文字の大きさ（アカウント設定で選ぶ）。小は14px・行36px（押せる範囲44pxの例外）、大は18px・行52px。
+                // 名前の入力欄は、iPhone で拡大されないよう小でも16pxのまま
+                className="min-w-0 flex-1 cursor-grab text-left wrap-break-word dense:text-sm large:text-lg"
               >
                 {item.name}
               </button>
@@ -332,7 +335,7 @@ export function ItemRow({
               <span
                 id={lastCheckedId}
                 suppressHydrationWarning
-                className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row"
+                className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row large:text-sm large:leading-5"
               >
                 <span suppressHydrationWarning>{lastChecked.date}</span>
                 {lastChecked.ago && (
@@ -350,7 +353,7 @@ export function ItemRow({
               <span
                 id={checkerId}
                 title={checker}
-                className="max-w-20 min-w-0 truncate text-xs text-muted"
+                className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm"
               >
                 <span className="sr-only">チェックした人：</span>
                 {checker}
@@ -368,7 +371,7 @@ export function ItemRow({
                 disabled={busy}
                 onClick={() => setMenuOpen((open) => !open)}
                 // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted hover:bg-sunken disabled:opacity-50 dense:min-h-9 dense:min-w-9"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted hover:bg-sunken disabled:opacity-50 dense:min-h-9 dense:min-w-9 large:min-h-13"
               >
                 …
               </button>

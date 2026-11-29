@@ -14,18 +14,19 @@
 */
 @custom-variant can-split (@media (width < 64rem) and (height >= 30rem));
 /*
-  持ち物の行・見出し・余白を詰める表示。次のどちらかのときに効く。split: より前に置き、同じ指定は split: を優先する
-  ・D-126：コンパクト表示を選んでいるとき（<html> の data-compact）。画面の幅に関係なく効く
-  ・D-125：まとめ表示でリストが2件のスマホ（分割のアイコンを出すとき、data-dense の中）。分割表示・通常表示とも
+  D-135：持ち物の文字の大きさ。アカウント設定（SC-12-11）で選んだ大きさを、<html> の data-text-size で受け取る。
+  画面の幅・まとめ表示の分割表示に関係なく、選んだ大きさをそのまま使う（D-125 の自動で詰める決まりはやめた）。
+  dense: は「小」（文字14px・行36px、余白も詰める）、large: は「大」（文字18px・行52px）。「中」は何も付けない。
+  split: より前に置き、同じ指定は split: を優先する
 */
 @custom-variant dense {
-  &:where([data-compact], [data-compact] *) {
+  &:where([data-text-size="small"], [data-text-size="small"] *) {
     @slot;
   }
-  @media (width < 64rem) and (height >= 30rem) {
-    &:where([data-dense], [data-dense] *) {
-      @slot;
-    }
+}
+@custom-variant large {
+  &:where([data-text-size="large"], [data-text-size="large"] *) {
+    @slot;
   }
 }
 @custom-variant split {
