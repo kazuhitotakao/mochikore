@@ -27,7 +27,7 @@ export function useDelayedHide(onHide: (itemId: number) => void) {
     return () => pending.forEach((timer) => clearTimeout(timer));
   }, []);
 
-  // 取り消しの通信中も行を残すため、表示は変えずにタイマーだけを止める。
+  // 表示は変えずにタイマーだけを止める
   function pauseHide(itemId: number) {
     clearTimeout(timers.current.get(itemId));
     timers.current.delete(itemId);
@@ -59,7 +59,6 @@ export function useDelayedHide(onHide: (itemId: number) => void) {
   return {
     delayedIds,
     hideLater,
-    pauseHide,
     cancelHide: forget,
     // stateの描画待ちの間も、1秒の猶予が終わったかを正しく判定する。
     isWaitingToHide: (itemId: number) => timers.current.has(itemId),

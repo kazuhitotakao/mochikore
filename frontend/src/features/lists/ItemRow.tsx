@@ -48,6 +48,8 @@ type Props = {
   // D-122：繰り返し利用のグループの持ち物に出す「前回 11/23・2日前」。出さないときは null
   lastChecked?: LastChecked | null;
   onChanged: (item: PackingListItem) => void;
+  // D-146：チェックを押したとき。表示を変えて保存するのはリストの側（行が隠れても保存と失敗の扱いを続けるため）
+  onToggleCheck: (item: PackingListItem) => void;
   onDeleted: (item: PackingListItem, result: ItemDeleteResult) => void;
   // SC-07-10・17：「よく使う項目に保存」を選んだとき
   onSaveAsFavorite: (item: PackingListItem) => void;
@@ -72,6 +74,7 @@ export function ItemRow({
   item,
   lastChecked = null,
   onChanged,
+  onToggleCheck,
   onDeleted,
   onSaveAsFavorite,
   sortDisabled,
@@ -271,29 +274,6 @@ export function ItemRow({
     }
   }
 
-  // SC-07-7・F-06：チェックを押したら保存し、保存できた値で表示する。
-  // 保存が終わるまで表示を変えないので、失敗したときは元の状態のまま（02_画面配置 SC-07-7）
-  async function toggleChecked() {
-    if (busy) return;
-
-    setBusy(true);
-    setError(null);
-    try {
-      const saved = await clientApi<PackingListItem>(`/items/${item.id}`, {
-        method: "PATCH",
-        body: { is_checked: !item.is_checked },
-      });
-      onChanged(saved);
-    } catch (failure) {
-      if (handleMovingError(failure)) return;
-      // 欄に関係しないエラーなので、行の下に出す
-      setErrorField(null);
-      setError(itemErrorMessage(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   // SC-07-10：確認なしで削除する（API-12、D-27）
   async function deleteItem() {
     setMenuOpen(false);
@@ -385,7 +365,8 @@ export function ItemRow({
                 ]
                   .filter(Boolean)
                   .join(" ")}
-                onChange={() => void toggleChecked()}
+                // D-146：押した瞬間に表示を変え、保存は裏で送る（ListDetail）
+                onChange={() => onToggleCheck(item)}
                 // D-135：文字の大きさが「大」のときは、チェック欄も少し大きくする
                 className="size-5 shrink-0 large:size-6"
               />

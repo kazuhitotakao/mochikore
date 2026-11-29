@@ -12,6 +12,7 @@ import {
   trimLikeLaravel,
 } from "@/features/auth/validation";
 import { clientApi } from "@/lib/api/client";
+import { goBackTo } from "@/lib/backNavigation";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { Icon } from "@/components/Icon";
 import type { Category, PackingList, PackingListDetail } from "@/types/api";
@@ -200,7 +201,7 @@ export function ListForm({
     // SC-06-6：編集で何も変えていなければ、送らずに開いた元へ戻る（SC-09 の「保存」と同じ。更新日時も変えない、D-24）。
     // 移動が終わるまで送信中のままにして、連打で二重に移動しない
     if (savedList && changes && Object.keys(changes).length === 0) {
-      router.replace(returnHref ?? `/lists/${savedList.id}`);
+      goBackTo(router, returnHref ?? `/lists/${savedList.id}`, "replace");
       return;
     }
 
@@ -219,8 +220,11 @@ export function ListForm({
           });
       // SC-06-6：新規はそのリストの内容（SC-07）へ、編集は開いた元（D-120）へ。戻るでこの画面に戻らないよう置き換える。
       // 移動が終わるまで送信中のままにして、二重送信を防ぐ
-      router.replace(
+      // D-146：開いた元へ戻るときは、手元の画面をすぐ出して裏で読み直す（保存した内容はそこで届く）
+      goBackTo(
+        router,
         savedList && returnHref ? returnHref : `/lists/${saved.id}`,
+        "replace",
       );
     } catch (error) {
       showError(error);
