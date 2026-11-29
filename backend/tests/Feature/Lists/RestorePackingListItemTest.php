@@ -43,6 +43,7 @@ class RestorePackingListItemTest extends ListApiTestCase
                 'data' => [
                     'id' => $item->id,
                     'name' => '歯ブラシ',
+                    'memo' => null,
                     'group_id' => null,
                     'sort_order' => 2,
                     'is_checked' => true,

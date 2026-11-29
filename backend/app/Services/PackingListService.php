@@ -143,6 +143,8 @@ class PackingListService
         foreach ($original->items as $item) {
             $newItem = $copy->items()->make([
                 'name' => $item->name,
+                // D-141：メモも写す（公開リストからのコピーは、公開した時点のメモ）
+                'memo' => $item->memo,
                 'sort_order' => $item->sort_order,
                 'is_checked' => false,
             ]);

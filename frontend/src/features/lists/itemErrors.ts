@@ -39,10 +39,22 @@ export function itemErrorMessage(error: unknown): string {
 
   switch (error.code) {
     case "validation_error":
-      return error.errors.name?.[0] ?? error.message;
+      return error.errors.name?.[0] ?? error.errors.memo?.[0] ?? error.message;
     default:
       return itemAdditionLimitMessage(error) ?? NETWORK_ERROR_MESSAGE;
   }
+}
+
+/**
+ * D-141：名前とメモを一緒に送ったときに、どちらの欄のエラーか。メモだけが違反していればメモの欄、ほかは名前の欄。
+ */
+export function itemErrorField(error: unknown): "name" | "memo" {
+  return error instanceof ApiError &&
+    error.code === "validation_error" &&
+    !error.errors.name &&
+    error.errors.memo
+    ? "memo"
+    : "name";
 }
 
 // V-20：ほかの画面で持ち物やグループが変わった場合は、どの一括削除からでも読み直しを案内する。

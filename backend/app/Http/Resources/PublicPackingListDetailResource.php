@@ -26,6 +26,8 @@ class PublicPackingListDetailResource extends PublicPackingListSummaryResource
             'items' => $this->items->map(fn (PackingListItem $item) => [
                 'id' => $item->id,
                 'name' => $item->name,
+                // D-141：限定公開のリンク（API-48）は元のリストの今のメモを見せる
+                'memo' => $item->memo,
                 'group_id' => $item->group_id,
                 'sort_order' => $item->sort_order,
             ]),

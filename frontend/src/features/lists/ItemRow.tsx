@@ -8,8 +8,10 @@ import {
   useId,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useMenuPlacement } from "@/components/useMenuPlacement";
@@ -17,16 +19,21 @@ import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { clientApi } from "@/lib/api/client";
 import type { ItemDeleteResult, PackingListItem } from "@/types/api";
-import { isNotFound, itemErrorMessage } from "./itemErrors";
+import { isNotFound, itemErrorField, itemErrorMessage } from "./itemErrors";
 import type { LastChecked } from "./lastChecked";
+import { MemoField, MemoRemaining } from "./MemoField";
 import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
 import { useSwipeToDelete } from "./useSwipeToDelete";
-import { validateItemName } from "./validation";
+import { normalizeMemo, validateItemName, validateMemo } from "./validation";
 
 // 持ち物の名前の入力欄。名前を直すときと、末尾の追加欄で入力しているときに同じ見た目にする（利用者の指示）
 // D-135：文字の大きさが「大」のときは、名前を直す欄の文字も18pxにする
 export const ITEM_NAME_FIELD =
   "field min-h-9 min-w-0 flex-1 px-2 py-1 large:min-h-10 large:text-lg";
+
+// D-141：メモがある行・編集中の行は、チェック欄・前回の日付・チェックした人を、名前の1行目の高さ（「…」と同じ
+// 44px。文字の大きさ「小」は36px、「大」は52px）の中で上下の中央に置き、名前の1行目にそろえる
+const FIRST_LINE = "flex shrink-0 items-center h-11 dense:h-9 large:h-13";
 
 type Props = {
   item: PackingListItem;
@@ -105,6 +112,15 @@ export function ItemRow({
       ? item.checked_by.display_name
       : null;
   const [draft, setDraft] = useState(item.name);
+  // D-141：名前を押したときも、メモを押したときも、名前とメモの2つの欄を出してまとめて保存する
+  const [memoDraft, setMemoDraft] = useState(item.memo ?? "");
+  const [memoFocused, setMemoFocused] = useState(false);
+  const [errorField, setErrorField] = useState<"name" | "memo">("name");
+  const editRef = useRef<HTMLDivElement>(null);
+  const nameFieldRef = useRef<HTMLInputElement>(null);
+  const memoFieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const memoId = useId();
+  const memoCountId = useId();
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainer = useRef<HTMLDivElement>(null);
@@ -125,6 +141,12 @@ export function ItemRow({
     onDelete: () => void deleteItem(),
   });
 
+  // D-141：メモがある行と編集中の行は、チェック欄などを名前の1行目にそろえる。メモがない行は今までどおり
+  // 行の上下の中央にそろえ、包む要素も display: contents にして形を変えない
+  const hasMemo = item.memo !== null && !editing;
+  const topAligned = editing || hasMemo;
+  const firstLine = topAligned ? FIRST_LINE : "contents";
+
   // 404・401などで画面を移動・読み直ししたら true
   function handleMovingError(failure: unknown): boolean {
     if (redirectIfAuthError(failure)) return true;
@@ -135,51 +157,101 @@ export function ItemRow({
     return false;
   }
 
-  // SC-07-8：入力を確定したら保存する（API-11）
-  async function saveName() {
+  // SC-07-8・D-141：名前かメモを押したら、2つの欄を出して押した方へカーソルを入れる。
+  // スマホでキーボードを出すため、欄を描いてから（flushSync）押した操作の中でフォーカスする
+  function startEditing(target: "name" | "memo") {
+    flushSync(() => {
+      setDraft(item.name);
+      setMemoDraft(item.memo ?? "");
+      // 欄を閉じたときは blur が届かないことがあるので、開くたびに入力中の印を戻す（メモへ入れば onFocus で付く）
+      setMemoFocused(false);
+      setError(null);
+      setEditing(true);
+    });
+    const field =
+      target === "memo" ? memoFieldRef.current : nameFieldRef.current;
+    if (!field) return;
+    field.focus();
+    // 続きを書けるよう、カーソルは文の最後に置く
+    field.setSelectionRange(field.value.length, field.value.length);
+  }
+
+  function cancelEditing() {
+    setDraft(item.name);
+    setMemoDraft(item.memo ?? "");
+    setError(null);
+    setEditing(false);
+  }
+
+  // SC-07-8：入力を確定したら保存する（API-11）。D-141：変わった項目だけを送り、メモの空欄はメモを消す
+  async function saveEdit() {
     if (busy) return;
 
+    const renamed = trimLikeLaravel(draft) !== item.name;
+    const memoChanged = normalizeMemo(memoDraft) !== item.memo;
     // 変わっていなければ送らずに戻す
-    if (trimLikeLaravel(draft) === item.name) {
+    if (!renamed && !memoChanged) {
       setEditing(false);
       setError(null);
       return;
     }
 
-    const invalid = validateItemName(draft);
-    if (invalid) {
-      setError(invalid);
+    const invalidName = renamed ? validateItemName(draft) : undefined;
+    const invalidMemo = validateMemo(memoDraft);
+    if (invalidName || invalidMemo) {
+      setErrorField(invalidName ? "name" : "memo");
+      setError(invalidName ?? invalidMemo ?? null);
       return;
     }
 
     setBusy(true);
     setError(null);
     try {
+      // 前後の空白の削除・空欄→null・改行のそろえは Laravel に任せる（V-33・C-01・D-92）
       const saved = await clientApi<PackingListItem>(`/items/${item.id}`, {
         method: "PATCH",
-        body: { name: draft },
+        body: {
+          ...(renamed && { name: draft }),
+          ...(memoChanged && { memo: memoDraft }),
+        },
       });
       onChanged(saved);
       setEditing(false);
     } catch (failure) {
       if (handleMovingError(failure)) return;
-      // 共通10：失敗しても入力中の名前は残す
+      // 共通10：失敗しても入力中の名前・メモは残す
+      setErrorField(itemErrorField(failure));
       setError(itemErrorMessage(failure));
     } finally {
       setBusy(false);
     }
   }
 
+  // D-141：名前の欄とメモの欄の間を移っただけでは保存しない。2つの欄の外へ移ったら保存する。
+  // エラーを出している間は、ほかを押しただけでは送り直さない
+  function handleEditBlur(event: FocusEvent<HTMLElement>) {
+    if (
+      event.relatedTarget instanceof Node &&
+      editRef.current?.contains(event.relatedTarget)
+    ) {
+      return;
+    }
+    if (!error) void saveEdit();
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // 日本語の変換を確定する Enter では保存しない
     if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void saveName();
+      void saveEdit();
     }
-    if (event.key === "Escape") {
-      setDraft(item.name);
-      setError(null);
-      setEditing(false);
+    if (event.key === "Escape") cancelEditing();
+  }
+
+  // D-141：メモの欄の Enter は改行。Esc は名前の欄と同じく取りやめる（変換を取り消す Esc は除く）
+  function handleMemoKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+      cancelEditing();
     }
   }
 
@@ -275,93 +347,138 @@ export function ItemRow({
           className={`relative flex flex-col gap-1 bg-background ${swipe.swiping ? "" : "transition-transform duration-200"}`}
         >
           <div
-            className={`flex items-center gap-2 ${isDragging ? "opacity-0" : ""}`}
+            className={`flex gap-2 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
           >
-            <input
-              type="checkbox"
-              id={itemCheckboxId(item.id)}
-              checked={item.is_checked}
-              disabled={busy}
-              aria-label={item.name}
-              // 前回チェックした日も、チェック欄の説明として読み上げる（D-122）
-              aria-describedby={[
-                lastChecked && lastCheckedId,
-                checker && checkerId,
-                errorId,
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              onChange={() => void toggleChecked()}
-              // D-135：文字の大きさが「大」のときは、チェック欄も少し大きくする
-              className="size-5 shrink-0 large:size-6"
-            />
-            {editing ? (
+            <span className={firstLine}>
               <input
-                type="text"
-                value={draft}
-                autoFocus
-                aria-label="持ち物名"
-                aria-invalid={Boolean(error)}
-                aria-describedby={errorId}
-                onChange={(event) => {
-                  setDraft(event.target.value);
-                  setError(null);
-                }}
-                onKeyDown={handleKeyDown}
-                // エラーを出している間は、ほかを押しただけでは送り直さない
-                onBlur={() => {
-                  if (!error) void saveName();
-                }}
-                className={ITEM_NAME_FIELD}
+                type="checkbox"
+                id={itemCheckboxId(item.id)}
+                checked={item.is_checked}
+                disabled={busy}
+                aria-label={item.name}
+                // 前回チェックした日も、チェック欄の説明として読み上げる（D-122）
+                aria-describedby={[
+                  hasMemo && memoId,
+                  lastChecked && lastCheckedId,
+                  checker && checkerId,
+                  errorId,
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                onChange={() => void toggleChecked()}
+                // D-135：文字の大きさが「大」のときは、チェック欄も少し大きくする
+                className="size-5 shrink-0 large:size-6"
               />
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setDraft(item.name);
-                  setEditing(true);
-                }}
-                // D-135：文字の大きさ（アカウント設定で選ぶ）。小は14px・行36px（押せる範囲44pxの例外）、大は18px・行52px。
-                // 名前の入力欄は、iPhone で拡大されないよう小でも16pxのまま
-                className="min-w-0 flex-1 cursor-grab text-left wrap-break-word dense:text-sm large:text-lg"
+            </span>
+            {editing ? (
+              // D-141：名前の欄の下にメモの欄。名前の欄は1行目の高さ（44px）の中央に置き、チェック欄・「…」とそろえる
+              <div
+                ref={editRef}
+                className="min-w-0 flex-1 pt-1 pb-2 dense:pt-0 large:pt-1.5"
               >
-                {item.name}
-              </button>
+                <input
+                  ref={nameFieldRef}
+                  type="text"
+                  value={draft}
+                  aria-label="持ち物名"
+                  aria-invalid={Boolean(error) && errorField === "name"}
+                  aria-describedby={errorId}
+                  onChange={(event) => {
+                    setDraft(event.target.value);
+                    setError(null);
+                  }}
+                  onKeyDown={handleKeyDown}
+                  onBlur={handleEditBlur}
+                  className={`${ITEM_NAME_FIELD} block w-full`}
+                />
+                <MemoField
+                  ref={memoFieldRef}
+                  value={memoDraft}
+                  placeholder="メモを追加"
+                  aria-label="メモ"
+                  aria-invalid={Boolean(error) && errorField === "memo"}
+                  aria-describedby={`${memoCountId} ${errorId}`}
+                  onChange={(event) => {
+                    setMemoDraft(event.target.value);
+                    setError(null);
+                  }}
+                  onKeyDown={handleMemoKeyDown}
+                  onFocus={() => setMemoFocused(true)}
+                  onBlur={(event) => {
+                    setMemoFocused(false);
+                    handleEditBlur(event);
+                  }}
+                  // D-141（利用者の指示）：メモが空で入力していない間は、追加欄と同じく「メモを追加」を小さく薄い文字で
+                  // 出すだけにし、枠を出さない。枠の太さ・余白は同じにして、押して枠が出ても文字の位置と高さを変えない
+                  className={`mt-1 min-h-9 px-2 py-1 large:min-h-10 ${memoFocused || memoDraft !== "" || (error && errorField === "memo") ? "field" : "rounded-[0.625rem] border-[1.5px] border-transparent bg-transparent outline-none placeholder:text-sm placeholder:text-faint"}`}
+                />
+                <MemoRemaining id={memoCountId} value={memoDraft} />
+              </div>
+            ) : (
+              <div className="min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => startEditing("name")}
+                  // D-135：文字の大きさ（アカウント設定で選ぶ）。小は14px・行36px（押せる範囲44pxの例外）、大は18px・行52px。
+                  // 名前の入力欄は、iPhone で拡大されないよう小でも16pxのまま。
+                  // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く
+                  className={`block w-full cursor-grab text-left wrap-break-word dense:text-sm large:text-lg ${hasMemo ? "pt-2.5 dense:pt-2 large:pt-3" : ""}`}
+                >
+                  {item.name}
+                </button>
+                {hasMemo && (
+                  // D-141：名前のすぐ下に、名前と左端をそろえて小さめの薄い文字で出す。改行はそのまま、長くても全文を出す。
+                  // 押すとメモの欄にカーソルを入れて編集する
+                  <button
+                    type="button"
+                    id={memoId}
+                    onClick={() => startEditing("memo")}
+                    className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word dense:pb-2 dense:text-xs large:pb-3 large:text-base"
+                  >
+                    <span className="sr-only">メモ：</span>
+                    {item.memo}
+                  </button>
+                )}
+              </div>
             )}
             {/* D-122：繰り返し利用のグループだけ、名前の右に前回チェックした日を小さく出す。
                 名前を入力している間は、入力欄を広く使うので出さない。
                 サーバーとブラウザで日付の境目がずれても、ブラウザの表示を使う */}
             {lastChecked && !editing && (
               // 幅の狭いスマホでは日付と「n日前」を2行に重ねて名前の幅を残し、640px以上では「・」でつないで1行にする
-              <span
-                id={lastCheckedId}
-                suppressHydrationWarning
-                className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row large:text-sm large:leading-5"
-              >
-                <span suppressHydrationWarning>{lastChecked.date}</span>
-                {lastChecked.ago && (
-                  <span suppressHydrationWarning>
-                    <span className="hidden sm:inline">・</span>
-                    {lastChecked.ago}
-                  </span>
-                )}
+              <span className={firstLine}>
+                <span
+                  id={lastCheckedId}
+                  suppressHydrationWarning
+                  className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row large:text-sm large:leading-5"
+                >
+                  <span suppressHydrationWarning>{lastChecked.date}</span>
+                  {lastChecked.ago && (
+                    <span suppressHydrationWarning>
+                      <span className="hidden sm:inline">・</span>
+                      {lastChecked.ago}
+                    </span>
+                  )}
+                </span>
               </span>
             )}
 
             {/* D-130：チェックした人の表示名。持ち物名の幅を優先し、長い名前は「…」で省く（全体は title で見られる）。
                 スマホ・PC で同じ出し方。名前を入力している間は出さない */}
             {checker && !editing && (
-              <span
-                id={checkerId}
-                title={checker}
-                className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm"
-              >
-                <span className="sr-only">
-                  {item.is_checked
-                    ? "チェックした人："
-                    : "前回チェックした人："}
+              <span className={`${firstLine} min-w-0`}>
+                <span
+                  id={checkerId}
+                  title={checker}
+                  className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm"
+                >
+                  <span className="sr-only">
+                    {item.is_checked
+                      ? "チェックした人："
+                      : "前回チェックした人："}
+                  </span>
+                  {checker}
                 </span>
-                {checker}
               </span>
             )}
 

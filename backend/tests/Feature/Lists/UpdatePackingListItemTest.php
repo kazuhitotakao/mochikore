@@ -39,6 +39,7 @@ class UpdatePackingListItemTest extends ListApiTestCase
                 'data' => [
                     'id' => $this->item->id,
                     'name' => '厚手の靴下',
+                    'memo' => null,
                     'group_id' => null,
                     'sort_order' => 2,
                     'is_checked' => false,

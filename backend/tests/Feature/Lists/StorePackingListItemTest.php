@@ -36,6 +36,7 @@ class StorePackingListItemTest extends ListApiTestCase
             'data' => [
                 'id' => $item->id,
                 'name' => '歯ブラシ',
+                'memo' => null,
                 'group_id' => null,
                 'sort_order' => 5,
                 'is_checked' => false,

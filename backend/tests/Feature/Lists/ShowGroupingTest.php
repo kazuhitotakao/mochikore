@@ -40,8 +40,8 @@ class ShowGroupingTest extends ListApiTestCase
                         ['id' => $second->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal'],
                     ],
                     'items' => [
-                        ['id' => $milk->id, 'name' => '牛乳', 'group_id' => null, 'sort_order' => 2, 'is_checked' => false, 'last_checked_at' => null],
-                        ['id' => $egg->id, 'name' => '卵', 'group_id' => $first->id, 'sort_order' => 4, 'is_checked' => true, 'last_checked_at' => null],
+                        ['id' => $milk->id, 'name' => '牛乳', 'memo' => null, 'group_id' => null, 'sort_order' => 2, 'is_checked' => false, 'last_checked_at' => null],
+                        ['id' => $egg->id, 'name' => '卵', 'memo' => null, 'group_id' => $first->id, 'sort_order' => 4, 'is_checked' => true, 'last_checked_at' => null],
                     ],
                 ],
             ]);

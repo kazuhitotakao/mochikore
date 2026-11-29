@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 /**
  * リストの作成（API-06）と編集（API-08）で、名前と説明文に同じ条件を使う（V-04・V-06）。
+ * 持ち物の追加（API-10）と編集（API-11）も、名前とメモに同じ条件を使う（V-08・V-33）。
  */
 trait NormalizesListText
 {
@@ -15,7 +16,7 @@ trait NormalizesListText
     private const LINE_BREAK_OR_TAB = '/[\x{09}\x{0A}\x{0B}\x{0C}\x{0D}\x{85}\x{2028}\x{2029}]/u';
 
     /**
-     * V-06・C-01：説明文の途中の CRLF・CR を LF にそろえる。文字数は変換後で数える。
+     * V-06・V-33・C-01：説明文・持ち物のメモの途中の CRLF・CR を LF にそろえる。文字数は変換後で数える。
      * 前後の空白・改行の削除と空文字→null は標準に任せ、文字列のときだけ変換する。
      */
     protected function normalizeLineBreaks(string $key): void

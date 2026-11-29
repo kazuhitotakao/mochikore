@@ -83,12 +83,12 @@ class UndoGroupFromItemTest extends ListApiTestCase
         $this->undo()->assertOk()->assertExactJson(['data' => [
             // 見出しに変わっていた持ち物は、名前・チェック・元の位置のまま戻る
             'restored' => [
-                'id' => $this->base->id, 'name' => '洗面用具', 'group_id' => null,
+                'id' => $this->base->id, 'name' => '洗面用具', 'memo' => null, 'group_id' => null,
                 'sort_order' => 2, 'is_checked' => true, 'last_checked_at' => null,
             ],
             // 重ねた持ち物は、元のグループへ戻る。全体の順番とチェックは変えない（D-60）
             'item' => [
-                'id' => $this->moved->id, 'name' => '歯ブラシ', 'group_id' => $this->group->id,
+                'id' => $this->moved->id, 'name' => '歯ブラシ', 'memo' => null, 'group_id' => $this->group->id,
                 'sort_order' => 1, 'is_checked' => true, 'last_checked_at' => null,
             ],
         ]]);

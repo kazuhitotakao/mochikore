@@ -101,6 +101,8 @@ export type PackingListGroup = {
 export type PackingListItem = {
   id: number;
   name: string;
+  // D-141：補足のメモ（200文字まで・途中の改行あり）。なければ null
+  memo: string | null;
   // null は未分類（D-56）
   group_id: number | null;
   sort_order: number;

@@ -14,18 +14,18 @@ use Illuminate\Support\Facades\Gate;
 class PackingListItemController extends Controller
 {
     /**
-     * API-10 持ち物の追加。
+     * API-10 持ち物の追加。メモ（D-141）は任意で、省略したらメモなし。
      */
     public function store(StorePackingListItemRequest $request, PackingList $list, PackingListItemService $service): PackingListItemResource
     {
         Gate::authorize('editContents', $list);
 
         // 新しく作ったデータを返すと、Laravelが201にする
-        return new PackingListItemResource($service->add($request->user(), $list, $request->validated('name')));
+        return new PackingListItemResource($service->add($request->user(), $list, $request->validated('name'), $request->validated('memo')));
     }
 
     /**
-     * API-11 持ち物の名前・チェックの変更。送られた項目だけを変える（C-03）。
+     * API-11 持ち物の名前・メモ・チェックの変更。送られた項目だけを変える（C-03）。
      */
     public function update(UpdatePackingListItemRequest $request, PackingListItem $item, PackingListItemService $service): PackingListItemResource
     {

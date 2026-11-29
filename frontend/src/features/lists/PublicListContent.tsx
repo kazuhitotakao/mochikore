@@ -185,6 +185,7 @@ function PublicItems({
               <SelectMark selected={selection.selectedIds.has(item.id)} />
               <span className="min-w-0 flex-1 wrap-break-word">
                 {item.name}
+                <ItemMemo memo={item.memo} />
               </span>
             </button>
           </li>
@@ -194,9 +195,22 @@ function PublicItems({
             className="border-b border-line-soft px-2 py-3 wrap-break-word"
           >
             {item.name}
+            <ItemMemo memo={item.memo} />
           </li>
         ),
       )}
     </ul>
+  );
+}
+
+// D-141：持ち物名のすぐ下に、小さめの薄い文字でメモを出す（SC-07 と同じ見た目）。公開リストは公開した時点のメモ（D-136）
+function ItemMemo({ memo }: { memo: string | null }) {
+  if (memo === null) return null;
+
+  return (
+    <span className="block text-sm whitespace-pre-wrap text-muted">
+      <span className="sr-only">メモ：</span>
+      {memo}
+    </span>
   );
 }
