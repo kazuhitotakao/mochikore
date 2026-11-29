@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
+import { LimitedInput, LimitedTextarea } from "@/components/LimitedInput";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
 import {
@@ -284,11 +285,13 @@ export function ListForm({
         </p>
       )}
 
-      <div>
+      {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
+      <div className="group/field">
         <label htmlFor="title" className="mb-1 block font-bold">
           リスト名（必須）
         </label>
-        <input
+        <LimitedInput
+          maxChars={TITLE_MAX_LENGTH}
           id="title"
           name="title"
           type="text"
@@ -306,6 +309,7 @@ export function ListForm({
           id="title-count"
           max={TITLE_MAX_LENGTH}
           length={titleLength(title)}
+          className="invisible group-focus-within/field:visible"
         />
         <FieldError id="title-error" message={fieldErrors.errors.title} />
       </div>
@@ -352,11 +356,12 @@ export function ListForm({
         />
       </fieldset>
 
-      <div>
+      <div className="group/field">
         <label htmlFor="description" className="mb-1 block font-bold">
           説明文（任意）
         </label>
-        <textarea
+        <LimitedTextarea
+          maxChars={DESCRIPTION_MAX_LENGTH}
           id="description"
           name="description"
           rows={4}
@@ -374,6 +379,7 @@ export function ListForm({
           id="description-count"
           max={DESCRIPTION_MAX_LENGTH}
           length={descriptionLength(description)}
+          className="invisible group-focus-within/field:visible"
         />
         <FieldError
           id="description-error"
@@ -446,24 +452,30 @@ export function ListForm({
   );
 }
 
-// SC-06-3・5：残りの文字数。入力欄の maxLength は UTF-16 で数えて絵文字を多く数えるので使わない（C-01）。
-// SC-05-6 の複製の名前（D-116）でも使う
+// SC-06-3・5：入力した文字数。入力欄の maxLength は UTF-16 で数えて絵文字を多く数えるので使わない（C-01）。
+// SC-05-6 の複製の名前（D-116）など、文字数の上限がある欄で同じものを使う。
+// D-143（利用者の指示）：欄の右下に小さめの文字で「入力した文字数/上限」（1/100 など）を出し、入力のたびに変える。
+// ふだんは灰色、上限に達したら赤。入力中（カーソルがある間）だけ見せるよう、呼び出し側が入力欄を group/field で包み、
+// className に invisible group-focus-within/field:visible を渡す。場所はいつも空けておき、カーソルが外れたときに
+// 下のボタンがずれて押せなくなるのを防ぐ（いつも出すときは className を省く）
 export function RemainingCount({
   id,
   max,
   length,
+  className = "",
 }: {
   id: string;
   max: number;
   length: number;
+  className?: string;
 }) {
-  const remaining = max - length;
-
   return (
-    <p id={id} className="mt-1 text-right text-sm text-muted">
-      {remaining >= 0
-        ? `残り${remaining}文字`
-        : `${-remaining}文字多くなっています`}
+    <p
+      id={id}
+      className={`mt-1 text-right text-xs tabular-nums ${length >= max ? "text-danger" : "text-muted"} ${className}`}
+    >
+      <span className="sr-only">文字数</span>
+      {length}/{max}
     </p>
   );
 }

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/Icon";
+import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
@@ -58,7 +59,7 @@ export function CheckModeDialog({
   const backdrop = useBackdropDismiss(cancelIfIdle);
 
   useEffect(() => {
-    ref.current?.showModal();
+    openModal(ref.current);
   }, []);
 
   // 404・401などで画面を移動・読み直ししたら true

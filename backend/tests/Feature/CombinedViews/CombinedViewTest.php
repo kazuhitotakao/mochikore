@@ -178,7 +178,7 @@ class CombinedViewTest extends ListApiTestCase
             '名前が空白だけ' => [['name' => '　 ', 'list_ids' => 'LISTS'], 'name', 'まとめ表示の名前を入力してください。'],
             '名前が null' => [['name' => null, 'list_ids' => 'LISTS'], 'name', 'まとめ表示の名前を入力してください。'],
             '名前が数値' => [['name' => 1, 'list_ids' => 'LISTS'], 'name', 'まとめ表示の名前を文字で入力してください。'],
-            '名前が51文字' => [['name' => 'NAME51', 'list_ids' => 'LISTS'], 'name', 'まとめ表示の名前は50文字以内で入力してください。'],
+            '名前が101文字' => [['name' => 'NAME101', 'list_ids' => 'LISTS'], 'name', 'まとめ表示の名前は100文字以内で入力してください。'],
             '名前の途中に改行' => [['name' => "家族\n自分", 'list_ids' => 'LISTS'], 'name', 'まとめ表示の名前は改行せずに入力してください。'],
             'リストの省略' => [['name' => '買い物'], 'list_ids', 'まとめて表示するリストを2件以上選んでください。'],
             'リストが1件' => [['name' => '買い物', 'list_ids' => 'ONE'], 'list_ids', 'まとめて表示するリストを2件以上選んでください。'],
@@ -204,7 +204,7 @@ class CombinedViewTest extends ListApiTestCase
             'SIX' => [...$ids, ...$extra],
             'STRING_ID' => [$this->mine->id, (string) $this->family->id],
             'DUPLICATE' => [$this->mine->id, $this->mine->id],
-            'NAME51' => str_repeat('あ', 51),
+            'NAME101' => str_repeat('あ', 101),
             default => $value,
         }, $body);
 
@@ -218,13 +218,13 @@ class CombinedViewTest extends ListApiTestCase
         $this->assertSame(0, CombinedView::count());
     }
 
-    public function test_名前は50文字・リストは5件まで作れる(): void
+    public function test_名前は100文字・リストは5件まで作れる(): void
     {
         $extra = PackingList::factory()->for($this->me)->count(3)->create()->pluck('id')->all();
 
         $this->actingAsUser($this->me)
             ->postJson('/api/combined-views', [
-                'name' => str_repeat('あ', 50),
+                'name' => str_repeat('あ', 100),
                 'list_ids' => [$this->mine->id, $this->family->id, ...$extra],
             ])
             ->assertCreated()

@@ -35,7 +35,7 @@ class StorePackingListRequest extends FormRequest
     {
         return [
             // V-04：同じ名前のリストも作れる（D-30）。文字数はコードポイントで数える
-            'title' => ['bail', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            'title' => ['bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
             // V-05・C-02：JSONの正の整数だけ。"1"・1.5・true は型変換せずに拒否する
             'category_id' => ['bail', 'required', 'integer:strict', Rule::exists('categories', 'id')],
             // V-06：省略・空欄は null（D-21）。内部の改行は残し、LFにそろえてから数える

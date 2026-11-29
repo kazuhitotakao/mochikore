@@ -2,13 +2,11 @@
 
 import { trimLikeLaravel } from "@/features/auth/validation";
 
-export const TITLE_MAX_LENGTH = 50;
-export const ITEM_NAME_MAX_LENGTH = 50;
+export const TITLE_MAX_LENGTH = 100;
+export const ITEM_NAME_MAX_LENGTH = 100;
 export const DESCRIPTION_MAX_LENGTH = 500;
 // V-33・D-141：持ち物のメモ
 export const MEMO_MAX_LENGTH = 200;
-// D-141：残りがこの文字数を切ったときだけ、メモの欄の下に残りの文字数を出す
-export const MEMO_COUNT_THRESHOLD = 20;
 // D-50：1人100件まで
 export const MAX_LISTS = 100;
 
@@ -78,7 +76,7 @@ const COPY_SUFFIX = "（コピー）";
 
 /**
  * D-116・D-118：写して作る新しいリストの名前の初期値「元の名前（コピー）」。
- * 50文字を超えるときは元の名前の末尾を削る。文字数はコードポイントで数える（C-01）。
+ * 100文字を超えるときは元の名前の末尾を削る（D-143）。文字数はコードポイントで数える（C-01）。
  */
 export function copyTitle(title: string): string {
   const room = TITLE_MAX_LENGTH - [...COPY_SUFFIX].length;

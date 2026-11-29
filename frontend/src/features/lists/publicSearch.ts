@@ -2,7 +2,7 @@ import { trimLikeLaravel } from "@/features/auth/validation";
 import { safeNextPath } from "@/features/auth/nextPath";
 
 export const PUBLIC_LISTS_PATH = "/public/lists";
-export const KEYWORD_MAX_LENGTH = 50;
+export const KEYWORD_MAX_LENGTH = 100;
 
 export type PublicListSearchParams = Record<
   string,
@@ -35,7 +35,7 @@ export function publicListHref(query: URLSearchParams, page = 1): string {
 
 export function validateKeyword(value: string): string | undefined {
   return [...trimLikeLaravel(value)].length > KEYWORD_MAX_LENGTH
-    ? "キーワードは50文字以内で入力してください。"
+    ? "キーワードは100文字以内で入力してください。"
     : undefined;
 }
 

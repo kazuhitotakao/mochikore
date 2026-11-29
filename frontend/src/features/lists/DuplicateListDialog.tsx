@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
+import { openModal } from "@/components/openModal";
+import { LimitedInput } from "@/components/LimitedInput";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
@@ -56,7 +58,7 @@ export function DuplicateListDialog({
 
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    openModal(dialog);
   }, []);
 
   function closeIfIdle() {
@@ -129,11 +131,13 @@ export function DuplicateListDialog({
           </p>
         )}
 
-        <div>
+        {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
+        <div className="group/field">
           <label htmlFor={`${ID_PREFIX}title`} className="mb-1 block font-bold">
             新しいリストの名前
           </label>
-          <input
+          <LimitedInput
+            maxChars={TITLE_MAX_LENGTH}
             id={`${ID_PREFIX}title`}
             type="text"
             value={name}
@@ -150,6 +154,7 @@ export function DuplicateListDialog({
             id={`${ID_PREFIX}title-count`}
             max={TITLE_MAX_LENGTH}
             length={titleLength(name)}
+            className="invisible group-focus-within/field:visible"
           />
           <FieldError
             id={`${ID_PREFIX}title-error`}

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
+import { openModal } from "@/components/openModal";
 
 // 移し先。key が null なら未分類
 export type MoveTarget = { key: string | null; name: string };
@@ -32,7 +33,7 @@ export function MoveItemDialog({
   const backdrop = useBackdropDismiss(onCancel);
 
   useEffect(() => {
-    ref.current?.showModal();
+    openModal(ref.current);
   }, []);
 
   return (

@@ -129,7 +129,7 @@ class StoreSavedItemTest extends ListApiTestCase
             '名前なし' => [['name' => null], 'name', '保存する項目名を入力してください。'],
             '名前が空白だけ' => [['name' => " \u{3000}"], 'name', '保存する項目名を入力してください。'],
             '名前が文字でない' => [['name' => 1], 'name', '項目名を文字で入力してください。'],
-            '名前が51文字' => [['name' => str_repeat('あ', 51)], 'name', '項目名は50文字以内で入力してください。'],
+            '名前が101文字' => [['name' => str_repeat('あ', 101)], 'name', '項目名は100文字以内で入力してください。'],
             '名前の途中に改行' => [['name' => "牛\n乳"], 'name', '項目名は改行せずに入力してください。'],
             'カテゴリーなし' => [['category_id' => null], 'category_id', 'カテゴリーを選択してください。'],
             'カテゴリーが数字の文字列' => [['category_id' => '1'], 'category_id', '有効なカテゴリーを選択してください。'],
@@ -151,9 +151,9 @@ class StoreSavedItemTest extends ListApiTestCase
         $this->assertSame(0, SavedItem::count());
     }
 
-    public function test_50文字はコードポイントで数えて受け付ける(): void
+    public function test_100文字はコードポイントで数えて受け付ける(): void
     {
-        $this->save(['name' => str_repeat('😀', 50), 'category_id' => $this->categoryId('その他')])->assertCreated();
+        $this->save(['name' => str_repeat('😀', 100), 'category_id' => $this->categoryId('その他')])->assertCreated();
     }
 
     public function test_メール未認証なら403、ログインしていなければ401(): void

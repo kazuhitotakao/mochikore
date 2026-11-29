@@ -23,7 +23,7 @@ class UpdateGroupRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
-     * V-14・D-57：前後の空白は標準の TrimStrings が削り、残りで1〜50文字。予約名「未分類」は使えない。
+     * V-14・D-57：前後の空白は標準の TrimStrings が削り、残りで1〜100文字。予約名「未分類」は使えない。
      * 同じリストのほかのグループとの同名は、親リストをロックしてから GroupingService で確かめる。
      * V-29・D-122：check_mode は normal・repeat だけ。小文字化などの変換はしない（C-02）。
      * どちらも送られたときだけ変える（C-03）。
@@ -34,7 +34,7 @@ class UpdateGroupRequest extends FormRequest
     {
         return [
             'name' => [
-                'bail', 'sometimes', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB,
+                'bail', 'sometimes', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB,
                 Rule::notIn([PackingListGroup::RESERVED_NAME]),
             ],
             'check_mode' => ['bail', 'sometimes', 'required', 'string', Rule::in(GroupCheckMode::values())],

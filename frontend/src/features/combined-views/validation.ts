@@ -2,7 +2,7 @@
 
 import { validateName } from "@/features/lists/validation";
 
-export const COMBINED_VIEW_NAME_MAX_LENGTH = 50;
+export const COMBINED_VIEW_NAME_MAX_LENGTH = 100;
 // D-124：1つのまとめ表示に2〜5リスト、1人10件まで
 export const MIN_COMBINED_LISTS = 2;
 export const MAX_COMBINED_LISTS = 5;
@@ -27,7 +27,7 @@ export function validateCombinedLists(
 }
 
 /**
- * D-124：名前の初期値。選んだリスト名を「・」でつなぎ、50文字を超えるときは末尾を削る（C-01：コードポイントで数える）。
+ * D-124：名前の初期値。選んだリスト名を「・」でつなぎ、100文字を超えるときは末尾を削る（C-01：コードポイントで数える）。
  */
 export function defaultCombinedViewName(titles: readonly string[]): string {
   return [...titles.join("・")]

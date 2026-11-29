@@ -34,7 +34,7 @@ class UpdatePackingListItemRequest extends FormRequest
     {
         return [
             // V-08：null・空文字・空白だけは必須のエラー
-            'name' => ['bail', 'sometimes', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            'name' => ['bail', 'sometimes', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
             // V-33：送られた空文字・空白だけ・null はメモを消す（D-141）
             'memo' => ['bail', 'sometimes', 'nullable', 'string', 'max:200'],
             // V-09：JSON の true/false だけ。0/1・"true"・null は変換せずに拒否する

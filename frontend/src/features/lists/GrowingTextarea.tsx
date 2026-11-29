@@ -7,6 +7,7 @@ import {
   type ComponentProps,
   type Ref,
 } from "react";
+import { useCharLimit } from "@/components/useCharLimit";
 
 export type GrowingTextareaProps = Omit<
   ComponentProps<"textarea">,
@@ -14,6 +15,8 @@ export type GrowingTextareaProps = Omit<
 > & {
   ref?: Ref<HTMLTextAreaElement | null>;
   value: string;
+  // D-143：これを超える文字は入らない（コードポイントで数える、C-01）。省くと切らない
+  maxChars?: number;
 };
 
 // 中身の高さに合わせる。枠の太さ（offsetHeight と clientHeight の差）も足す
@@ -30,10 +33,19 @@ function fitHeight(field: HTMLTextAreaElement | null) {
 export function GrowingTextarea({
   ref,
   value,
+  maxChars,
   className = "",
+  onChange,
+  onCompositionStart,
+  onCompositionEnd,
   ...props
 }: GrowingTextareaProps) {
   const own = useRef<HTMLTextAreaElement | null>(null);
+  const limit = useCharLimit<HTMLTextAreaElement>(maxChars, {
+    onChange,
+    onCompositionStart,
+    onCompositionEnd,
+  });
 
   // 入力のたびと、見た目（枠の有無・余白）が変わったとき
   useLayoutEffect(() => fitHeight(own.current), [value, className]);
@@ -55,6 +67,7 @@ export function GrowingTextarea({
   return (
     <textarea
       {...props}
+      {...limit}
       ref={(node) => {
         own.current = node;
         if (typeof ref === "function") ref(node);

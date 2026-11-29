@@ -23,7 +23,7 @@ trait ValidatesCombinedView
     {
         return [
             // V-04 のリスト名と同じ条件。同じ名前のまとめ表示も作れる
-            'name' => ['bail', ...$presence, 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            'name' => ['bail', ...$presence, 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
             // 選んだ順に並べる。C-02：JSON の正の整数だけで、"1"・1.5 は変換せずに拒否する
             'list_ids' => ['bail', ...$presence, 'array', 'list', 'min:'.CombinedView::MIN_LISTS, 'max:'.CombinedView::MAX_LISTS],
             'list_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],

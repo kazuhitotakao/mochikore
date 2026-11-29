@@ -22,7 +22,7 @@ class IndexPublicListsRequest extends FormRequest
         $integer = ['bail', 'sometimes', 'required', 'string', 'regex:/\A[1-9][0-9]*\z/', 'integer', 'max:9007199254740991'];
 
         return [
-            'keyword' => ['bail', 'sometimes', 'nullable', 'string', 'max:50'],
+            'keyword' => ['bail', 'sometimes', 'nullable', 'string', 'max:100'],
             'category_id' => [...$integer, Rule::exists('categories', 'id')],
             'page' => $integer,
             // V-25・D-117：並び順。省略は新しい順（D-23）。空文字・配列・定義外の値は拒否する

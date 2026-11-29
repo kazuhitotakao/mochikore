@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
+import { openModal } from "@/components/openModal";
+import { LimitedInput } from "@/components/LimitedInput";
 import { Icon } from "@/components/Icon";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -87,7 +89,7 @@ export function CombinedViewDialog({
 
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    openModal(dialog);
   }, []);
 
   // SC-20 から開いたときは、開いた後に自分のリスト一覧（API-05）を読む。並びは更新が新しい順（D-24）
@@ -209,11 +211,13 @@ export function CombinedViewDialog({
           </p>
         )}
 
-        <div>
+        {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
+        <div className="group/field">
           <label htmlFor={`${ID_PREFIX}name`} className="mb-1 block font-bold">
             名前
           </label>
-          <input
+          <LimitedInput
+            maxChars={COMBINED_VIEW_NAME_MAX_LENGTH}
             id={`${ID_PREFIX}name`}
             type="text"
             value={shownName}
@@ -231,6 +235,7 @@ export function CombinedViewDialog({
             id={`${ID_PREFIX}name-count`}
             max={COMBINED_VIEW_NAME_MAX_LENGTH}
             length={titleLength(shownName)}
+            className="invisible group-focus-within/field:visible"
           />
           <FieldError
             id={`${ID_PREFIX}name-error`}

@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { openModal } from "@/components/openModal";
 import { FieldError } from "@/components/FieldError";
+import { LimitedInput } from "@/components/LimitedInput";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
@@ -11,6 +13,8 @@ import {
   validateCategory,
   validateSavedItemName,
 } from "@/features/lists/validation";
+import { RemainingCount } from "@/features/lists/ListForm";
+import { ITEM_NAME_MAX_LENGTH, titleLength } from "@/features/lists/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { Category, PackingListItem, SavedItem } from "@/types/api";
@@ -47,7 +51,7 @@ export function SaveItemDialog({
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    ref.current?.showModal();
+    openModal(ref.current);
   }, []);
 
   // Esc・外枠を押したときは「キャンセル」と同じ（外枠は利用者の指示）。送信中は閉じない
@@ -118,21 +122,29 @@ export function SaveItemDialog({
           </p>
         )}
 
-        <div>
+        {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
+        <div className="group/field">
           <label htmlFor="name" className="mb-1 block font-bold">
             項目名
           </label>
-          <input
+          <LimitedInput
+            maxChars={ITEM_NAME_MAX_LENGTH}
             id="name"
             type="text"
             value={name}
-            aria-describedby="name-error"
+            aria-describedby="name-count name-error"
             aria-invalid={Boolean(fieldErrors.errors.name)}
             onChange={(event) => {
               setName(event.target.value);
               fieldErrors.clear("name");
             }}
             className="field w-full"
+          />
+          <RemainingCount
+            id="name-count"
+            max={ITEM_NAME_MAX_LENGTH}
+            length={titleLength(name)}
+            className="invisible group-focus-within/field:visible"
           />
           <FieldError id="name-error" message={fieldErrors.errors.name} />
         </div>

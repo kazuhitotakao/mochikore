@@ -22,10 +22,19 @@ import type { ItemDeleteResult, PackingListItem } from "@/types/api";
 import { isNotFound, itemErrorField, itemErrorMessage } from "./itemErrors";
 import type { LastChecked } from "./lastChecked";
 import { ItemNameField } from "./ItemNameField";
-import { MemoField, MemoRemaining } from "./MemoField";
+import { MemoField } from "./MemoField";
 import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
 import { useSwipeToDelete } from "./useSwipeToDelete";
-import { normalizeMemo, validateItemName, validateMemo } from "./validation";
+import { RemainingCount } from "./ListForm";
+import {
+  ITEM_NAME_MAX_LENGTH,
+  MEMO_MAX_LENGTH,
+  memoLength,
+  normalizeMemo,
+  titleLength,
+  validateItemName,
+  validateMemo,
+} from "./validation";
 
 // 持ち物の名前の入力欄。名前を直すときと、末尾の追加欄で入力しているときに同じ見た目にする（利用者の指示）
 // D-135：文字の大きさが「大」のときは、名前を直す欄の文字も18pxにする。
@@ -118,11 +127,13 @@ export function ItemRow({
   // D-141：名前を押したときも、メモを押したときも、名前とメモの2つの欄を出してまとめて保存する
   const [memoDraft, setMemoDraft] = useState(item.memo ?? "");
   const [memoFocused, setMemoFocused] = useState(false);
+  const [nameFocused, setNameFocused] = useState(false);
   const [errorField, setErrorField] = useState<"name" | "memo">("name");
   const editRef = useRef<HTMLDivElement>(null);
   const nameFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoId = useId();
+  const nameCountId = useId();
   const memoCountId = useId();
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -168,6 +179,7 @@ export function ItemRow({
       setMemoDraft(item.memo ?? "");
       // 欄を閉じたときは blur が届かないことがあるので、開くたびに入力中の印を戻す（メモへ入れば onFocus で付く）
       setMemoFocused(false);
+      setNameFocused(false);
       setError(null);
       setEditing(true);
     });
@@ -382,18 +394,31 @@ export function ItemRow({
                 <ItemNameField
                   ref={nameFieldRef}
                   value={draft}
+                  maxChars={ITEM_NAME_MAX_LENGTH}
                   aria-label="持ち物名"
                   aria-invalid={Boolean(error) && errorField === "name"}
-                  aria-describedby={errorId}
+                  aria-describedby={`${nameCountId} ${errorId}`}
                   onChange={(event) => {
                     setDraft(event.target.value);
                     setError(null);
                   }}
                   onKeyDown={handleKeyDown}
                   onEnterKey={() => void saveEdit()}
-                  onBlur={handleEditBlur}
+                  onFocus={() => setNameFocused(true)}
+                  onBlur={(event) => {
+                    setNameFocused(false);
+                    handleEditBlur(event);
+                  }}
                   // D-142：長い名前も折り返して全部見えるよう、書いた分だけ縦に伸びる欄にする
                   className={ITEM_NAME_FIELD}
+                />
+                {/* D-143（利用者の指示）：入力中の欄の右下に「入力した文字数/上限」を出す。場所はいつも空けておき、
+                    欄を移ったり外したりしても下の行がずれないようにする（押した所がずれて押せなくなるのを防ぐ） */}
+                <RemainingCount
+                  id={nameCountId}
+                  max={ITEM_NAME_MAX_LENGTH}
+                  length={titleLength(draft)}
+                  className={nameFocused ? "" : "invisible"}
                 />
                 <MemoField
                   ref={memoFieldRef}
@@ -416,7 +441,12 @@ export function ItemRow({
                   // 出すだけにし、枠を出さない。枠の太さ・余白は同じにして、押して枠が出ても文字の位置と高さを変えない
                   className={`mt-1 min-h-9 px-2 py-1 large:min-h-10 ${memoFocused || memoDraft !== "" || (error && errorField === "memo") ? "field" : "rounded-[0.625rem] border-[1.5px] border-transparent bg-transparent outline-none placeholder:text-sm placeholder:text-faint"}`}
                 />
-                <MemoRemaining id={memoCountId} value={memoDraft} />
+                <RemainingCount
+                  id={memoCountId}
+                  max={MEMO_MAX_LENGTH}
+                  length={memoLength(memoDraft)}
+                  className={memoFocused ? "" : "invisible"}
+                />
               </div>
             ) : (
               <div className="min-w-0 flex-1">
