@@ -37,7 +37,8 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
   const combinedViewId = combinedViewIdOf(searchParams);
 
   return (
-    <main className="flex flex-col py-8">
+    // D-134：画面の下まで広げ、一覧の下の空き（押すと持ち物を追加）を画面の下まで届かせる
+    <main className="flex flex-1 flex-col py-8">
       {/* 操作が404になって読み直したとき（ほかの画面で持ち物が消えていたなど）は、
           画面の状態を最新の内容で作り直す。持ち物の構造が変わると revision が増える（D-59） */}
       <ListDetail

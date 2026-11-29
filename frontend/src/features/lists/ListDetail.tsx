@@ -44,7 +44,7 @@ import type {
   PackingListItem,
 } from "@/types/api";
 import type { RealtimeConfig } from "@/lib/realtime/types";
-import { AddItemRow } from "./AddItemRow";
+import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
 import { DeletedItems, type DeletedItem } from "./DeletedItems";
 import { GroupSection } from "./GroupSection";
@@ -348,6 +348,11 @@ export function ListDetail({
   // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、削除した持ち物の候補と
   // チェック済みの表示（SC-07-20）は、開け閉めしても消えない（D-94）
   const [panelOpen, setPanelOpen] = useState(false);
+  // D-134：画面の下の空きを押したときに、一覧の下の追加欄を開く
+  const addItemRow = useRef<AddItemRowHandle>(null);
+  // D-134：スマホで入力している間（キーボードが出ている間）は、画面の下の帯を隠す。
+  // 固定した帯がキーボードの上に浮いて、入力欄や持ち物に重なるのを防ぐ
+  const [typingOnTouch, setTypingOnTouch] = useState(false);
   // D-105：左スワイプで「削除」を出している行（持ち物は item-ID、グループは group-ID）。開けるのは1行だけ
   const [swipeOpenKey, setSwipeOpenKey] = useState<string | null>(null);
   // D-105：見出しを左スワイプして削除しようとしているグループ。確認してから中の持ち物ごと消す
@@ -548,6 +553,31 @@ export function ListDetail({
       document.removeEventListener("keydown", onKey, true);
     };
   }, []);
+
+  // D-134：指で操作する端末で文字の入力欄にカーソルがある間だけ、画面の下の帯を隠す（SC-07 だけ）
+  const isCombined = Boolean(combined);
+  useEffect(() => {
+    if (isCombined) return;
+    const touch = window.matchMedia("(pointer: coarse)");
+    function update() {
+      const active = document.activeElement;
+      setTypingOnTouch(
+        touch.matches &&
+          ((active instanceof HTMLInputElement && active.type === "text") ||
+            active instanceof HTMLTextAreaElement),
+      );
+    }
+    // カーソルが外れた瞬間は、次の行き先がまだ決まっていないので、描き直しの前に読み直す
+    function updateLater() {
+      requestAnimationFrame(update);
+    }
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", updateLater);
+    return () => {
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", updateLater);
+    };
+  }, [isCombined]);
 
   // SC-07-7：チェックして行が隠れたら、次の行（なければ「チェック済みを表示」のスイッチ）へカーソルを移す。
   // D-94：指・マウスで操作したときは画面をスクロールさせない。後ろに未チェックの持ち物がないと
@@ -1557,28 +1587,38 @@ export function ListDetail({
       >
         {renderItems(groupId, shownItems)}
         {groupId === null && (
-          // 利用者の指示で、空の未分類にも入力行を残す。未保存の行は件数に含めない。
-          <div className="flex flex-col">
-            <AddItemRow listId={list.id} onAdded={handleAdded} />
-            {/* SC-07-5（利用者の指示）：追加欄のすぐ下に控えめに置く。空のリスト・全部チェック済みでも使える。
-                アイコンを追加欄のチェック欄と同じ列に置き、文字を「持ち物を追加…」とそろえる */}
-            <button
-              type="button"
-              onClick={() => setPanelOpen(true)}
-              className="group flex min-h-11 items-center gap-2 self-start rounded-lg pr-2 text-brand hover:text-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9"
-            >
-              <Icon name="saved-add" />
-              <span className="text-sm font-medium underline-offset-4 group-hover:underline">
-                よく使う項目から追加
-              </span>
-            </button>
-          </div>
+          // 利用者の指示で、空の未分類にも追加の行を残す。未保存の行は件数に含めない。
+          // D-134：追加欄はふだん閉じ、「＋」で開く。持ち物が0件のリストを開いたときだけ開いて始める
+          <AddItemRow
+            ref={addItemRow}
+            listId={list.id}
+            onAdded={handleAdded}
+            defaultOpen={items.length === 0}
+            // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く
+            trailing={combined ? savedItemsButton : undefined}
+          />
         )}
       </GroupSection>
     );
   }
 
   const footerVisible = selecting || notice || reorderError || groupCheckError;
+
+  // SC-07-5・D-134（利用者の指示）：補助の操作なので、ボタンと分かる程度に控えめにする。少し沈んだ地と
+  // 薄い枠の丸い形にし、文字は控えめな色、しおりだけ緑にする。見た目は32pxで、押せる範囲は tap-target で44px。
+  // SC-07 では画面の下の帯の右端、まとめ表示（SC-20）では各リストの下の右端に置く。空のリスト・全部チェック済みでも使える
+  const savedItemsButton = (
+    <button
+      type="button"
+      onClick={() => setPanelOpen(true)}
+      className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted transition-colors hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+    >
+      <Icon name="saved-add" className="size-4 text-brand" />
+      よく使う項目から追加
+    </button>
+  );
+  // D-134：「選んで削除」などの選ぶ表示の間（SC-07-18）と、スマホで入力している間は出さない
+  const savedBarVisible = !combined && !selecting && !typingOnTouch;
 
   // D-124：まとめ表示（SC-20）のリストの見出し。リスト名を押すと SC-07 を開き、「←」でまとめ表示へ戻る。
   // スマホでは、そのリストを見ている間は画面の上に残し、どのリストの持ち物かが分かるようにする。
@@ -1634,13 +1674,23 @@ export function ListDetail({
   // 画面下の通知・エラー・選ぶ表示の操作。SC-07 は画面下に固定して出し、まとめ表示（D-124）は画面に1つの欄へ出す
   function placeFooter(body: ReactNode): ReactNode {
     if (!combined) {
+      if (!body && !savedBarVisible) return null;
+      // D-134（利用者の指示）：SC-07 では「よく使う項目から追加」を画面の下の細い帯の右端に固定する。
+      // 通知・選ぶ表示の操作があるときは、その下に並べる（重ねない）。iPhone の下の余白もとる
       return (
-        <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background sm:border-x">
+        <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background pb-[env(safe-area-inset-bottom)] sm:border-x">
           {body}
+          {savedBarVisible && (
+            <div
+              className={`flex justify-end px-5 py-2 ${body ? "border-t border-line-soft" : ""}`}
+            >
+              {savedItemsButton}
+            </div>
+          )}
         </div>
       );
     }
-    return combined.footer ? createPortal(body, combined.footer) : null;
+    return body && combined.footer ? createPortal(body, combined.footer) : null;
   }
 
   const FrameTag = combined ? "section" : "div";
@@ -1654,7 +1704,9 @@ export function ListDetail({
         className={
           combined
             ? "flex flex-col gap-3 dense:gap-2 split:min-h-0 split:flex-1 split:gap-0"
-            : `flex flex-col gap-4 ${footerVisible ? "pb-40" : "pb-8"}`
+            : // D-134：画面の下まで広げ、一覧の下の空き（押すと追加）が画面の下まで届くようにする。
+              // 下の帯だけのときは、空きの高さで一覧の最後が帯に隠れないようにしている
+              `flex flex-1 flex-col gap-4 ${footerVisible ? "pb-40" : ""}`
         }
       >
         {combined ? (
@@ -1884,6 +1936,17 @@ export function ListDetail({
             onConfirmAll={() => setDeletedItems([])}
           />
 
+          {/* D-134（利用者の指示）：SC-07 では、一覧の下から画面の下までの空きを押しても追加欄を開く
+              （iPhone のリマインダーと同じ）。何も描かない。キーボード・読み上げは一覧の下の「持ち物を追加」を使う。
+              下の帯（約50px）と iPhone の下の余白に、一覧の最後が隠れないよう、空きの高さを最低64pxとる */}
+          {!combined && !selecting && (
+            <div
+              aria-hidden="true"
+              onClick={(event) => addItemRow.current?.openFromTap(event)}
+              className="min-h-16 flex-1 cursor-text"
+            />
+          )}
+
           {panelOpen && (
             <SavedItemPanel
               listId={list.id}
@@ -1953,8 +2016,8 @@ export function ListDetail({
         </div>
       </FrameTag>
 
-      {footerVisible &&
-        placeFooter(
+      {placeFooter(
+        footerVisible && (
           <div className="flex flex-col gap-2 px-5 py-3">
             {/* D-124：まとめ表示では、どのリストの知らせかが分かるようにリスト名を添える */}
             {combined && (
@@ -2073,8 +2136,9 @@ export function ListDetail({
                 </div>
               </div>
             ) : null}
-          </div>,
-        )}
+          </div>
+        ),
+      )}
 
       {/* SC-07-21・D-118：移し先を選ぶ。このダイアログが確認を兼ねる */}
       {transfer && (

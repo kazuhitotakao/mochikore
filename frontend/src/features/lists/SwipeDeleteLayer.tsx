@@ -14,8 +14,13 @@ export function SwipeDeleteLayer({ visible, open, label, onDelete }: Props) {
   if (!visible) return null;
 
   return (
-    // 押したときに並べ替えのドラッグを始めない（components/dragSensors）
-    <div data-no-drag className="absolute inset-0 flex justify-end bg-danger">
+    // 押したときに並べ替えのドラッグを始めない（components/dragSensors）。
+    // D-134：行をずらしている間に一覧の下の空きを押しても、閉じるだけにする（AddItemRow が data-swipe-layer を見る）
+    <div
+      data-no-drag
+      data-swipe-layer
+      className="absolute inset-0 flex justify-end bg-danger"
+    >
       <button
         type="button"
         tabIndex={open ? 0 : -1}

@@ -264,6 +264,8 @@ export function ListMenu({
       <button
         type="button"
         aria-label="リストの操作"
+        // D-134：開いている間に一覧の下の空きを押しても、メニューを閉じるだけにする（AddItemRow）
+        data-menu-trigger
         aria-expanded={menuOpen}
         aria-controls={menuId}
         disabled={sending}
