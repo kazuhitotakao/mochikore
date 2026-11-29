@@ -20,7 +20,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 表示の処理の中で更新系APIを呼ばない。SC-04・SC-13は画面を開いた後に呼ぶ。
 - `params`・`searchParams`・`cookies()` は `await` する（Next.js 16で必須）。
 - 本人のデータをキャッシュしない。
-- 復元候補とSC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。
+- SC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。持ち物の削除は押した時点で確定し、画面から戻す操作（「削除した持ち物」・API-25）は使わない（D-140）。
 - SC-09 の下書きの形と、共同編集でほかのメンバーの変更を取り込む処理（`rebaseDraft`・`rebaseHistory`）は `features/grouping/draft.ts` にまとめる。共同編集のリスト（API-29 の `is_owner`・`member_count`）では、合図が届いたとき・保存が409のときに、下書きを捨てずに取り込む。409 の後も自動では送り直さない。共同編集でないリストの409は、今までどおり破棄を確かめてから読み直す（D-59・D-119）。
 - localStorage に覚えてよいのは、SC-07のたたんだグループ・まとめ表示（SC-20）でたたんだリストのID（`features/lists/useCollapsedGroups.ts`）と、まとめ表示ごとの表示方法・上下の比率（`features/combined-views/useCombinedLayout.ts`）、文字の大きさ（`lib/textSize.ts`）だけ。読み書きは `lib/deviceMemory.ts` を通す。名前などの中身は入れない（D-110・D-124・D-125・D-135）。
 - 認証が必要な画面への `Link` は `prefetch={false}` にする（D-36。先読みで期限を延ばさない）。
@@ -69,7 +69,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 文字の大きさ（SC-12-11、D-135）：アカウント設定で小・中・大から選び、小・大の間は `<html>` に `data-text-size`（`small`・`large`）を付ける。小は `dense:`（文字14px・行36px、余白も詰める）、大は `large:`（文字18px・行52px、チェック欄24px）で変える（どちらも globals.css。`split:` より前に定義）。中は何も付けない。変えるのは SC-07・SC-20 の持ち物の行・グループとリストの見出し・追加欄・選ぶ表示だけ（SC-09・SC-11・SC-18 は変えない）。PC・スマホ・まとめ表示の分割表示を問わず同じ大きさにする。開いたときからその大きさで描くため、`layout.tsx` の `<head>` の文（`lib/textSize.ts` の `TEXT_SIZE_SCRIPT`）が React より先に覚えた値を読む。ここだけは `lib/deviceMemory.ts` を通さず、`<html>` に `suppressHydrationWarning` を付ける（Next.js の手引き preventing-flash-before-hydration のとおり）。選び直した後・別のタブ・開発中の作り直しでは `components/TextSizeSync.tsx` が印を合わせる。選ぶ部品（`features/auth/TextSizeSetting.tsx`）は値を書くだけにする。D-126 のコンパクト表示をオンにしていた端末（`mochikore:compact-display`）は小で始め、選び直したらその値は消す。
 - 写真（F-38・D-128）：表示は `components/Avatar.tsx`（写真がなければ `Icon` の `person` の人型）に1つにまとめる。選んだ写真は `features/auth/avatarImage.ts` でブラウザが256px四方のJPEG（60KBまで）に作り直し、data URL の文字にして API-71 に送る（窓口は文字の JSON だけを通すため。撮影場所などの情報もここで消える）。位置と大きさの調整（`AvatarCropDialog`）は canvas と pointer イベントで作り、ライブラリは入れない。写真（API-70）は Server Component から読むが、メール未認証の人には読まない（403 で SC-04 へ移ってしまうため）。
 - リンクを送る（D-129）：招待リンク（SC-07-23）・限定公開のリンク（SC-07-4）の「送る」と、公開リスト詳細（SC-11-5）の「…」の「このページを送る」（`PublicListMenu`）は、`features/lists/shareSheet.ts` の `useCanShare`・`openShareSheet` を通す。出すのは共有画面を使える指で操作する端末（`(pointer: coarse)`）だけで、PC は「コピー」だけのまま。共有画面を閉じた（`AbortError`）ときは何も出さない。
-- チェックした人（D-130）：`checked_by` の表示名を `ItemRow` で名前の右・「…」の左に出す（自分の分も出す。写真なし、幅80pxまでで省く）。出すのはチェック中の持ち物と、繰り返し利用のグループで「前回」の日付を出している持ち物（外しても前回チェックした人として残す）。`checked_by` は API-07 と API-11・37 だけが返すので、返さない応答（API-25・45・64）で持ち物を置き換えるときは `ListDetail` の `keepChecker` を通して前の値を残す。
+- チェックした人（D-130）：`checked_by` の表示名を `ItemRow` で名前の右・「…」の左に出す（自分の分も出す。写真なし、幅80pxまでで省く）。出すのはチェック中の持ち物と、繰り返し利用のグループで「前回」の日付を出している持ち物（外しても前回チェックした人として残す）。`checked_by` は API-07 と API-11・37 だけが返すので、返さない応答（API-45・64）で持ち物を置き換えるときは `ListDetail` の `keepChecker` を通して前の値を残す。
 - SC-09のグループ枠は640px未満で1列、640px以上で同じ幅の2列にする。最後が1つでも枠を広げず、件数の「（n件）」は途中で改行しない。長い名前は枠内で折り返す（D-73）。
 - SC-09のグループは枠全体を元と同じ寸法・内容で動かし、影を付ける。グループを動かす間はDragOverlayを外し、持ち物を動かすときだけ名前を重ねて表示する。並べ替えは下書きにし、画面を離れるとき（「←」・ブラウザの戻る）にAPI-30で保存する。ブラウザの戻るは、最初に変更したときに同じURLの履歴を1つ足して受け止め、保存できてから足した分を戻してSC-07へ移る（D-58・D-59・D-98・D-113）。
 - 指で押すボタン・リンクは、押せる範囲を44px四方以上にする。文字だけのリンク・ボタンには `tap-target`（globals.css）を付け、縦並び（flex-col）の中では `self-start` も付けて横いっぱいに広げない（D-73）。 例外：文字の大きさで「小」を選んだとき（D-135）は、`dense:` で、見える量を増やすため、持ち物の行・グループとリストの見出しのボタンを36pxに、文字を14pxに詰める（利用者の指示）。入力欄の文字は、iPhone で拡大されないよう16pxのままにする。

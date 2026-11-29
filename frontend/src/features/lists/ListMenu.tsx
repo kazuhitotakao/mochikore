@@ -37,8 +37,6 @@ type Props = {
   // 非表示・たたんだグループの中も含む、チェック済みの持ち物（SC-07、利用者の指示）
   checkedItemIds: number[];
   onCheckedItemsDeleted: (itemIds: number[], result: ItemDeleteResult) => void;
-  // SC-07-16：削除した持ち物の候補があるときは、整理画面へ移る前に案内する
-  hasDeletedItems: boolean;
   // SC-07-16：並べ替えなどの自動保存が終わるまでは、整理画面へ移らない
   saving: boolean;
   // SC-07-18・D-100：「選んで削除」で、この画面のまま選ぶ表示にする。選ぶものがなければ押せない
@@ -74,7 +72,7 @@ type Props = {
   combinedViewId: number | null;
 };
 
-type Confirming = "grouping" | "reset-checks" | "delete-checked" | null;
+type Confirming = "reset-checks" | "delete-checked" | null;
 
 // 確認で「キャンセル」を押した後に、カーソルを戻す「…」の項目
 type MenuItemKey = "public" | "refresh" | "reset-checks" | "delete-checked";
@@ -87,7 +85,6 @@ export function ListMenu({
   onChecksReset,
   checkedItemIds,
   onCheckedItemsDeleted,
-  hasDeletedItems,
   saving,
   canSelectToDelete,
   onSelectToDelete,
@@ -212,10 +209,6 @@ export function ListMenu({
   // SC-07-4・F-19：押したときだけ整理画面（SC-09）を開く（D-56）
   function openGrouping() {
     setMenuOpen(false);
-    if (hasDeletedItems) {
-      openConfirm("grouping");
-      return;
-    }
     router.push(groupingHref);
   }
 
@@ -511,16 +504,6 @@ export function ListMenu({
           </MenuSection>
         </div>
       )}
-
-      {/* SC-07-16・D-61：整理画面は別の画面なので、移ると削除した持ち物の候補は消える */}
-      <ConfirmDialog
-        open={confirming === "grouping"}
-        message="グループを整理すると、削除した持ち物は元に戻せなくなります。"
-        confirmLabel="グループを整理"
-        cancelLabel="キャンセル"
-        onConfirm={() => router.push(groupingHref)}
-        onCancel={() => setConfirming(null)}
-      />
 
       <ConfirmDialog
         open={confirming === "reset-checks"}

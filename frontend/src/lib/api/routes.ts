@@ -109,8 +109,6 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "GET", path: /^\/combined-views\/\d+$/ },
   { method: "PATCH", path: /^\/combined-views\/\d+$/ },
   { method: "DELETE", path: /^\/combined-views\/\d+$/ },
-  // API-25
-  { method: "POST", path: /^\/items\/\d+\/restore$/ },
   // API-45：持ち物を重ねてグループにする（D-111）
   { method: "POST", path: /^\/items\/\d+\/group$/ },
   // API-64：重ねてグループにしたのを元に戻す（D-123）
