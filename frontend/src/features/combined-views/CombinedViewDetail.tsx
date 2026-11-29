@@ -177,8 +177,6 @@ export function CombinedViewDetail({
     <div
       ref={rootRef}
       data-split={split ? "" : undefined}
-      // D-125：リストが2件のスマホでは、分割表示・通常表示のどちらでも行・見出し・余白を詰める（dense:、利用者の指示）
-      data-dense={splittable ? "" : undefined}
       className="flex flex-col gap-4 pb-8 has-[[data-combined-footer]:not(:empty)]:pb-40 split:fixed split:inset-x-0 split:top-[var(--split-viewport-top,0px)] split:mx-auto split:h-[var(--split-viewport-height,100dvh)] split:w-full split:max-w-[640px] split:gap-2 split:bg-background split:px-5 split:pt-3 split:pb-0! split:sm:border-x split:sm:border-line"
     >
       {/* SC-07 と同じく、「←」と同じ行の右端に「…」を置く。まとめ表示の名前は次の行に大きく出す。

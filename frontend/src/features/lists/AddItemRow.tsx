@@ -267,7 +267,7 @@ export function AddItemRow({
           type="button"
           onClick={openFromTap}
           aria-label="持ち物を追加"
-          className="block min-h-11 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9"
+          className="block min-h-11 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9 large:min-h-13"
         />
         {bottomRow}
       </div>
@@ -288,15 +288,15 @@ export function AddItemRow({
           Enter、または入力欄の外を押すと保存します。空のままEnterかEscで閉じます。
         </p>
         {/* SC-07-13（利用者の指示）：入力前も、ほかの持ち物の行と同じ高さ（「…」ボタンと同じ44px）にする */}
-        {/* D-125：まとめ表示でリストが2件のスマホでは（dense:）、持ち物の行と同じく36pxに詰める。入力欄の文字は、iPhone で
-          拡大されないよう16pxのまま（入力前の案内の文字だけ14px） */}
-        <div className="flex min-h-11 items-center gap-2 dense:min-h-9">
+        {/* D-135：文字の大きさに合わせ、持ち物の行と同じ高さにする（小は36px、大は52px）。入力欄の文字は、iPhone で
+          拡大されないよう小でも16pxのまま（入力前の案内の文字だけ14px）。大は18px */}
+        <div className="flex min-h-11 items-center gap-2 dense:min-h-9 large:min-h-13">
           <input
             type="checkbox"
             disabled
             checked={false}
             aria-label="新しい持ち物（保存前）"
-            className="size-5 shrink-0"
+            className="size-5 shrink-0 large:size-6"
           />
           <input
             ref={inputRef}
@@ -338,7 +338,7 @@ export function AddItemRow({
             // SC-07-13（利用者の指示）：入力している間だけ、名前を直すときと同じ入力欄（白地と枠）にする。
             // ふだんは下線だけで、ほかの行と列をそろえる。エラーのときは赤い枠（aria-invalid）。
             // 入力前は行の高さいっぱいを押せるようにする。枠（36px）は行（44px）に収まるので、押しても行の高さは変わらない
-            className={`scroll-mb-24 text-base ${focused ? ITEM_NAME_FIELD : "min-h-11 min-w-0 flex-1 bg-transparent pr-2 outline-none placeholder:text-faint dense:min-h-9 dense:placeholder:text-sm"}`}
+            className={`scroll-mb-24 text-base large:text-lg ${focused ? ITEM_NAME_FIELD : "min-h-11 min-w-0 flex-1 bg-transparent pr-2 outline-none placeholder:text-faint dense:min-h-9 dense:placeholder:text-sm large:min-h-13"}`}
           />
         </div>
         {error && (

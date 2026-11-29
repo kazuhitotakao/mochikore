@@ -2,9 +2,9 @@ import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { Icon } from "@/components/Icon";
 import { AvatarSetting } from "@/features/auth/AvatarSetting";
-import { CompactDisplaySetting } from "@/features/auth/CompactDisplaySetting";
 import { DeleteAccountDialog } from "@/features/auth/DeleteAccountDialog";
 import { DisplayNameSetting } from "@/features/auth/DisplayNameSetting";
+import { TextSizeSetting } from "@/features/auth/TextSizeSetting";
 import { LogoutButton } from "@/features/auth/LogoutButton";
 import { PendingEmailStatus } from "@/features/auth/PendingEmailStatus";
 import { readAsUser, requireUser } from "@/features/auth/requireUser";
@@ -87,11 +87,11 @@ export default async function AccountPage(props: PageProps<"/account">) {
         />
       </div>
 
-      {/* SC-12-11・D-126：持ち物の行を詰める表示。リストを使えるメール認証済みの人にだけ出す。
+      {/* SC-12-11・D-135：持ち物の文字の大きさ（小・中・大）。リストを使えるメール認証済みの人にだけ出す。
           アカウントではなく、この端末のブラウザに覚える */}
       {user.email_verified_at && (
         <div className="card">
-          <CompactDisplaySetting />
+          <TextSizeSetting />
         </div>
       )}
 
