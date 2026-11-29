@@ -111,19 +111,17 @@ export default async function AccountPage(props: PageProps<"/account">) {
       </Link>
 
       {/* SC-12-9・D-115：iPhone は自動で案内が出ないので、追加の仕方をここに書く。
+          どの機種も「ホーム画面に追加」という名前のメニューを選ぶので、機種ごとの手順は書かず、
+          その名前だけを伝える（利用者の指示）。
           ホーム画面から開いているとき（standalone）は追加済みなので出さない。保存するものはない */}
       <section className="card-sunken flex flex-col gap-2 px-4 py-4 [@media(display-mode:standalone)]:hidden">
         <h2 className="font-bold">ホーム画面に追加</h2>
-        <p>スマホのホーム画面に置くと、アプリのように開けます。</p>
-        <ul className="flex flex-col gap-1">
-          <li>iPhone：Safariの共有ボタンから「ホーム画面に追加」</li>
-          <li>
-            Android：Chromeの右上のメニューから「ホーム画面に追加」または「アプリをインストール」
-          </li>
-        </ul>
-        {/* iPhone はホーム画面から開いた分と Safari でログインの記録が別になる */}
+        <p>
+          ブラウザのメニューから「ホーム画面に追加」を選ぶと、アプリのように開けます。
+        </p>
+        {/* iPhone はホーム画面から開いた分とブラウザでログインの記録が別になる。機種を限らない書き方で伝える */}
         <p className="text-sm text-muted">
-          iPhoneでは、ホーム画面から開いたときに一度ログインし直します。
+          ホーム画面から開いたときは、もう一度ログインが必要な場合があります。
         </p>
       </section>
 
