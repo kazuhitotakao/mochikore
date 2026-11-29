@@ -98,9 +98,10 @@ export function ItemRow({
   const errorId = useId();
   const lastCheckedId = useId();
   const checkerId = useId();
-  // D-130：共同編集のリストで、ほかの人がチェックした持ち物だけ、チェックした人の表示名を出す（自分の分は出さない）
+  // D-130：共同編集のリストで、チェックした人の表示名を出す（自分の分も出す）。
+  // 外した持ち物には出さないが、繰り返し利用のグループでは「前回」の日付と一緒に、前回チェックした人を残す
   const checker =
-    item.is_checked && item.checked_by && !item.checked_by.is_me
+    item.checked_by && (item.is_checked || lastChecked)
       ? item.checked_by.display_name
       : null;
   const [draft, setDraft] = useState(item.name);
@@ -355,7 +356,11 @@ export function ItemRow({
                 title={checker}
                 className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm"
               >
-                <span className="sr-only">チェックした人：</span>
+                <span className="sr-only">
+                  {item.is_checked
+                    ? "チェックした人："
+                    : "前回チェックした人："}
+                </span>
                 {checker}
               </span>
             )}

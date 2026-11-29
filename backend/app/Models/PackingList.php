@@ -137,4 +137,18 @@ class PackingList extends Model
     {
         return $this->hasValidInvite() || $this->members()->exists();
     }
+
+    /**
+     * D-130：チェックした人の表示名を返す応答（API-07・11・37）のために、メンバーの数を読み、
+     * メンバーがいるときだけ所有者とメンバーも読む（個人用のリストではチェックした人を返さない）。
+     */
+    public function loadCheckers(): static
+    {
+        $this->loadCount('members');
+        if ($this->members_count > 0) {
+            $this->loadMissing(['user', 'members.user']);
+        }
+
+        return $this;
+    }
 }

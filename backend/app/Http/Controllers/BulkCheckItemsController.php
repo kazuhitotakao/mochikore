@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\BulkCheckItemsRequest;
 use App\Http\Resources\PackingListItemResource;
 use App\Models\PackingList;
+use App\Models\PackingListItem;
 use App\Services\PackingListItemService;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
@@ -19,8 +20,12 @@ class BulkCheckItemsController extends Controller
     {
         Gate::authorize('editContents', $list);
 
+        $items = $service->setChecks($request->user(), $list, $request->validated('item_ids'), $request->validated('is_checked'));
+        // D-130：チェックした人も返す（今回付けた持ち物は自分、付いていた持ち物は前の人のまま）
+        $list->loadCheckers();
+
         return PackingListItemResource::collection(
-            $service->setChecks($request->user(), $list, $request->validated('item_ids'), $request->validated('is_checked')),
+            $items->map(fn (PackingListItem $item) => (new PackingListItemResource($item))->withCheckers($list)),
         );
     }
 }
