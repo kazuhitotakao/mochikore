@@ -350,15 +350,16 @@
 }
 
 /*
-  D-139（利用者の指示）：「チェック済みを表示」の四角。持ち物のチェック欄（input[type="checkbox"]）と同じ枠・深い緑・✓ を、
-  押せないただの形として描く（押すのは外側のボタン）。付いていないときは白地に生成りの枠、付いているときは緑の地に白い ✓
+  D-139（利用者の指示）：「チェック済みを表示」の四角。持ち物のチェック欄（input[type="checkbox"]）と同じ大きさ・枠・深い緑・✓ を、
+  押せないただの形として描く（押すのは外側のボタン）。付いていないときは白地に生成りの枠、付いているときは緑の地に白い ✓。
+  文字の大きさ「大」でチェック欄を大きくするとき（D-135）は、使う側で同じ大きさにする
 */
 @utility check-square {
   flex-shrink: 0;
-  width: 1rem;
-  height: 1rem;
+  width: 1.25rem;
+  height: 1.25rem;
   border: 1.5px solid var(--color-line-strong);
-  border-radius: 0.25rem;
+  border-radius: 0.3125rem;
   background-color: #fff;
   background-position: center;
   background-size: 100% 100%;

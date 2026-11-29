@@ -503,6 +503,18 @@ export function ListDetail({
   const checkModeGroup = groups.find((group) => group.id === checkModeGroupId);
   const checkedItemIds = items.filter(hidesWhenChecked).map((item) => item.id);
   const checkedCount = checkedItemIds.length;
+  // D-139（利用者の指示）：隠すもの（チェック済みの持ち物と、チェックを付けた空のグループ、D-132）があるときだけ
+  // 「チェック済みを表示」を出す。表示中に最後のチェックを外して隠すものがなくなったら、表示を自動でオフに戻す。
+  // 次にチェックしたときは、オフのまま出す。空のグループだけのときも出すのは、隠した空のグループを表示に戻せるようにするため
+  const hasHideable =
+    checkedCount > 0 ||
+    groups.some(
+      (group) =>
+        group.is_checked &&
+        group.check_mode !== "repeat" &&
+        !items.some((item) => item.group_id === group.id),
+    );
+  if (showChecked && !hasHideable) setShowChecked(false);
   // D-101：チェック済みを隠しているときは、中の全有効持ち物がチェック済みのグループ（未分類を含む）を
   // 見出しごと隠す。D-106：0件のグループは保存したチェックを使い、同じ1秒の猶予を保つ。
   const hiddenSectionIds = new Set<number | null>(
@@ -1600,12 +1612,12 @@ export function ListDetail({
   // 個人用のリストには印を付けない（SC-05・SC-07 と同じ）。
   // D-125：分割表示では、上下それぞれの上に固定する。たたむと見出しだけになり、もう一方が残りの高さを使う。
   // D-135：文字の大きさに合わせる。ふつう（中）は高さ48px・文字18px、小は40px・16px、大は56px・20px
-  // SC-07-20・D-94（利用者の指示）：チェック済みが0件のときもいつも置く。オン・オフは利用者が押したときだけ変え、
-  // チェックの付け外しでは変えない。件数は0件のときは出さない（D-132）。画面の表示だけを変え、通信しない。
+  // SC-07-20・D-94：オン・オフは利用者が押したとき、または隠すものがなくなったとき（上の hasHideable、D-139）だけ変える。
+  // 件数は持ち物が0件のときは出さない（D-132）。画面の表示だけを変え、通信しない。
   // D-139（利用者の指示）：持ち物のチェック欄と同じ四角と件数だけにし、一覧の上の1行を使わずリスト名の行の右端に置く。
   // 選ぶ表示（「選んで削除」など）の間は、選ぶ対象が変わらないよう出さない（D-100）
   function renderShowCheckedToggle(className: string) {
-    if (selecting) return null;
+    if (selecting || !hasHideable) return null;
     return (
       <ShowCheckedToggle
         id={showCheckedSwitchId}
