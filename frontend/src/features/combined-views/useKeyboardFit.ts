@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState, type RefObject } from "react";
+import { isScreenKeyboardOpen } from "@/lib/screenKeyboard";
 import { SPLIT_MIN_PANE_PX } from "./useCombinedLayout";
 
-// 見えている高さがこれ以上減ったら、画面のキーボードが出ていると見なす（ブラウザの帯の出入りより大きい値）
-const KEYBOARD_MIN_PX = 120;
 // 境界線の帯の高さ（SplitDivider の h-7）
 const DIVIDER_PX = 28;
 
@@ -49,11 +48,7 @@ export function useKeyboardFit(
 
     const update = () => {
       frame = null;
-      // 指で拡大しているときも見えている高さが減るので、拡大していないときだけキーボードと見なす
-      const keyboard =
-        viewport.scale < 1.01 &&
-        window.innerHeight - viewport.height >= KEYBOARD_MIN_PX;
-      if (!keyboard) {
+      if (!isScreenKeyboardOpen(viewport)) {
         release();
         setExpandedPane(null);
         return;
