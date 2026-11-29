@@ -9,8 +9,11 @@ export default function manifest(): MetadataRoute.Manifest {
     description:
       "用途ごとに持ち物・買い物のリストを作り、チェックして使うアプリ",
     lang: "ja",
-    // SC-01：ログイン済みなら自分のリスト一覧（SC-05）へ移る（今までの動き）
-    start_url: "/",
+    // D-147：開き先を変えても、追加済みの端末で別のアプリにならないよう、見分けは前の開き先（/）のままにする
+    id: "/",
+    // D-147：トップ（SC-01）で本人を確かめてから移す1往復を省き、自分のリスト一覧（SC-05）から開く。
+    // ログインしていなければ、一覧の画面が Laravel へ送らずにログイン（SC-02）へ移す（D-80）
+    start_url: "/lists",
     scope: "/",
     display: "standalone",
     // 開くときの地と上の帯は、画面の地と同じ生成り（globals.css の background）
