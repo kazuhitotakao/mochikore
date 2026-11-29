@@ -19,7 +19,8 @@ import { trimLikeLaravel } from "@/features/auth/validation";
 import { clientApi } from "@/lib/api/client";
 import type { PackingListItem } from "@/types/api";
 import { isNotFound, itemErrorField, itemErrorMessage } from "./itemErrors";
-import { ITEM_NAME_FIELD } from "./ItemRow";
+import { ItemNameField } from "./ItemNameField";
+import { FIRST_LINE, ITEM_NAME_FIELD } from "./ItemRow";
 import { MemoField, MemoRemaining } from "./MemoField";
 import { validateItemName, validateMemo } from "./validation";
 
@@ -32,8 +33,9 @@ type Props = {
   ref?: Ref<AddItemRowHandle>;
   listId: number;
   onAdded: (item: PackingListItem) => void;
-  // D-134：持ち物が0件のリストを開いたときだけ、最初から追加欄を開いておく（開いたときの値だけを使う）
-  defaultOpen: boolean;
+  // D-142（利用者の指示）：見える持ち物がないとき（0件・すべてチェック済みで隠している）は、追加欄を出したままにする。
+  // 欄の外を押す・空のままEnter・Escでも閉じない。グループをたたんで見えないだけのときは含めない（呼び出し側が決める）
+  pinned: boolean;
   // D-134：まとめ表示（SC-20）だけ、一覧の下の右端に置くもの（「よく使う項目から追加」、SC-07-5）。
   // SC-07 では画面の下の帯に置くので渡さない
   trailing?: ReactNode;
@@ -62,13 +64,7 @@ function somethingIsOpen(): boolean {
 // API-10・D-34・D-92、09_バリデーション13行Jメモ（V-08）と38〜45行Jメモ（C-01〜08）を確認。
 // D-141：名前の欄の下に「メモを追加」の欄を出し、名前とメモを一緒に登録する（56行Jメモ V-33 を確認）。
 // 2つの欄の間を移っても登録・閉じず、2つの欄の外へ移ったときだけ欄外の操作として扱う。
-export function AddItemRow({
-  ref,
-  listId,
-  onAdded,
-  defaultOpen,
-  trailing,
-}: Props) {
+export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   // D-124：まとめ表示（SC-20）では同じ画面に追加欄が複数並ぶので、ラベル・説明のIDを部品ごとに分ける
@@ -77,13 +73,15 @@ export function AddItemRow({
   const errorId = useId();
   const memoId = useId();
   const memoCountId = useId();
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
+  // D-142：見える持ち物がない間は、開いていなくても出す
+  const shown = open || pinned;
   const groupRef = useRef<HTMLDivElement>(null);
   const memoRef = useRef<HTMLTextAreaElement | null>(null);
   const memoDraftRef = useRef("");
   const zoneRef = useRef<HTMLButtonElement>(null);
   const openAtPointerDown = useRef(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const draftRef = useRef("");
   const inFlight = useRef(false);
   const composing = useRef(false);
@@ -154,6 +152,26 @@ export function AddItemRow({
     setError(null);
     setFocused(false);
     setMemoFocused(false);
+    // D-142：見える持ち物がない間は閉じずに出したままにする（入力を捨てるだけ）。キーボード（Enter・Esc）で
+    // 閉じようとしたときは、指で操作する端末ではカーソルを外してキーボードを下げる。パソコンではカーソルを残す
+    if (pinned) {
+      const active = document.activeElement;
+      const inEditor =
+        active instanceof HTMLElement &&
+        (groupRef.current?.contains(active) ?? false);
+      if (
+        inEditor &&
+        focusZone &&
+        window.matchMedia("(pointer: coarse)").matches
+      ) {
+        active.blur();
+        setOpen(false);
+      } else if (!inEditor) {
+        setOpen(false);
+      }
+      // カーソルが欄に残るとき（パソコンの Enter・Esc）は開いた扱いのままにし、続けて足しても欄を消さない
+      return;
+    }
     // 指で操作する端末では、閉じたらカーソルを外すだけにする（キーボードを下げ、何もない空きに枠を出さない）
     if (!focusZone || window.matchMedia("(pointer: coarse)").matches) {
       setOpen(false);
@@ -267,7 +285,22 @@ export function AddItemRow({
     }
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  // Enter（スマホの「改行」）で確定する。keydown で受け取れなかった改行（ItemNameField が止める）も同じ
+  function handleEnter() {
+    // D-134：空のままのEnterは、送らずに閉じる（V-08 の必須エラーは出さない）。保存中は閉じない。
+    // D-141：メモを書いているときの空のEnterは閉じずに、名前の必須エラーを出す（save で確かめる）
+    if (
+      trimLikeLaravel(draftRef.current) === "" &&
+      trimLikeLaravel(memoDraftRef.current) === "" &&
+      !inFlight.current
+    ) {
+      closeEditor(true);
+      return;
+    }
+    void save("enter");
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" && event.key !== "Escape") return;
     // 変換確定のEnter・変換を取り消すEscを、追加・閉じる操作として扱わない。formを使わず、暗黙のsubmitも起こさない。
     if (
@@ -278,18 +311,12 @@ export function AddItemRow({
       return;
     }
     event.preventDefault();
-    // D-134：Escと、空のままのEnterは、送らずに閉じる（V-08 の必須エラーは出さない）。保存中は閉じない。
-    // D-141：メモを書いているときの空のEnterは閉じずに、名前の必須エラーを出す（save で確かめる）
-    if (
-      event.key === "Escape" ||
-      (trimLikeLaravel(draftRef.current) === "" &&
-        trimLikeLaravel(memoDraftRef.current) === "" &&
-        !inFlight.current)
-    ) {
+    // D-134：Escは送らずに閉じる（入力中の文字を捨てる）。保存中は閉じない
+    if (event.key === "Escape") {
       if (!inFlight.current) closeEditor(true);
       return;
     }
-    void save("enter");
+    handleEnter();
   }
 
   // D-141：メモの欄の Enter は改行（登録しない）。Esc は名前の欄と同じく、送らずに閉じる（変換を取り消す Esc は除く）
@@ -328,7 +355,7 @@ export function AddItemRow({
     <div className="flex justify-end pt-1.5 pb-1">{trailing}</div>
   );
 
-  if (!open) {
+  if (!shown) {
     return (
       <div className="flex flex-col">
         {/* D-134（利用者の指示）：最後の持ち物の下に、何も描かない1行分の空きを必ず残し、押すと追加欄を開く。
@@ -362,18 +389,20 @@ export function AddItemRow({
         {/* SC-07-13（利用者の指示）：入力前も、ほかの持ち物の行と同じ高さ（「…」ボタンと同じ44px）にする */}
         {/* D-135：文字の大きさに合わせ、持ち物の行と同じ高さにする（小は36px、大は52px）。入力欄の文字は、iPhone で
           拡大されないよう小でも16pxのまま（入力前の案内の文字だけ14px）。大は18px */}
-        <div className="flex min-h-11 items-center gap-2 dense:min-h-9 large:min-h-13">
-          <input
-            type="checkbox"
-            disabled
-            checked={false}
-            aria-label="新しい持ち物（保存前）"
-            className="size-5 shrink-0 large:size-6"
-          />
-          <input
+        {/* D-142：名前の欄は長い名前も折り返して縦に伸びるので、チェック欄は名前の1行目の高さにそろえる */}
+        <div className="flex items-start gap-2">
+          <span className={FIRST_LINE}>
+            <input
+              type="checkbox"
+              disabled
+              checked={false}
+              aria-label="新しい持ち物（保存前）"
+              className="size-5 shrink-0 large:size-6"
+            />
+          </span>
+          <ItemNameField
             ref={inputRef}
             id={nameId}
-            type="text"
             value={name}
             placeholder="持ち物を追加…"
             enterKeyHint="enter"
@@ -387,7 +416,13 @@ export function AddItemRow({
               setError(null);
             }}
             onKeyDown={handleKeyDown}
-            onFocus={() => setFocused(true)}
+            onEnterKey={handleEnter}
+            onFocus={() => {
+              setFocused(true);
+              // D-142：出したままの追加欄でも、入力を始めたら開いた扱いにする（最初の1件を足して見える持ち物が
+              // できても、続けて入力できるように）
+              setOpen(true);
+            }}
             onBlur={(event) => {
               setFocused(false);
               if (!movedWithinEditor(event)) void save("blur");
@@ -402,8 +437,10 @@ export function AddItemRow({
             }}
             // SC-07-13（利用者の指示）：入力している間だけ、名前を直すときと同じ入力欄（白地と枠）にする。
             // ふだんは下線だけで、ほかの行と列をそろえる。エラーのときは赤い枠（aria-invalid）。
-            // 入力前は行の高さいっぱいを押せるようにする。枠（36px）は行（44px）に収まるので、押しても行の高さは変わらない
-            className={`scroll-mb-24 text-base large:text-lg ${focused ? ITEM_NAME_FIELD : "min-h-11 min-w-0 flex-1 bg-transparent pr-2 outline-none placeholder:text-faint dense:min-h-9 dense:placeholder:text-sm large:min-h-13"}`}
+            // 入力前は行の高さいっぱい（44px、小は36px・大は52px）を押せるようにし、文字は上下の中央に置く。
+            // 枠（36px）は上下の余白を足して同じ高さにするので、押しても行の高さは変わらない。
+            // D-142：長い名前は折り返して、書いた分だけ縦に伸びる
+            className={`scroll-mb-24 ${focused ? `${ITEM_NAME_FIELD} my-1 dense:my-0 large:my-1.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint dense:py-1.5 dense:placeholder:text-sm large:py-3"}`}
           />
         </div>
         {/* D-141：名前の下に「メモを追加」。名前と左端をそろえ、入力している間だけ枠を出す（名前の欄と同じ）。
@@ -426,7 +463,10 @@ export function AddItemRow({
               setError(null);
             }}
             onKeyDown={handleMemoKeyDown}
-            onFocus={() => setMemoFocused(true)}
+            onFocus={() => {
+              setMemoFocused(true);
+              setOpen(true);
+            }}
             onBlur={(event) => {
               setMemoFocused(false);
               if (!movedWithinEditor(event)) void save("blur");

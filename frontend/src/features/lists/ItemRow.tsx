@@ -21,19 +21,22 @@ import { clientApi } from "@/lib/api/client";
 import type { ItemDeleteResult, PackingListItem } from "@/types/api";
 import { isNotFound, itemErrorField, itemErrorMessage } from "./itemErrors";
 import type { LastChecked } from "./lastChecked";
+import { ItemNameField } from "./ItemNameField";
 import { MemoField, MemoRemaining } from "./MemoField";
 import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
 import { useSwipeToDelete } from "./useSwipeToDelete";
 import { normalizeMemo, validateItemName, validateMemo } from "./validation";
 
 // 持ち物の名前の入力欄。名前を直すときと、末尾の追加欄で入力しているときに同じ見た目にする（利用者の指示）
-// D-135：文字の大きさが「大」のときは、名前を直す欄の文字も18pxにする
+// D-135：文字の大きさが「大」のときは、名前を直す欄の文字も18pxにする。
+// D-142：名前の欄は折り返す欄（textarea）で文字が上に寄るので、上下の余白を4.5pxにして1行目を枠の上下の中央に置く
 export const ITEM_NAME_FIELD =
-  "field min-h-9 min-w-0 flex-1 px-2 py-1 large:min-h-10 large:text-lg";
+  "field min-h-9 min-w-0 flex-1 px-2 py-[4.5px] large:min-h-10 large:text-lg";
 
 // D-141：メモがある行・編集中の行は、チェック欄・前回の日付・チェックした人を、名前の1行目の高さ（「…」と同じ
 // 44px。文字の大きさ「小」は36px、「大」は52px）の中で上下の中央に置き、名前の1行目にそろえる
-const FIRST_LINE = "flex shrink-0 items-center h-11 dense:h-9 large:h-13";
+export const FIRST_LINE =
+  "flex shrink-0 items-center h-11 dense:h-9 large:h-13";
 
 type Props = {
   item: PackingListItem;
@@ -117,7 +120,7 @@ export function ItemRow({
   const [memoFocused, setMemoFocused] = useState(false);
   const [errorField, setErrorField] = useState<"name" | "memo">("name");
   const editRef = useRef<HTMLDivElement>(null);
-  const nameFieldRef = useRef<HTMLInputElement>(null);
+  const nameFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoId = useId();
   const memoCountId = useId();
@@ -239,7 +242,7 @@ export function ItemRow({
     if (!error) void saveEdit();
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // 日本語の変換を確定する Enter では保存しない
     if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -376,9 +379,8 @@ export function ItemRow({
                 ref={editRef}
                 className="min-w-0 flex-1 pt-1 pb-2 dense:pt-0 large:pt-1.5"
               >
-                <input
+                <ItemNameField
                   ref={nameFieldRef}
-                  type="text"
                   value={draft}
                   aria-label="持ち物名"
                   aria-invalid={Boolean(error) && errorField === "name"}
@@ -388,8 +390,10 @@ export function ItemRow({
                     setError(null);
                   }}
                   onKeyDown={handleKeyDown}
+                  onEnterKey={() => void saveEdit()}
                   onBlur={handleEditBlur}
-                  className={`${ITEM_NAME_FIELD} block w-full`}
+                  // D-142：長い名前も折り返して全部見えるよう、書いた分だけ縦に伸びる欄にする
+                  className={ITEM_NAME_FIELD}
                 />
                 <MemoField
                   ref={memoFieldRef}

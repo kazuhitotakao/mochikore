@@ -37,6 +37,14 @@ type Props = {
   // 非表示・たたんだグループの中も含む、チェック済みの持ち物（SC-07、利用者の指示）
   checkedItemIds: number[];
   onCheckedItemsDeleted: (itemIds: number[], result: ItemDeleteResult) => void;
+  // D-142：「持ち物を全部削除」で消すもの。隠れたチェック済み・たたんだグループの中も含む全部の持ち物とグループ
+  allItemIds: number[];
+  allGroupIds: number[];
+  onAllDeleted: (
+    itemIds: number[],
+    groupIds: number[],
+    result: ItemDeleteResult,
+  ) => void;
   // SC-07-16：並べ替えなどの自動保存が終わるまでは、整理画面へ移らない
   saving: boolean;
   // SC-07-18・D-100：「選んで削除」で、この画面のまま選ぶ表示にする。選ぶものがなければ押せない
@@ -72,10 +80,11 @@ type Props = {
   combinedViewId: number | null;
 };
 
-type Confirming = "reset-checks" | "delete-checked" | null;
+type Confirming = "reset-checks" | "delete-checked" | "delete-all" | null;
 
 // 確認で「キャンセル」を押した後に、カーソルを戻す「…」の項目
-type MenuItemKey = "public" | "refresh" | "reset-checks" | "delete-checked";
+type MenuItemKey =
+  "public" | "refresh" | "reset-checks" | "delete-checked" | "delete-all";
 
 // SC-07-4「…」メニュー
 export function ListMenu({
@@ -85,6 +94,9 @@ export function ListMenu({
   onChecksReset,
   checkedItemIds,
   onCheckedItemsDeleted,
+  allItemIds,
+  allGroupIds,
+  onAllDeleted,
   saving,
   canSelectToDelete,
   onSelectToDelete,
@@ -120,6 +132,11 @@ export function ListMenu({
   const [error, setError] = useState<string | null>(null);
   // 確認を開いた後に別の通信が完了しても、確認した対象を勝手に増やさない（D-100、利用者の指示）。
   const [checkedDeleteIds, setCheckedDeleteIds] = useState<number[]>([]);
+  // D-142：「持ち物を全部削除」も、確認を開いたときの持ち物とグループだけを消す
+  const [allDeleteTarget, setAllDeleteTarget] = useState<{
+    itemIds: number[];
+    groupIds: number[];
+  }>({ itemIds: [], groupIds: [] });
   // 「…」を開き直したときにカーソルを移す項目。描画に使わないので ref に置く
   const focusAfterReopen = useRef<MenuItemKey | null>(null);
   const focusAfterCheckedDelete = useRef(false);
@@ -262,6 +279,44 @@ export function ListMenu({
       setSending(false);
     }
   }
+
+  // D-142（利用者の指示）：持ち物とグループを全部消して、空のリストにする。「選んで削除」と同じAPI-38で消し、
+  // リスト名・説明文・公開・共同編集はそのまま（公開内容は写しなので変わらない、D-136）
+  async function handleDeleteAll() {
+    const { itemIds, groupIds } = allDeleteTarget;
+    if (
+      sending ||
+      saving ||
+      visibility.sending ||
+      (itemIds.length === 0 && groupIds.length === 0)
+    )
+      return;
+    setSending(true);
+    setError(null);
+
+    try {
+      const result = await clientApi<ItemDeleteResult>(
+        `/lists/${listId}/items/bulk-delete`,
+        { method: "POST", body: { item_ids: itemIds, group_ids: groupIds } },
+      );
+      onAllDeleted(itemIds, groupIds, result);
+      focusAfterCheckedDelete.current = true;
+      setConfirming(null);
+    } catch (failure) {
+      if (handleMovingError(failure)) return;
+      setError(bulkDeleteErrorMessage(failure));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  // D-142：消すものを件数で伝える。0件の側は書かない
+  const allDeleteParts = [
+    allDeleteTarget.itemIds.length > 0 &&
+      `持ち物（${allDeleteTarget.itemIds.length}件）`,
+    allDeleteTarget.groupIds.length > 0 &&
+      `グループ（${allDeleteTarget.groupIds.length}件）`,
+  ].filter(Boolean);
 
   return (
     <div ref={menuContainer} className="relative">
@@ -501,6 +556,28 @@ export function ListMenu({
                 </MenuLabel>
               </button>
             </li>
+            {/* D-142（利用者の指示）：持ち物とグループを全部消す。消すものがあるときだけ出し、「選んで削除」の下（いちばん下）に置く */}
+            {(allItemIds.length > 0 || allGroupIds.length > 0) && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllDeleteTarget({
+                      itemIds: [...allItemIds],
+                      groupIds: [...allGroupIds],
+                    });
+                    openConfirm("delete-all");
+                  }}
+                  disabled={saving || visibility.sending}
+                  data-menu-item="delete-all"
+                  className={`${MENU_ITEM} text-danger`}
+                >
+                  <MenuLabel icon="trash" danger>
+                    持ち物を全部削除
+                  </MenuLabel>
+                </button>
+              </li>
+            )}
           </MenuSection>
         </div>
       )}
@@ -532,6 +609,22 @@ export function ListMenu({
         onCancel={() => {
           setConfirming(null);
           reopenMenu("delete-checked");
+        }}
+      />
+
+      {/* D-142：全部消す前に、消すものの件数と元に戻せないことを伝える。「キャンセル」で「…」に戻る（D-73） */}
+      <ConfirmDialog
+        open={confirming === "delete-all"}
+        message={`このリストの${allDeleteParts.join("と")}を全部削除しますか？元に戻せません。`}
+        confirmLabel="削除する"
+        cancelLabel="キャンセル"
+        busy={sending}
+        destructive
+        error={error}
+        onConfirm={() => void handleDeleteAll()}
+        onCancel={() => {
+          setConfirming(null);
+          reopenMenu("delete-all");
         }}
       />
 
