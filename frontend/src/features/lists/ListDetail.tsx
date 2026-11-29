@@ -79,7 +79,7 @@ import { SelectionList } from "./SelectionList";
 import { SHOW_CHECKED_PARAM } from "./showChecked";
 import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { PublicBadge } from "./PublicBadge";
-import { ShowCheckedSwitch } from "./ShowCheckedSwitch";
+import { ShowCheckedToggle } from "./ShowCheckedToggle";
 import { TransferItemsDialog, type TransferMode } from "./TransferItemsDialog";
 import { useCollapsedGroups } from "./useCollapsedGroups";
 import { useRemoteListSync } from "./useRemoteListSync";
@@ -1626,6 +1626,23 @@ export function ListDetail({
   // 個人用のリストには印を付けない（SC-05・SC-07 と同じ）。
   // D-125：分割表示では、上下それぞれの上に固定する。たたむと見出しだけになり、もう一方が残りの高さを使う。
   // D-135：文字の大きさに合わせる。ふつう（中）は高さ48px・文字18px、小は40px・16px、大は56px・20px
+  // SC-07-20・D-94（利用者の指示）：チェック済みが0件のときもいつも置く。オン・オフは利用者が押したときだけ変え、
+  // チェックの付け外しでは変えない。件数は0件のときは出さない（D-132）。画面の表示だけを変え、通信しない。
+  // D-139（利用者の指示）：持ち物のチェック欄と同じ四角と件数だけにし、一覧の上の1行を使わずリスト名の行の右端に置く。
+  // 選ぶ表示（「選んで削除」など）の間は、選ぶ対象が変わらないよう出さない（D-100）
+  function renderShowCheckedToggle(className: string) {
+    if (selecting) return null;
+    return (
+      <ShowCheckedToggle
+        id={showCheckedSwitchId}
+        on={showChecked}
+        count={checkedCount}
+        className={className}
+        onToggle={() => setShowChecked((shown) => !shown)}
+      />
+    );
+  }
+
   function renderCombinedHeader(frame: CombinedFrame) {
     return (
       <div
@@ -1658,6 +1675,11 @@ export function ListDetail({
         ) : (
           invite !== null && <InvitingBadge />
         )}
+        {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる */}
+        {!frame.collapsed &&
+          renderShowCheckedToggle(
+            "shrink-0 translate-y-px dense:min-h-9 dense:min-w-9",
+          )}
         <button
           type="button"
           aria-expanded={!frame.collapsed}
@@ -1796,9 +1818,15 @@ export function ListDetail({
             {/* SC-07-2（利用者の指示）：リストをシンプルに見せるため、見出しはリスト名だけにする。
             公開の切り替えは「…」の中のスイッチで行う（SC-07-4）。持ち物の件数は出さない（D-95） */}
             <header className="flex flex-col gap-2">
-              <h1 className="text-2xl font-medium wrap-break-word">
-                {meta.title}
-              </h1>
+              <div className="flex items-start justify-between gap-3">
+                <h1 className="min-w-0 text-2xl font-medium wrap-break-word">
+                  {meta.title}
+                </h1>
+                {/* D-139：リスト名の1行目の字面（行の真ん中より少し下）にそろえて1.5px下げ、押せる範囲（44px）は上下の余白に重ねる */}
+                {renderShowCheckedToggle(
+                  "-my-1.5 shrink-0 translate-y-[1.5px]",
+                )}
+              </div>
               {(visibility.error || moderated) && (
                 <div className="flex flex-col gap-1">
                   {/* 非公開にできなかった理由はリスト名の下に出す。公開の失敗は確認の中に出す */}
@@ -1854,24 +1882,8 @@ export function ListDetail({
           <div
             className={selecting ? "hidden" : "flex flex-col gap-3 dense:gap-2"}
           >
-            {/* SC-07-20・D-94（利用者の指示）：一覧のすぐ上に、チェック済みが0件のときもいつも置く。
-              オン・オフは利用者がスイッチで切り替えたときだけ変え、チェックの付け外しでは変えない。
-              件数は0件のときは出さない（D-132）。画面の表示だけを変え、通信しない。
-              「選んで削除」の間は、選ぶ対象が変わらないよう、この入れ物ごと出さない（D-100） */}
-            <ShowCheckedSwitch
-              id={showCheckedSwitchId}
-              on={showChecked}
-              count={checkedCount}
-              size="sm"
-              // 利用者の指示で上下の余白を詰める：文字の上は12px・下は8pxにし、押せる範囲（44px）は余白に重ねる。
-              // 下の未分類の欄（移動先の範囲を上へ広げている）に押す操作を取られないよう、前面に出す
-              // 利用者の指示で右端にそろえる
-              align="end"
-              className="relative z-10 -mt-4 -mb-4 dense:-my-2 dense:min-h-9"
-              onToggle={() => setShowChecked((shown) => !shown)}
-            />
             {/* SC-07-11・D-101（利用者の指示）：全部チェック済みで何も見えなくなっても案内の文は出さない。
-              すぐ上の「チェック済みを表示（n件）」で隠していることが分かり、文が重なるため */}
+              リスト名の横の「チェック済みを表示（n件）」で隠していることが分かり、文が重なるため */}
             <DndContext
               id={dndId}
               sensors={sensors}
