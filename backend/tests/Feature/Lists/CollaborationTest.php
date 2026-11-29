@@ -64,6 +64,34 @@ class CollaborationTest extends ListApiTestCase
 
     // ---- API-56・57 招待リンク ----
 
+    public function test_一覧の招待中は、所有者のリストに有効な招待リンクがあるときだけになる(): void
+    {
+        // D-138：作る前は招待中ではない
+        $this->actingAsUser($this->owner)->getJson('/api/lists')->assertJsonPath('data.0.is_inviting', false);
+
+        $this->invite();
+        $this->actingAsUser($this->owner)->getJson('/api/lists')
+            ->assertJsonPath('data.0.is_inviting', true)
+            ->assertJsonMissingPath('data.0.invite_token');
+
+        // メンバーの一覧では、招待リンクがあっても招待中にしない（招待リンクは所有者だけが扱う、D-119）
+        $this->addMember($this->member);
+        $this->actingAsUser($this->member)->getJson('/api/lists')->assertJsonPath('data.0.is_inviting', false);
+        $this->actingAsUser($this->owner)->getJson('/api/lists')
+            ->assertJsonPath('data.0.is_inviting', true)
+            ->assertJsonPath('data.0.member_count', 1);
+
+        // 7日たって期限が切れた・止めたリンクは招待中ではない
+        $this->travel(PackingList::INVITE_LIFETIME_DAYS)->days();
+        $this->travel(1)->seconds();
+        $this->actingAsUser($this->owner)->getJson('/api/lists')->assertJsonPath('data.0.is_inviting', false);
+
+        $this->travelBack();
+        $this->invite();
+        $this->actingAsUser($this->owner)->deleteJson("/api/lists/{$this->list->id}/invite-link")->assertNoContent();
+        $this->actingAsUser($this->owner)->getJson('/api/lists')->assertJsonPath('data.0.is_inviting', false);
+    }
+
     public function test_所有者は32文字・7日で切れる招待リンクを作り、有効な間は同じリンクを返す(): void
     {
         $this->freezeSecond();

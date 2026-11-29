@@ -77,7 +77,7 @@ import {
 import { ListMenu } from "./ListMenu";
 import { SelectionList } from "./SelectionList";
 import { SHOW_CHECKED_PARAM } from "./showChecked";
-import { CollaborativeBadge } from "./CollaborativeBadge";
+import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { PublicBadge } from "./PublicBadge";
 import { ShowCheckedSwitch } from "./ShowCheckedSwitch";
 import { TransferItemsDialog, type TransferMode } from "./TransferItemsDialog";
@@ -1652,7 +1652,12 @@ export function ListDetail({
             </span>
           )}
         </h2>
-        {(!list.is_owner || memberCount > 0) && <CollaborativeBadge />}
+        {/* D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
+        {!list.is_owner || memberCount > 0 ? (
+          <CollaborativeBadge />
+        ) : (
+          invite !== null && <InvitingBadge />
+        )}
         <button
           type="button"
           aria-expanded={!frame.collapsed}
@@ -1724,8 +1729,13 @@ export function ListDetail({
               <p className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-2">
                 <span className="tag">{meta.category.name}</span>
                 {isPublic && <PublicBadge />}
-                {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける（公開中とは両立しない） */}
-                {(!list.is_owner || memberCount > 0) && <CollaborativeBadge />}
+                {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける（公開中とは両立しない）。
+                    D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
+                {!list.is_owner || memberCount > 0 ? (
+                  <CollaborativeBadge />
+                ) : (
+                  invite !== null && <InvitingBadge />
+                )}
               </p>
               {/* 選ぶ表示の間は、ほかの操作をしない（D-100） */}
               {!selecting && (

@@ -39,6 +39,8 @@ class PackingListIndexTest extends ListApiTestCase
             // D-119：自分のリストで、共同編集のメンバーはいない
             'is_owner' => true,
             'member_count' => 0,
+            // D-138：招待リンクを作っていない
+            'is_inviting' => false,
             'updated_at' => $new->updated_at->toJSON(),
         ], $response->json('data.0'));
     }
