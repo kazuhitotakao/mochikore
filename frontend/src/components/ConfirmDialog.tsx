@@ -42,21 +42,28 @@ export function ConfirmDialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    // 最初にカーソルが来るのは「キャンセル」なので、Enter を押しただけでは実行されない
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // 共通5（利用者の指示）：ブラウザは最初のボタン（「キャンセル」）にカーソルを置き、iPhone の Safari では
+      // 指で開いてもカーソルの丸い線が出る。ボタンではなくダイアログ自体にカーソルを置き、線を出さない。
+      // Enter を押しただけでは実行されず、Tab で「キャンセル」から順に移れる
+      dialog.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
   return (
     <dialog
       ref={ref}
+      // ダイアログ自体にカーソルを置けるようにする（Tab では止まらない）。枠の線は出さない
+      tabIndex={-1}
       aria-describedby={messageId}
       onCancel={(event) => {
         event.preventDefault();
         cancelIfIdle();
       }}
       {...backdrop}
-      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground outline-none backdrop:bg-overlay/50"
     >
       <p id={messageId}>{message}</p>
       {error && (
