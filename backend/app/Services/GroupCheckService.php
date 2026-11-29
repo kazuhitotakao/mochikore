@@ -31,8 +31,8 @@ class GroupCheckService
         DB::transaction(function () use ($list) {
             // D-106：持ち物と空グループを別々のタイミングで解除しない。
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
-            // D-130：外したら、チェックを付けた人も消す
-            $locked->items()->where('is_checked', true)->update(['is_checked' => false, 'checked_by' => null]);
+            // D-122・D-130：前回の日時と付けた人は残す（繰り返し利用の「前回」に出す）
+            $locked->items()->where('is_checked', true)->update(['is_checked' => false]);
             $locked->groups()->where('is_checked', true)->update(['is_checked' => false]);
         });
     }

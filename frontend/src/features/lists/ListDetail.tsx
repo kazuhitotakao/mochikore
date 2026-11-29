@@ -173,8 +173,8 @@ function byListOrder(a: PackingListItem, b: PackingListItem): number {
   return a.sort_order - b.sort_order || a.id - b.id;
 }
 
-// D-130：チェックした人は API-07 だけが返す。ほかの応答（API-11・25・37・45・64）で持ち物を置き換えるときは、
-// チェックが変わっていなければ前の値を残す。変わったのは自分の操作なので、消す（自分の分は出さない）
+// D-130：チェックした人は、API-07 とチェックを変える応答（API-11・37）だけが返す。
+// 返さない応答（API-25・45・64）はチェックを変えないので、持ち物を置き換えるときに前の値を残す
 function keepChecker(
   saved: PackingListItem,
   before: PackingListItem | undefined,
@@ -182,9 +182,9 @@ function keepChecker(
   return {
     ...saved,
     checked_by:
-      before && before.is_checked === saved.is_checked
-        ? (before.checked_by ?? null)
-        : null,
+      saved.checked_by !== undefined
+        ? saved.checked_by
+        : (before?.checked_by ?? null),
   };
 }
 
@@ -756,8 +756,9 @@ export function ListDetail({
     setGroups((current) =>
       current.map((group) => ({ ...group, is_checked: false })),
     );
+    // D-122・D-130：前回の日付とチェックした人は残る（繰り返し利用のグループで「前回」と一緒に出す）
     setItems((current) =>
-      current.map((item) => ({ ...item, is_checked: false, checked_by: null })),
+      current.map((item) => ({ ...item, is_checked: false })),
     );
   }
 

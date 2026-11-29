@@ -56,12 +56,7 @@ class PackingListController extends Controller
             'category',
             'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
             'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-        ])->loadCount('members');
-
-        // D-130：共同編集のリストだけ、チェックした人の表示名を出すために所有者とメンバーを読む
-        if ($list->members_count > 0) {
-            $list->load(['user', 'members.user']);
-        }
+        ])->loadCheckers();
 
         return new PackingListDetailResource($list);
     }

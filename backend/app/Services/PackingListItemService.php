@@ -73,7 +73,7 @@ class PackingListItemService
      * 外しても日時は残す（チェックはこれからの予定、日時は過去の記録として分けて持つ）。
      * ただし付けてから1分以内に外したら、押し間違いとして付ける前の日時へ戻す。
      * 経過はサーバーの時刻で数え、共同編集でほかのメンバーが外したときも同じにする。
-     * D-130：付けた人も覚え、外したら消す（チェック中だけ、共同編集のメンバーに表示名を出す）。
+     * D-130：付けた人も日時と組で覚える。外しても残し（繰り返し利用の「前回」に添える）、1分以内の戻しでは一緒に戻す。
      */
     private function recordCheck(User $user, PackingListItem $item, bool $checked): void
     {
@@ -82,14 +82,16 @@ class PackingListItemService
             return;
         }
 
-        $item->checked_by = $checked ? $user->id : null;
-
         if ($checked) {
             $item->previous_checked_at = $item->last_checked_at;
+            $item->previous_checked_by = $item->checked_by;
             $item->last_checked_at = now();
+            $item->checked_by = $user->id;
         } elseif ($item->last_checked_at?->gte(now()->subSeconds(PackingListItem::CHECK_CORRECTION_SECONDS))) {
             $item->last_checked_at = $item->previous_checked_at;
+            $item->checked_by = $item->previous_checked_by;
             $item->previous_checked_at = null;
+            $item->previous_checked_by = null;
         }
     }
 
@@ -288,14 +290,15 @@ class PackingListItemService
                 $list->items()->whereKey($itemIds)->where('is_checked', false)->update([
                     'previous_checked_at' => DB::raw('last_checked_at'),
                     'last_checked_at' => now(),
-                    'is_checked' => true,
-                    // D-130：今回付けた持ち物だけ、付けた人にする（付いていた持ち物は前の人のまま）
+                    // D-130：付けた人も同じ順で写す。今回付けた持ち物だけ付けた人にする（付いていた持ち物は前の人のまま）
+                    'previous_checked_by' => DB::raw('checked_by'),
                     'checked_by' => $user->id,
+                    'is_checked' => true,
                 ]);
             } else {
-                // D-122：グループ単位でまとめて外すときは、付けてからの時間に関係なく日時を残す
+                // D-122・D-130：グループ単位でまとめて外すときは、付けてからの時間に関係なく日時と付けた人を残す
                 // （1分以内の押し間違いとして戻すのは、1件ずつ外したときだけ）
-                $list->items()->whereKey($itemIds)->update(['is_checked' => false, 'checked_by' => null]);
+                $list->items()->whereKey($itemIds)->update(['is_checked' => false]);
             }
 
             return $list->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
