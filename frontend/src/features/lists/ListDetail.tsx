@@ -46,7 +46,6 @@ import type {
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
-import { DeletedItems, type DeletedItem } from "./DeletedItems";
 import { GroupSection } from "./GroupSection";
 import { ItemRow, itemCheckboxId } from "./ItemRow";
 import {
@@ -174,7 +173,7 @@ function byListOrder(a: PackingListItem, b: PackingListItem): number {
 }
 
 // D-130：チェックした人は、API-07 とチェックを変える応答（API-11・37）だけが返す。
-// 返さない応答（API-25・45・64）はチェックを変えないので、持ち物を置き換えるときに前の値を残す
+// 返さない応答（API-45・64）はチェックを変えないので、持ち物を置き換えるときに前の値を残す
 function keepChecker(
   saved: PackingListItem,
   before: PackingListItem | undefined,
@@ -303,8 +302,6 @@ export function ListDetail({
     | { text: string; undo: GroupFromItemUndo }
     | null
   >(null);
-  // SC-07-12：この画面で削除した持ち物の候補（D-28）
-  const [deletedItems, setDeletedItems] = useState<DeletedItem[]>([]);
   const [reordering, setReordering] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
   // D-99：見出しのチェックで送信中のグループ（未分類は null、送信中でなければ undefined）
@@ -349,7 +346,7 @@ export function ListDetail({
   const [savingItem, setSavingItem] = useState<PackingListItem | null>(null);
   // SC-07-25・D-122：「チェックの動き」のダイアログを開いているグループ。null なら出さない
   const [checkModeGroupId, setCheckModeGroupId] = useState<number | null>(null);
-  // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、削除した持ち物の候補と
+  // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、
   // チェック済みの表示（SC-07-20）は、開け閉めしても消えない（D-94）
   const [panelOpen, setPanelOpen] = useState(false);
   // D-134：画面の下の空きを押したときに、一覧の下の追加欄を開く
@@ -727,7 +724,7 @@ export function ListDetail({
   // API-13：このリストのチェックを全部外した。持ち物・順番はそのまま
   // F-35・D-119：読み直した最新の内容（API-07）で、画面の状態を置き換える。
   // 自分の操作の送信中・ドラッグ中には呼ばれない（useRemoteListSync が待たせる）。
-  // 入力の途中の文字・チェック済みの表示・削除した持ち物の候補・たたんだグループは、この画面の状態なので変えない
+  // 入力の途中の文字・チェック済みの表示・たたんだグループは、この画面の状態なので変えない
   function applyRemoteList(latest: PackingListDetail) {
     setItems(latest.items);
     setGroups(latest.groups);
@@ -775,35 +772,12 @@ export function ListDetail({
   }
 
   function handleDeleted(item: PackingListItem, result: ItemDeleteResult) {
+    // D-140（利用者の指示）：押した時点で削除を確定し、一覧から外すだけにする。「削除した持ち物」から戻す操作はない
     setItems((current) =>
       current.filter((existing) => existing.id !== item.id),
     );
-    // 削除した持ち物は候補に移し、新しく削除したものを上に出す
-    setDeletedItems((current) => [
-      { item },
-      ...current.filter((deleted) => deleted.item.id !== item.id),
-    ]);
     // D-136：公開内容は写しなので、持ち物を消しても公開は変わらない（D-51をやめた）
     setIsPublic(result.is_public);
-  }
-
-  // API-25：戻した持ち物だけを候補から外し、番号の位置に入れる（D-28・D-31）
-  function handleRestored(item: PackingListItem) {
-    clearEmptyGroupCheck(item.group_id);
-    const deleted = deletedItems.find((entry) => entry.item.id === item.id);
-    setItems((current) =>
-      [
-        ...current.filter((existing) => existing.id !== item.id),
-        keepChecker(item, deleted?.item),
-      ].sort(byListOrder),
-    );
-    setDeletedItems((current) =>
-      current.filter((deleted) => deleted.item.id !== item.id),
-    );
-    // D-95：チェック済みのまま戻した持ち物は、隠している間は見えないので案内する（繰り返し利用のグループなら見えている）
-    if (hidesWhenChecked(item) && !showChecked) {
-      setNotice("戻しました。チェック済みにあります。");
-    }
   }
 
   function handleDragStart({ active }: DragStartEvent) {
@@ -1062,7 +1036,7 @@ export function ListDetail({
   }
 
   // D-111：重ねられた持ち物の名前でグループを作り、名前付きグループの最後に置く。重ねた持ち物はその中へ移り、
-  // 重ねられた持ち物は見出しに変わるので一覧から外す（「削除した持ち物」には入れない）。保存できてから表示を変える（API-45）
+  // 重ねられた持ち物は見出しに変わるので一覧から外す。保存できてから表示を変える（API-45）
   async function saveGroupFromItem(itemId: number, baseId: number) {
     const base = items.find((item) => item.id === baseId);
     if (!base || base.group_id !== null || itemId === baseId) return;
@@ -1361,7 +1335,7 @@ export function ListDetail({
     }
   }
 
-  // SC-07-18・21：選ぶ表示を始める・やめる。やめたら選んだものを消す。削除した持ち物の候補は消さない
+  // SC-07-18・21：選ぶ表示を始める・やめる。やめたら選んだものを消す
   function setSelectingMode(
     on: boolean,
     purpose: "delete" | "transfer" = "delete",
@@ -1459,7 +1433,7 @@ export function ListDetail({
   }
 
   // F-32・D-118：コピー・移動できたら選ぶ表示をやめ、今の画面に残って結果と「開く」を出す。
-  // 移動は同じ持ち物が移し先へ移るので、この画面から外す（削除した持ち物の候補には入れない）
+  // 移動は同じ持ち物が移し先へ移るので、この画面から外す
   function handleTransferred(
     mode: OwnTransferMode,
     itemIds: number[],
@@ -1771,7 +1745,6 @@ export function ListDetail({
                     onCheckedItemsDeleted={(itemIds, result) =>
                       handleBulkDeleted(itemIds, [], result)
                     }
-                    hasDeletedItems={deletedItems.length > 0}
                     saving={reordering || groupChecking !== undefined}
                     canSelectToDelete={items.length > 0 || groups.length > 0}
                     onSelectToDelete={() => setSelectingMode(true)}
@@ -1781,7 +1754,7 @@ export function ListDetail({
                       setSelectingMode(true, "transfer")
                     }
                     // SC-07-4・F-08：SC-06 と同じ処理（useVisibilityToggle）。画面を移らないので、
-                    // チェック済みの表示と削除した持ち物の候補はそのまま残る（D-28）
+                    // チェック済みの表示はそのまま残る
                     isPublic={isPublic}
                     publicUpdatedAt={publicUpdatedAt}
                     publishDisabled={
@@ -1847,7 +1820,7 @@ export function ListDetail({
           </>
         )}
 
-        {/* D-124：まとめ表示でリストをたたんだときは、中身を出さない。入力の途中の文字や削除した持ち物の候補を
+        {/* D-124：まとめ表示でリストをたたんだときは、中身を出さない。入力の途中の文字を
             残すため、外さずに隠す。SC-07 では入れ物を作らない（contents）ので、並びと余白は今までと同じ。
             D-125：分割表示では、この入れ物だけをスクロールさせる。端まで来ても、もう一方のリストや画面全体へ
             スクロールを伝えない。スクロール位置はまとめ表示の側で覚える（useSplitScrollMemory） */}
@@ -1945,18 +1918,6 @@ export function ListDetail({
             </DndContext>
           </div>
 
-          <DeletedItems
-            deletedItems={deletedItems}
-            onRestored={handleRestored}
-            // D-103：確定は画面の候補から消すだけで、APIは呼ばない（持ち物は定期処理で完全に消える、D-35）
-            onConfirm={(itemId) =>
-              setDeletedItems((current) =>
-                current.filter((deleted) => deleted.item.id !== itemId),
-              )
-            }
-            onConfirmAll={() => setDeletedItems([])}
-          />
-
           {/* D-134（利用者の指示）：SC-07 では、一覧の下から画面の下までの空きを押しても追加欄を開く
               （iPhone のリマインダーと同じ）。何も描かない。キーボード・読み上げは一覧の下の「持ち物を追加」を使う。
               下の帯（約50px）と iPhone の下の余白に、一覧の最後が隠れないよう、空きの高さを最低64pxとる */}
@@ -1980,7 +1941,7 @@ export function ListDetail({
                 setPanelOpen(false);
               }}
               onListReloaded={(latest) => {
-                // SC-08-6：409 で読み直した最新の持ち物を表示する。削除した持ち物の候補と表示切替は残す
+                // SC-08-6：409 で読み直した最新の持ち物を表示する。表示切替は残す
                 setItems(latest);
               }}
             />

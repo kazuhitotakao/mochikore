@@ -40,7 +40,7 @@ type Loaded =
 type Revision = { key: number; value: number } | { key: number; error: string };
 
 // SC-08 よく使う項目の選択（SC-07内パネル、F-22）。開くたびに作り直すので、親は開いている間だけ表示する。
-// 自分のリストの内容（SC-07）の削除した持ち物の候補・チェック済みの表示切替は SC-07 側にあり、開け閉めで消えない
+// 自分のリストの内容（SC-07）のチェック済みの表示切替は SC-07 側にあり、開け閉めで消えない
 export function SavedItemPanel({
   listId,
   listCategoryId,

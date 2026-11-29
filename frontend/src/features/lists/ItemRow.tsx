@@ -114,7 +114,7 @@ export function ItemRow({
   const menu = useRef<HTMLUListElement>(null);
   useMenuPlacement(menuOpen, menu, menuContainer);
   const [error, setError] = useState<string | null>(null);
-  // D-105：「…」の「削除」と同じく、確認なしで削除して「削除した持ち物」へ移す（D-27）。
+  // D-105：「…」の「削除」と同じく、確認なしで削除する（押した時点で確定し、戻す操作はない、D-140）。
   // 名前の入力中・送信中・メニューを開いている間・並べ替えの保存中・ドラッグ中は横に引かない
   const swipeContainer = useRef<HTMLDivElement>(null);
   const swipe = useSwipeToDelete({
@@ -258,7 +258,7 @@ export function ItemRow({
           visible={swipe.offset < 0}
           open={swipe.isOpen}
           label={`${item.name}を削除`}
-          // 消す前に閉じる。「削除した持ち物」から戻したときに、開いたまま戻さない
+          // 消す前に閉じる（削除に失敗して行が残ったときに、開いたままにしない）
           onDelete={() => {
             onSwipeOpenChange(false);
             void deleteItem();
