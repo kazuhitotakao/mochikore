@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { redirect } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
 import { EmailChangeResult } from "@/features/auth/EmailChangeResult";
@@ -16,6 +17,8 @@ export default async function EmailChangePage(
 
   return (
     <main className="flex flex-col gap-6 py-8">
+      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
+      <RefreshWhenReused renderId={crypto.randomUUID()} />
       {/* 共通2：SC-13はSC-12から進む画面なので、SC-12へ戻る */}
       <BackLink href="/account" />
       <h1 className="text-2xl font-medium">メールを確認してください</h1>

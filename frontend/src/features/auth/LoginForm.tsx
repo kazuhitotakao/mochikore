@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { User } from "@/types/api";
+import { reloadTo } from "@/lib/reloadTo";
 import { PasswordInput } from "./PasswordInput";
 import { useFieldErrors } from "./useFieldErrors";
 import { firstErrors, validateEmail, validatePassword } from "./validation";
@@ -19,7 +19,6 @@ type Props = {
 
 // SC-02 ログイン
 export function LoginForm({ next }: Props) {
-  const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const fieldErrors = useFieldErrors(FIELDS);
   const [formError, setFormError] = useState<string | null>(null);
@@ -66,10 +65,9 @@ export function LoginForm({ next }: Props) {
         method: "POST",
         body: { email, password },
       });
-      // 移動が終わるまで送信中のままにして、二重送信を防ぐ
-      router.replace(
-        next ?? (user.email_verified_at ? "/lists" : "/verify-email"),
-      );
+      // 移動が終わるまで送信中のままにして、二重送信を防ぐ。
+      // D-148：読み込み直して移り、前にログインしていた人の画面を手元に残さない
+      reloadTo(next ?? (user.email_verified_at ? "/lists" : "/verify-email"));
     } catch (error) {
       const serverErrors =
         error instanceof ApiError && error.code === "validation_error"

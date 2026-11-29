@@ -35,15 +35,18 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
   const created = searchParams.copied === "1" ? "copied" : null;
   // D-124：まとめ表示（SC-20）のリスト名から開いたときは、「←」でまとめ表示へ戻る
   const combinedViewId = combinedViewIdOf(searchParams);
+  // D-148：描くたびに作る印。手元に残した画面を使い回したときに、ListDetail が最後に見ていた状態で始めて裏で読み直す
+  const renderId = crypto.randomUUID();
 
   return (
     // D-134：画面の下まで広げ、一覧の下の空き（押すと持ち物を追加）を画面の下まで届かせる
     <main className="flex flex-1 flex-col py-8">
-      {/* 操作が404になって読み直したとき（ほかの画面で持ち物が消えていたなど）は、
-          画面の状態を最新の内容で作り直す。持ち物の構造が変わると revision が増える（D-59） */}
+      {/* 読み直した内容（操作が404になったとき・D-146 の戻った後・D-148 の使い回した後など）は、作り直さずに
+          ListDetail が取り込む（入力中の文字や保存中のチェックを消さないため、D-59・D-148） */}
       <ListDetail
-        key={`${list.grouping_revision}-${list.updated_at}`}
+        key={list.id}
         list={list}
+        renderId={renderId}
         categories={categories}
         initialShowChecked={isShowChecked(searchParams.show_checked)}
         // SC-07-4・D-73：「…」を「←」と同じ行に置くので、「←」と通知も ListDetail の中に並べる

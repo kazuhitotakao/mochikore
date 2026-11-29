@@ -30,8 +30,8 @@ export function isPreviousEntry(href: string): boolean {
 
 /**
  * D-146（利用者の指示）：来た画面へ戻るときは、ブラウザの戻ると同じく手元に残った画面（スクロールの位置も）をすぐ出し、
- * 裏で最新の内容に読み直す（Next.js は戻る・進むのときだけ前の画面を使い回す）。
- * 来た画面でないとき（直接開いた・別の画面から来た）は、今までどおり行き先を読み込んで移る。
+ * 裏で最新の内容に読み直す。読み直すのは戻った先の画面の components/RefreshWhenReused（D-148。ブラウザの戻るでも同じ）。
+ * 来た画面でないとき（直接開いた・別の画面から来た）は、今までどおり行き先へ移る（30分以内に開いた画面なら、それも使い回す）。
  */
 export function goBackTo(
   router: Router,
@@ -42,11 +42,5 @@ export function goBackTo(
     router[fallback](href);
     return;
   }
-  // Next.js が同じ popstate で戻った先を描き直した後に、その画面を読み直す
-  window.addEventListener(
-    "popstate",
-    () => window.setTimeout(() => router.refresh(), 0),
-    { once: true },
-  );
   window.history.back();
 }

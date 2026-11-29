@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { optionalUser } from "@/features/auth/optionalUser";
 import { PublicListView } from "@/features/lists/PublicListView";
@@ -19,15 +20,19 @@ export default async function PublicListPage(
   ]);
 
   return (
-    <PublicListView
-      list={list}
-      copyPath={`/public/lists/${list.id}/copy`}
-      importPath={`/public/lists/${list.id}/items/import`}
-      loggedIn={user !== null}
-      emailVerified={Boolean(user?.email_verified_at)}
-      before={<BackLink href={publicListBackHref(params.from)} />}
-      showMenu
-    />
+    <>
+      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
+      <RefreshWhenReused renderId={crypto.randomUUID()} />
+      <PublicListView
+        list={list}
+        copyPath={`/public/lists/${list.id}/copy`}
+        importPath={`/public/lists/${list.id}/items/import`}
+        loggedIn={user !== null}
+        emailVerified={Boolean(user?.email_verified_at)}
+        before={<BackLink href={publicListBackHref(params.from)} />}
+        showMenu
+      />
+    </>
   );
 }
 

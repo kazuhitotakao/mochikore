@@ -44,12 +44,16 @@ export default async function CombinedViewPage(
     }
   }
 
+  // D-148：描くたびに作る印。手元に残した画面を使い回したときに、各リスト（ListDetail）が最後に見ていた状態で始めて裏で読み直す
+  const renderId = crypto.randomUUID();
+
   return (
     // D-124：画面幅が広いときは、リストを横に並べるため画面の幅を広げる（layout.tsx）
     <main data-wide-page className="flex flex-col py-8">
       <CombinedViewDetail
         view={view}
         lists={lists}
+        renderId={renderId}
         categories={categoryRead.value}
         // F-35・D-119：共同編集のリストでは、ほかのメンバーの変更をすぐ出す
         realtime={realtimeConfig()}

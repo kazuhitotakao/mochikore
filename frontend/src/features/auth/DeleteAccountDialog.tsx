@@ -1,12 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
 import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { reloadTo } from "@/lib/reloadTo";
 import { PasswordInput } from "./PasswordInput";
 import { useAuthErrorRedirect } from "./useAuthErrorRedirect";
 import { useFieldErrors } from "./useFieldErrors";
@@ -16,7 +16,6 @@ const FIELDS = ["password"] as const;
 
 // SC-12-7・8：削除する内容と現在のパスワードを確認してからAPI-22を送る
 export function DeleteAccountDialog() {
-  const router = useRouter();
   const redirectOnAuthError = useAuthErrorRedirect();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const busy = useRef(false);
@@ -76,10 +75,9 @@ export function DeleteAccountDialog() {
     fields.reset();
     try {
       await clientApi("/me", { method: "DELETE", body: { password } });
-      // SC-12-8：削除とCookie消去が確定してからトップへ移動する。自動では再送しない
-      router.replace("/");
-      // 古い本人データを履歴から表示しないよう、退会前の画面キャッシュも破棄する
-      router.refresh();
+      // SC-12-8：削除とCookie消去が確定してからトップへ移動する。自動では再送しない。
+      // 古い本人データを表示しないよう、読み込み直して手元に残した画面を捨てる（D-148）
+      reloadTo("/");
     } catch (error) {
       if (redirectOnAuthError(error, "/account")) return;
       if (error instanceof ApiError && error.code === "invalid_password") {

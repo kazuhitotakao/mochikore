@@ -1,7 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import {
   CombinedViewCard,
   type CombinedViewRemovedReason,
@@ -10,6 +18,8 @@ import {
   MAX_COMBINED_VIEWS,
   MIN_COMBINED_LISTS,
 } from "@/features/combined-views/validation";
+import { clientApi } from "@/lib/api/client";
+import { useReusedRender } from "@/lib/pageReuse";
 import type { CombinedView, PackingListSummary } from "@/types/api";
 import { OwnListCard, type RemovedReason } from "./OwnListCard";
 
@@ -20,6 +30,8 @@ type Props = {
   lists: PackingListSummary[];
   // D-124：本人のまとめ表示（更新が新しい順）。0件なら一覧の上に何も足さない
   combinedViews: CombinedView[];
+  // D-148：ページが描くたびに作る印。手元に残した画面を使い回したかを見分ける
+  renderId: string;
   // 一覧の下に置くもの（「新しいリスト」とリンク）。画面下の通知と重ならないよう、この後ろに余白を足す
   children: ReactNode;
 };
@@ -29,8 +41,59 @@ type Props = {
  * まとめ表示（D-124）が1件以上あるときだけ、リストの上に「まとめ表示」、リストの上に「リスト一覧」の見出しを出す（利用者の指示）。
  * 「新しいリスト」（100件のときは押せない）は Server Component が出すので、削除・複製の後は読み直す。
  */
-export function OwnListIndex({ lists, combinedViews, children }: Props) {
+export function OwnListIndex({
+  lists: receivedLists,
+  combinedViews: receivedViews,
+  renderId,
+  children,
+}: Props) {
   const router = useRouter();
+  const redirectIfAuthError = useAuthErrorRedirect();
+  // D-148：手元に残した画面を使い回して出したときは、出した直後に裏で一覧（API-05）とまとめ表示（API-65）を読み直して
+  // 取り込む。router.refresh は手元に残したほかの画面（リストの内容など）も捨てるので使わない。
+  // 読み直した結果は、そのとき出していた一覧（base）に対してだけ使い、削除などで読み直した新しい一覧が届いたらそちらを出す
+  const reused = useReusedRender(renderId);
+  const [latest, setLatest] = useState<{
+    base: PackingListSummary[];
+    lists: PackingListSummary[];
+    combinedViews: CombinedView[];
+  } | null>(null);
+  const lists =
+    latest && latest.base === receivedLists ? latest.lists : receivedLists;
+  const combinedViews =
+    latest && latest.base === receivedLists
+      ? latest.combinedViews
+      : receivedViews;
+  // 読み直しを始める。出していた一覧（base）と、届く内容の約束を返す
+  const startRevalidate = useEffectEvent(() => ({
+    base: receivedLists,
+    // 画面を開いた操作なので、ログインの期限を延ばす（D-36）
+    request: Promise.all([
+      clientApi<PackingListSummary[]>("/lists", { userActivity: true }),
+      clientApi<CombinedView[]>("/combined-views", { userActivity: true }),
+    ]),
+  }));
+  const handleRevalidateFailure = useEffectEvent((failure: unknown) => {
+    // 通信の失敗では、出している一覧のままにする（自動では送り直さない）
+    redirectIfAuthError(failure);
+  });
+  useEffect(() => {
+    if (!reused) return;
+    let cancelled = false;
+    const { base, request } = startRevalidate();
+    request.then(
+      ([freshLists, freshViews]) => {
+        if (!cancelled)
+          setLatest({ base, lists: freshLists, combinedViews: freshViews });
+      },
+      (failure: unknown) => {
+        if (!cancelled) handleRevalidateFailure(failure);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [reused]);
   const combinedHeadingId = useId();
   const listsHeadingId = useId();
   // 削除したリスト。読み直しが届く前でも、すぐ一覧から外す

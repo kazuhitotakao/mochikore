@@ -41,10 +41,12 @@ export function useRemoteListSync<T>({
   enabled,
   busy,
   onSynced,
-}: Options<T>): () => void {
+}: Options<T>): (options?: { userActivity?: boolean }) => void {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   const needsSync = useRef(false);
+  // D-148：次の読み直しを、利用者が画面を開いた操作として送るか（ログインの期限を延ばすか、D-36）
+  const nextUserActivity = useRef(false);
   const syncing = useRef(false);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busyRef = useRef(busy);
@@ -69,10 +71,13 @@ export function useRemoteListSync<T>({
       ) {
         needsSync.current = false;
         const before = mutationSnapshot().finished;
+        const userActivity = nextUserActivity.current;
+        nextUserActivity.current = false;
         let latest: T;
         try {
-          // 自動の通信なので、ログインの期限は延ばさない（D-36）
-          latest = await clientApi<T>(path, { userActivity: false });
+          // 合図・戻ったときなどの自動の通信は、ログインの期限を延ばさない（D-36）。
+          // 使い回した画面を開いたときの読み直しは、画面を開いた操作として延ばす（D-148）
+          latest = await clientApi<T>(path, { userActivity });
         } catch (failure) {
           if (redirectIfAuthError(failure)) return;
           if (failure instanceof ApiError && failure.status === 404) {
@@ -82,6 +87,7 @@ export function useRemoteListSync<T>({
           }
           // 通信の失敗：画面はそのままにして、少し待ってから読み直す
           needsSync.current = true;
+          nextUserActivity.current ||= userActivity;
           if (retryTimer.current === null) {
             retryTimer.current = setTimeout(() => {
               retryTimer.current = null;
@@ -108,6 +114,15 @@ export function useRemoteListSync<T>({
     needsSync.current = true;
     void sync();
   }, [sync]);
+
+  // 戻り値。合図を待たずに読み直す。userActivity は、利用者が画面を開いたときの読み直しだけ true にする（D-148）
+  const syncNow = useCallback(
+    (options?: { userActivity?: boolean }) => {
+      if (options?.userActivity) nextUserActivity.current = true;
+      requestSync();
+    },
+    [requestSync],
+  );
 
   useListChannel(realtime, listId, enabled, requestSync);
 
@@ -139,5 +154,5 @@ export function useRemoteListSync<T>({
     };
   }, [enabled, requestSync, sync]);
 
-  return requestSync;
+  return syncNow;
 }

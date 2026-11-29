@@ -56,9 +56,12 @@ import type {
 } from "@/types/api";
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { isScreenKeyboardOpen } from "@/lib/screenKeyboard";
+import { useReusedRender } from "@/lib/pageReuse";
+import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
 import { GroupSection } from "./GroupSection";
+import { lastSeenList, rememberList, snapshotKey } from "./listSnapshot";
 import { ItemRow, itemCheckboxId } from "./ItemRow";
 import {
   ITEM_LIMIT_MESSAGE,
@@ -260,6 +263,8 @@ export type CombinedFrame = {
 
 type Props = {
   list: PackingListDetail;
+  // D-148：ページ（Server Component）が描くたびに作る印。手元に残した画面を使い回したかを見分ける（components/RefreshWhenReused）
+  renderId: string;
   // SC-07-17：よく使う項目に保存するときのカテゴリーの選択肢（API-18）
   categories: Category[];
   // D-94：チェック済みを表示したまま SC-06・SC-09 へ行って戻ったときだけ true
@@ -281,6 +286,7 @@ type Props = {
 // まとめ表示（SC-20、D-124）でも同じ部品を使い、リストごとに1つずつ並べる（同じ処理を二重に持たない）
 export function ListDetail({
   list,
+  renderId,
   categories,
   initialShowChecked,
   backLink,
@@ -298,9 +304,16 @@ export function ListDetail({
   const combinedHeadingId = useId();
   const combinedContentId = useId();
   const sensors = useItemSortSensors();
-  const [items, setItems] = useState(list.items);
+  // D-148：手元に残した画面を使い回して開き直したときは、そのときの古い読み込み結果ではなく、最後に見ていた状態から始める
+  // （足した持ち物・付けたチェックが、裏で読み直すまで一瞬消えて見えないように）。読み直した内容は、届いたら取り込む
+  const snapshotAt = snapshotKey(list.id, combined?.viewId);
+  const reused = useReusedRender(renderId);
+  const [initial] = useState(
+    () => (reused && lastSeenList(snapshotAt)) || list,
+  );
+  const [items, setItems] = useState(initial.items);
   // D-98：グループの順番は見出しを動かして変えるので、画面の状態として持つ
-  const [groups, setGroups] = useState(list.groups);
+  const [groups, setGroups] = useState(initial.groups);
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
   // グループの見出しを動かしている間は DragOverlay を置かない（SC-09 と同じ）。置いたままだと、
   // 離したときの動きの間だけ元のグループが透明になり、一度消えてから移動先に出る（利用者の指示）
@@ -312,25 +325,25 @@ export function ListDetail({
   const [combineTargetId, setCombineTargetId] = useState<number | null>(null);
   // F-35：リスト名・説明・カテゴリーは、共同編集の所有者が変えるとメンバーの画面でも変わるので、状態として持つ
   const [meta, setMeta] = useState({
-    title: list.title,
-    description: list.description,
-    category: list.category,
+    title: initial.title,
+    description: initial.description,
+    category: initial.category,
   });
-  const [isPublic, setIsPublic] = useState(list.is_public);
+  const [isPublic, setIsPublic] = useState(initial.is_public);
   // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
   const [publicUpdatedAt, setPublicUpdatedAt] = useState(
-    list.public_updated_at,
+    initial.public_updated_at,
   );
-  const [moderated, setModerated] = useState(Boolean(list.moderated_at));
+  const [moderated, setModerated] = useState(Boolean(initial.moderated_at));
   // D-114：限定公開のリンク。作る・止めるの結果をこの画面の中で持ち、開き直したときは API-07 の値から始める
-  const [shareToken, setShareToken] = useState(list.share_token);
+  const [shareToken, setShareToken] = useState(initial.share_token);
   // D-119：共同編集のメンバーの数（所有者を除く）と招待リンク。招待・外す操作の結果をこの画面の中で持つ
-  const [memberCount, setMemberCount] = useState(list.member_count);
+  const [memberCount, setMemberCount] = useState(initial.member_count);
   const [invite, setInvite] = useState<InviteLink | null>(
-    list.invite_token && list.invite_expires_at
+    initial.invite_token && initial.invite_expires_at
       ? {
-          invite_token: list.invite_token,
-          invite_expires_at: list.invite_expires_at,
+          invite_token: initial.invite_token,
+          invite_expires_at: initial.invite_expires_at,
         }
       : null,
   );
@@ -431,7 +444,7 @@ export function ListDetail({
   });
   // F-35・D-119：共同編集のリストでは、ほかのメンバーの変更が届くたびに API-07 を読み直して反映する。
   // 所有者だけで招待リンクを出している間も聞き、最初の人が参加したらすぐ人数を変える。
-  useRemoteListSync<PackingListDetail>({
+  const syncNow = useRemoteListSync<PackingListDetail>({
     listId: list.id,
     path: `/lists/${list.id}`,
     realtime,
@@ -446,6 +459,12 @@ export function ListDetail({
       visibility.sending,
     onSynced: applyRemoteList,
   });
+  // D-148：手元に残した画面を使い回して出したときは、出した直後に裏で API-07 を読み直して取り込む。
+  // router.refresh は手元に残したほかの画面（一覧・ほかのリスト）も捨てるので使わない。
+  // 自分の操作の送信中は、終わってから読む（useRemoteListSync）。画面を開いた操作なので、ログインの期限を延ばす（D-36）
+  useEffect(() => {
+    if (reused) syncNow({ userActivity: true });
+  }, [reused, syncNow]);
   const { delayedIds, hideLater, cancelHide, isWaitingToHide } =
     useDelayedHide(handleHideDelayEnd);
   const {
@@ -830,6 +849,42 @@ export function ListDetail({
     receivedList.current = list;
     onListReceived(list);
   }, [list]);
+
+  // D-148：画面に出している内容を覚えておき、使い回した画面を開き直したときに、そこから始める（メモリだけ）
+  useEffect(() => {
+    rememberList(snapshotAt, {
+      ...list,
+      items,
+      groups,
+      title: meta.title,
+      description: meta.description,
+      category: meta.category,
+      is_public: isPublic,
+      public_updated_at: publicUpdatedAt,
+      moderated_at: moderated
+        ? (list.moderated_at ??
+          initial.moderated_at ??
+          new Date().toISOString())
+        : null,
+      share_token: shareToken,
+      member_count: memberCount,
+      invite_token: invite?.invite_token ?? null,
+      invite_expires_at: invite?.invite_expires_at ?? null,
+    });
+  }, [
+    snapshotAt,
+    list,
+    initial,
+    items,
+    groups,
+    meta,
+    isPublic,
+    publicUpdatedAt,
+    moderated,
+    shareToken,
+    memberCount,
+    invite,
+  ]);
 
   function handleChecksReset() {
     groupCheckUndo.current.clear();
@@ -1815,11 +1870,18 @@ export function ListDetail({
           id={combinedHeadingId}
           className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 text-lg font-medium dense:text-base large:text-xl"
         >
+          {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
+              骨組みの見出しには、このリストの名前とカテゴリーを出す */}
           <Link
             href={listPagePath(`/lists/${list.id}`, {
               combinedViewId: frame.viewId,
             })}
-            prefetch={false}
+            onClick={() =>
+              rememberOpeningTitle(`/lists/${list.id}`, {
+                title: meta.title,
+                category: meta.category.name,
+              })
+            }
             className="min-w-0 rounded wrap-break-word underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             {meta.title}

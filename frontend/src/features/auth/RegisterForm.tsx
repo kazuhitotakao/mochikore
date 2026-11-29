@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
 import { DisplayNameField } from "@/features/lists/DisplayNameField";
@@ -9,6 +8,7 @@ import { validateDisplayName } from "@/features/lists/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { withFrom } from "@/lib/backPath";
+import { reloadTo } from "@/lib/reloadTo";
 import { PasswordInput } from "./PasswordInput";
 import { useFieldErrors } from "./useFieldErrors";
 import { firstErrors, validateEmail, validatePassword } from "./validation";
@@ -27,7 +27,6 @@ type Props = {
 
 // SC-03 新規会員登録
 export function RegisterForm({ currentPath, loginHref, inviteToken }: Props) {
-  const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const fieldErrors = useFieldErrors(FIELDS);
   const [formError, setFormError] = useState<Error | null>(null);
@@ -65,7 +64,8 @@ export function RegisterForm({ currentPath, loginHref, inviteToken }: Props) {
       });
       // 移動が終わるまで送信中のままにして、二重送信を防ぐ。
       // D-121・D-137：招待リンクから来た人は、待ちの画面（SC-04）が認証を見つけた後に招待の画面へ進めるよう、招待を引き継ぐ
-      router.replace(
+      // D-148：読み込み直して移り、前にログインしていた人の画面を手元に残さない
+      reloadTo(
         inviteToken ? `/verify-email?invite=${inviteToken}` : "/verify-email",
       );
     } catch (error) {

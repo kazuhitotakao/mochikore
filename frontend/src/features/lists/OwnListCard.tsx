@@ -12,6 +12,7 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 import type { PackingListSummary } from "@/types/api";
+import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { DuplicateListDialog } from "./DuplicateListDialog";
 import { editHrefFromIndex } from "./editReturn";
@@ -193,10 +194,18 @@ export function OwnListCard({
           className={`relative card hover:border-line-strong ${swipe.swiping ? "" : "transition-transform duration-200"}`}
         >
           {/* D-73：更新日をカードの右下に置くため、リンクを右端まで広げ、「…」は右上に重ねる。
-              「…」の下に入る名前と説明文は右を空け、今までと同じ幅で折り返す */}
+              「…」の下に入る名前と説明文は右を空け、今までと同じ幅で折り返す。
+              D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（Laravel への送信・
+              ログインの期限の延長、D-36）は押してから行う。押した瞬間に骨組み（一度開いた画面なら前の内容）を出し、
+              骨組みの見出しには押したリストの名前とカテゴリーを出す */}
           <Link
             href={`/lists/${list.id}`}
-            prefetch={false}
+            onClick={() =>
+              rememberOpeningTitle(`/lists/${list.id}`, {
+                title: list.title,
+                category: list.category.name,
+              })
+            }
             data-list-link
             className={`flex flex-col gap-1 px-4 py-3 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
