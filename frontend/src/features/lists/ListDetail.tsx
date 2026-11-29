@@ -2060,7 +2060,7 @@ export function ListDetail({
               </p>
             )}
             {selecting && selectPurpose === "transfer" ? (
-              // SC-07-21・D-118：選んだ件数と「やめる」「移動」「コピー」。グループそのものは写さないので件数だけ出す。
+              // SC-07-21・D-118：選んだ件数と「キャンセル」「移動」「コピー」（取りやめるボタンは「キャンセル」にそろえる、D-73）。グループそのものは写さないので件数だけ出す。
               // スマホ幅で並びきらないときは、件数を上の行に出す
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <p role="status">{targetItemIds.length}件選択中</p>
@@ -2071,7 +2071,7 @@ export function ListDetail({
                     disabled={transfer !== null}
                     className="btn-outline"
                   >
-                    やめる
+                    キャンセル
                   </button>
                   <button
                     type="button"
@@ -2096,7 +2096,7 @@ export function ListDetail({
                 </div>
               </div>
             ) : selecting ? (
-              // SC-07-18：選ぶ表示の間は、追加欄の代わりに選んだ件数と「削除」「やめる」を出す
+              // SC-07-18：選ぶ表示の間は、追加欄の代わりに選んだ件数と「削除」「キャンセル」を出す
               <div className="flex items-center justify-between gap-3">
                 <p role="status">
                   {targetItemIds.length}件選択中
@@ -2110,7 +2110,7 @@ export function ListDetail({
                     disabled={bulkDeleting}
                     className="btn-outline"
                   >
-                    やめる
+                    キャンセル
                   </button>
                   <button
                     type="button"
