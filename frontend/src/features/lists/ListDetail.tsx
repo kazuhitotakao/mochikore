@@ -495,14 +495,6 @@ export function ListDetail({
   const checkModeGroup = groups.find((group) => group.id === checkModeGroupId);
   const checkedItemIds = items.filter(hidesWhenChecked).map((item) => item.id);
   const checkedCount = checkedItemIds.length;
-  // SC-07-20（利用者の指示）：チェック済みのもの（持ち物か、チェックを付けた空のグループ、D-106）が
-  // 1つもないときは、表示のスイッチを出さない（SC-09と同じ）。繰り返し利用の分は隠さないので数えない
-  const hasChecked =
-    checkedCount > 0 ||
-    groups.some((group) => group.is_checked && group.check_mode !== "repeat");
-  // D-94（利用者の指示）：オン・オフは利用者がスイッチで切り替えたときだけ変える。表示中に最後のチェックを
-  // 外してもオフに戻さず、オフにできるようスイッチも出したままにする（オフにして何もなければ見えなくなる）
-  const showCheckedSwitchVisible = hasChecked || showChecked;
   // D-101：チェック済みを隠しているときは、中の全有効持ち物がチェック済みのグループ（未分類を含む）を
   // 見出しごと隠す。D-106：0件のグループは保存したチェックを使い、同じ1秒の猶予を保つ。
   const hiddenSectionIds = new Set<number | null>(
@@ -1614,7 +1606,11 @@ export function ListDetail({
       onClick={() => setPanelOpen(true)}
       className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted transition-colors hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
     >
-      <Icon name="saved-add" className="size-4 text-brand" />
+      {/* Noto Sans JP の文字は行の中央より少し下に描かれるので、アイコンを0.5px下げて文字と中心をそろえる（利用者の指示） */}
+      <Icon
+        name="saved-add"
+        className="size-4 translate-y-[0.5px] text-brand"
+      />
       よく使う項目から追加
     </button>
   );
@@ -1843,23 +1839,20 @@ export function ListDetail({
           <div
             className={selecting ? "hidden" : "flex flex-col gap-3 dense:gap-2"}
           >
-            {/* SC-07-20・D-94（利用者の指示）：一覧のすぐ上に置き、チェック済みのものがあるときと表示中のときだけ見せる
-              （チェック済みの空グループだけを隠しているときも出し直せるように、空グループのチェックも数える）。
-              0件のときも場所は残して見えなくするだけにし、出る・消えるときに下の行をずらさない（利用者の指示）。
-              見えない間は読み上げ・Tab・押す操作の対象にもならない（visibility: hidden）。
-              画面の表示だけを変え、通信しない。
+            {/* SC-07-20・D-94（利用者の指示）：一覧のすぐ上に、チェック済みが0件のときもいつも置く。
+              オン・オフは利用者がスイッチで切り替えたときだけ変え、チェックの付け外しでは変えない。
+              件数は0件のときは出さない（D-132）。画面の表示だけを変え、通信しない。
               「選んで削除」の間は、選ぶ対象が変わらないよう、この入れ物ごと出さない（D-100） */}
             <ShowCheckedSwitch
               id={showCheckedSwitchId}
               on={showChecked}
               count={checkedCount}
-              disabled={!showCheckedSwitchVisible}
               size="sm"
               // 利用者の指示で上下の余白を詰める：文字の上は12px・下は8pxにし、押せる範囲（44px）は余白に重ねる。
               // 下の未分類の欄（移動先の範囲を上へ広げている）に押す操作を取られないよう、前面に出す
               // 利用者の指示で右端にそろえる
               align="end"
-              className={`relative z-10 -mt-4 -mb-4 dense:-my-2 dense:min-h-9 ${showCheckedSwitchVisible ? "" : "invisible"}`}
+              className="relative z-10 -mt-4 -mb-4 dense:-my-2 dense:min-h-9"
               onToggle={() => setShowChecked((shown) => !shown)}
             />
             {/* SC-07-11・D-101（利用者の指示）：全部チェック済みで何も見えなくなっても案内の文は出さない。
