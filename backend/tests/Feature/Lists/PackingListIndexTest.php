@@ -19,9 +19,9 @@ class PackingListIndexTest extends ListApiTestCase
             'title' => '新しい',
             'description' => 'メモ',
             'category_id' => $this->categoryId('買い物'),
-            'is_public' => true,
             'updated_at' => now()->subDay(),
         ]);
+        $this->publish($new);
         // 同じ更新日時なら、新しく作った（idが大きい）順
         $sameTimeA = PackingList::factory()->for($user)->create(['updated_at' => $old->updated_at]);
         PackingList::factory()->create(['title' => 'ほかの人のリスト']);

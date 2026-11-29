@@ -50,7 +50,7 @@ class ShowGroupingTest extends ListApiTestCase
     public function test_他人のリストは公開中でも存在しないリストと同じ404(): void
     {
         $user = User::factory()->create();
-        $othersList = PackingList::factory()->create(['is_public' => true]);
+        $othersList = $this->publish(PackingList::factory()->create());
 
         foreach ([$othersList->id, 999999] as $id) {
             $this->actingAsUser($user)->getJson("/api/lists/{$id}/grouping")

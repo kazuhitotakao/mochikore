@@ -58,7 +58,7 @@ class RevokeUserTokensTest extends TestCase
     {
         $this->seed(CategorySeeder::class);
         $user = User::factory()->create(['pending_email' => 'pending@example.com']);
-        $list = PackingList::factory()->for($user)->create(['is_public' => true, 'grouping_revision' => 3]);
+        $list = $this->publish(PackingList::factory()->for($user)->create(['grouping_revision' => 3]));
         $item = PackingListItem::factory()->for($list)->create(['is_checked' => true]);
         $savedItem = SavedItem::factory()->for($user)->create();
         $savedGroup = SavedGroup::factory()->for($user)->create();

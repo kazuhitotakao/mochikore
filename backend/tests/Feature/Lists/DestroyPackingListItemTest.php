@@ -43,12 +43,13 @@ class DestroyPackingListItemTest extends ListApiTestCase
         $this->assertTrue($list->updated_at->isAfter(now()->subMinute()));
     }
 
-    public function test_公開中のリストで最後の持ち物を削除したら非公開にする(): void
+    public function test_公開中のリストで最後の持ち物を削除しても、公開のまま公開内容は変わらない(): void
     {
-        // D-51
-        $list = PackingList::factory()->for($this->user)->create(['is_public' => true]);
+        // D-136：公開内容は写しなので、元のリストが0件になっても自動で非公開にしない（D-51をやめた）
+        $list = PackingList::factory()->for($this->user)->create();
         $first = PackingListItem::factory()->for($list)->create();
         $last = PackingListItem::factory()->for($list)->create();
+        $this->publish($list);
 
         $this->actingAsUser($this->user)->deleteJson("/api/items/{$first->id}")
             ->assertOk()
@@ -56,8 +57,9 @@ class DestroyPackingListItemTest extends ListApiTestCase
 
         $this->actingAsUser($this->user)->deleteJson("/api/items/{$last->id}")
             ->assertOk()
-            ->assertJsonPath('data.is_public', false);
-        $this->assertFalse($list->fresh()->is_public);
+            ->assertJsonPath('data.is_public', true);
+        $this->assertTrue($list->fresh()->is_public);
+        $this->getJson("/api/public/lists/{$list->id}")->assertOk()->assertJsonCount(2, 'data.items');
     }
 
     public function test_削除済みの持ち物をもう一度削除すると404で、revisionを増やさない(): void

@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Models\PublicListGroup;
+use App\Models\PublicListItem;
+use Illuminate\Http\Request;
+
+/**
+ * API-16 公開リストの内容。D-136：公開用の写しの groups・items を表示順で読み込んでから使う。
+ */
+class PublicListDetailResource extends PublicListSummaryResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            ...parent::toArray($request),
+            'groups' => $this->groups->map(fn (PublicListGroup $group) => [
+                'id' => $group->id,
+                'name' => $group->name,
+                'sort_order' => $group->sort_order,
+                // D-122：「繰り返し利用」の印を出すための設定だけを返す
+                'check_mode' => $group->check_mode,
+            ]),
+            // 写しにはチェック状態・前回チェックした日・チェックした人を持たない（D-136）
+            'items' => $this->items->map(fn (PublicListItem $item) => [
+                'id' => $item->id,
+                'name' => $item->name,
+                'group_id' => $item->group_id,
+                'sort_order' => $item->sort_order,
+            ]),
+        ];
+    }
+}

@@ -91,7 +91,7 @@ class TransferItemsTest extends ListApiTestCase
         $group = PackingListGroup::factory()->for($this->source)->create();
         $checked = PackingListItem::factory()->for($this->source)->create(['name' => '充電器', 'sort_order' => 1, 'group_id' => $group->id, 'is_checked' => true]);
         $other = PackingListItem::factory()->for($this->source)->create(['name' => '帽子', 'sort_order' => 2]);
-        $this->source->forceFill(['is_public' => true])->save();
+        $this->publish($this->source);
 
         $this->send('move', [
             'item_ids' => [$checked->id],
@@ -115,19 +115,21 @@ class TransferItemsTest extends ListApiTestCase
         $this->assertTrue($this->source->fresh()->is_public);
     }
 
-    public function test_公開中のリストから全部移して0件になったら非公開にする(): void
+    public function test_公開中のリストから全部移して0件になっても、公開のまま公開内容は変わらない(): void
     {
+        // D-136：公開内容は写しなので、元のリストが0件になっても自動で非公開にしない（D-51をやめた）
         $items = PackingListItem::factory()->count(2)->for($this->source)->create();
         PackingListItem::factory()->for($this->source)->create(['deleted_at' => now()]);
-        $this->source->forceFill(['is_public' => true])->save();
+        $this->publish($this->source);
 
         $this->send('move', [
             'item_ids' => $items->modelKeys(),
             'destination_list_id' => $this->target->id,
-        ])->assertOk()->assertJsonPath('data.is_public', false);
+        ])->assertOk()->assertJsonPath('data.is_public', true);
 
-        $this->assertFalse($this->source->fresh()->is_public);
+        $this->assertTrue($this->source->fresh()->is_public);
         $this->assertSame(2, $this->target->items()->count());
+        $this->getJson("/api/public/lists/{$this->source->id}")->assertOk()->assertJsonCount(2, 'data.items');
     }
 
     public function test_新しいリストを作ってコピーでき、カテゴリーは元と同じで非公開、コピー元は記録しない(): void

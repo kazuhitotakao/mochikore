@@ -26,6 +26,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 - 入力エラーの文言は `lang/ja/validation.php` に日本語で用意する。
 - 応答は Resource で返し、Model をそのまま返さない。公開用は別の Resource にする。
 - 公開APIに作成者の情報と `is_checked`・`last_checked_at`・`checked_by` を返さない（F-09・F-10・D-122・D-130）。限定公開のリンク（API-48）も同じ。グループの `check_mode` は「繰り返し利用」の印のために返す。`share_token` は本人用の API-07 だけに返す（D-114）。
+- 公開（D-136）：公開リスト（API-15〜17・26・53）は公開用の写し（`PublicList`・`public_list_groups`・`public_list_items`）を使い、元のリストの今の内容を読まない。公開中かは写しがあるかで決める（`packing_lists.is_public` の列はない。一覧は `withExists('publicList as is_public')`）。写しを作る・置き換える・消すのは `PublicListService` だけで、元のリストをロックしてから行う。限定公開のリンク（API-48・49・54）は今までどおり元のリストを使う。
 - 共同編集（D-119）：`share_token`・`invite_token` は所有者にだけ返す。メンバーどうしには表示名（`display_name`）だけを返し、メールアドレス・利用者のIDを返さない。表示名は公開APIに返さない（D-32）。
 - 招待リンクから会員登録した人の招待（`users.pending_invite_token`、D-121）は、本人の情報（UserResource）に返さない。メール認証（API-23）が済んだときに1回だけ返して消し、その招待が今も使えるときだけ返す。会員登録（API-01）では、招待が使えるかを確かめない（登録を止めない）。
 - 項目名は snake_case のまま（D-55）。返すものがなければ `response()->noContent()`（D-62）。

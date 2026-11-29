@@ -44,7 +44,7 @@ class CopyPublicPackingListConcurrencyTest extends TestCase
         $this->assertSame('mochikore_test', DB::getDatabaseName());
         $this->seed(CategorySeeder::class);
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = $this->publish(PackingList::factory()->create());
         PackingListGroup::factory()->for($source)->create();
         PackingListItem::factory()->for($source)->create();
         $ownId = PackingList::factory()->count(99)->for($user)->create()->first()->id;

@@ -165,16 +165,17 @@ class RestorePackingListItemTest extends ListApiTestCase
         $this->assertSame(6, $this->list->fresh()->grouping_revision);
     }
 
-    public function test_戻しても自動では再公開しない(): void
+    public function test_公開中のリストで消しても戻しても、公開のまま公開内容は変わらない(): void
     {
-        // D-51
-        $this->list->forceFill(['is_public' => true])->save();
-        $item = PackingListItem::factory()->for($this->list)->create();
-        $this->actingAsUser($this->user)->deleteJson("/api/items/{$item->id}")->assertJsonPath('data.is_public', false);
+        // D-136：公開内容は写しなので、元のリストの持ち物を消しても戻しても変わらない（D-51をやめた）
+        $item = PackingListItem::factory()->for($this->list)->create(['name' => '公開した持ち物']);
+        $this->publish($this->list);
+        $this->actingAsUser($this->user)->deleteJson("/api/items/{$item->id}")->assertJsonPath('data.is_public', true);
 
         $this->actingAsUser($this->user)->postJson("/api/items/{$item->id}/restore")->assertOk();
 
-        $this->assertFalse($this->list->fresh()->is_public);
+        $this->assertTrue($this->list->fresh()->is_public);
+        $this->getJson("/api/public/lists/{$this->list->id}")->assertOk()->assertJsonPath('data.items.0.name', '公開した持ち物');
     }
 
     public function test_完全に削除された持ち物・他人の持ち物は同じ404(): void

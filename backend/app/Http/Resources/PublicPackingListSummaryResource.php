@@ -5,6 +5,9 @@ namespace App\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/**
+ * API-48 限定公開のリンクのリスト（D-114）。元のリストの今の内容を返す。公開リスト（API-15・16）は PublicList の応答を使う（D-136）。
+ */
 class PublicPackingListSummaryResource extends JsonResource
 {
     /**

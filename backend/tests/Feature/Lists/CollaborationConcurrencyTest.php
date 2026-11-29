@@ -7,7 +7,7 @@ use App\Models\PackingList;
 use App\Models\PackingListItem;
 use App\Models\User;
 use App\Services\CollaborationService;
-use App\Services\PackingListService;
+use App\Services\PublicListService;
 use Database\Seeders\CategorySeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
@@ -56,7 +56,7 @@ class CollaborationConcurrencyTest extends TestCase
 
         $results = $this->runTogether([
             static function () use ($listId) {
-                app(PackingListService::class)->updateVisibility(PackingList::findOrFail($listId), true);
+                app(PublicListService::class)->updateVisibility(PackingList::findOrFail($listId), true);
 
                 return 'published';
             },

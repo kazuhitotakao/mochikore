@@ -25,6 +25,8 @@ class PackingListController extends Controller
         $lists = PackingList::accessibleBy($request->user())
             ->with('category')
             ->withCount(['items', 'members'])
+            // D-136：公開中かは公開用の写しがあるかで決める。1件ずつ数えないよう、まとめて読む
+            ->withExists('publicList as is_public')
             // D-24：更新が新しい順。同じ日時なら新しく作った順
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
@@ -56,6 +58,8 @@ class PackingListController extends Controller
             'category',
             'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
             'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
+            // D-136：公開中か・公開内容の日付
+            'publicList',
         ])->loadCheckers();
 
         return new PackingListDetailResource($list);

@@ -6,13 +6,15 @@ use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
+use App\Models\PublicList;
 use App\Models\User;
 use App\Services\PackingListService;
+use App\Services\PublicListService;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * F-08・API-14・V-07・C-01〜08、D-24・42・43・48・50・51・85・92。
+ * F-08・API-14・V-07・C-01〜08、D-24・42・43・48・50・85・92・136。
  */
 class UpdateListVisibilityTest extends ListApiTestCase
 {
@@ -35,7 +37,11 @@ class UpdateListVisibilityTest extends ListApiTestCase
         $item = PackingListItem::factory()->for($this->list)->create(['is_checked' => true]);
         $before = $item->fresh()->getAttributes();
 
-        $this->visibility(true)->assertOk()->assertExactJson(['data' => ['is_public' => true]]);
+        $response = $this->visibility(true)->assertOk();
+        // D-136：公開すると、そのときの内容を写す。公開内容を保存した日時も返す
+        $public = PublicList::findOrFail($this->list->id);
+        $response->assertExactJson(['data' => ['is_public' => true, 'public_updated_at' => $public->content_updated_at->toJSON()]]);
+        $this->assertSame([$item->name], $public->items()->pluck('name')->all());
 
         $list = $this->list->fresh();
         $this->assertTrue($list->is_public);
@@ -46,8 +52,10 @@ class UpdateListVisibilityTest extends ListApiTestCase
 
     public function test_持ち物0件でも非公開にできる(): void
     {
-        $this->list->forceFill(['is_public' => true])->save();
-        $this->visibility(false)->assertOk()->assertExactJson(['data' => ['is_public' => false]]);
+        $this->publish($this->list);
+        $this->visibility(false)->assertOk()->assertExactJson(['data' => ['is_public' => false, 'public_updated_at' => null]]);
+        // D-136：非公開にすると公開用の写しを消す
+        $this->assertDatabaseMissing('public_lists', ['packing_list_id' => $this->list->id]);
         $this->assertFalse($this->list->fresh()->is_public);
         $this->assertSame(5, $this->list->fresh()->grouping_revision);
     }
@@ -94,7 +102,7 @@ class UpdateListVisibilityTest extends ListApiTestCase
         $before = $this->list->fresh()->getAttributes();
 
         try {
-            app(PackingListService::class)->updateVisibility($stale, true);
+            app(PublicListService::class)->updateVisibility($stale, true);
             $this->fail('削除後の公開を拒否する必要があります。');
         } catch (ApiException $error) {
             $this->assertSame(ApiErrorCode::ListHasNoItems, $error->errorCode);
@@ -110,7 +118,7 @@ class UpdateListVisibilityTest extends ListApiTestCase
         $before = $this->list->fresh()->getAttributes();
 
         try {
-            app(PackingListService::class)->updateVisibility($stale, true);
+            app(PublicListService::class)->updateVisibility($stale, true);
             $this->fail('運営による非公開を優先する必要があります。');
         } catch (ApiException $error) {
             $this->assertSame(ApiErrorCode::ListModerated, $error->errorCode);
@@ -158,7 +166,10 @@ class UpdateListVisibilityTest extends ListApiTestCase
     public function test_他人の公開・非公開リストは存在しないリストと同じ404(): void
     {
         foreach ([true, false] as $isPublic) {
-            $other = PackingList::factory()->create(['is_public' => $isPublic]);
+            $other = PackingList::factory()->create();
+            if ($isPublic) {
+                $this->publish($other);
+            }
             $before = $other->fresh()->getAttributes();
             $this->actingAsUser($this->user)->patchJson("/api/lists/{$other->id}/visibility", ['is_public' => ! $isPublic])
                 ->assertNotFound()->assertExactJson(['message' => 'ページが見つかりません。', 'code' => 'not_found']);

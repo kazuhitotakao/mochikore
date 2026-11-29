@@ -217,7 +217,7 @@ class CheckedByTest extends ListApiTestCase
         $this->assertSame(0, PackingListItem::where('packing_list_id', $copyId)->whereNotNull('checked_by')->count());
 
         // 公開・限定公開は共同編集と同時に使えないので、所有者がチェックした個人用のリストで確かめる
-        $public = PackingList::factory()->for($this->owner)->create(['is_public' => true, 'share_token' => str_repeat('a', 32)]);
+        $public = $this->publish(PackingList::factory()->for($this->owner)->create(['share_token' => str_repeat('a', 32)]));
         $item = PackingListItem::factory()->for($public)->create();
         $this->check($this->owner, $item);
 

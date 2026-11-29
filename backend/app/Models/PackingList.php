@@ -5,10 +5,12 @@ namespace App\Models;
 use Database\Factories\PackingListFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * リスト。用途はカテゴリー（Category）、リスト内の任意の分類はグループ（PackingListGroup）。
@@ -46,7 +48,6 @@ class PackingList extends Model
     protected function casts(): array
     {
         return [
-            'is_public' => 'boolean',
             'moderated_at' => 'datetime',
             'invite_expires_at' => 'datetime',
             'grouping_revision' => 'integer',
@@ -95,6 +96,35 @@ class PackingList extends Model
     public function members(): HasMany
     {
         return $this->hasMany(PackingListMember::class);
+    }
+
+    /**
+     * D-136：公開用の写し。公開中のリストだけにある。
+     *
+     * @return HasOne<PublicList, $this>
+     */
+    public function publicList(): HasOne
+    {
+        return $this->hasOne(PublicList::class);
+    }
+
+    /**
+     * D-136：公開中か。packing_lists に列は持たず、公開用の写しがあるかで決める。
+     * 一覧では withExists('publicList as is_public') で読んでおき、1件ずつ数えない。
+     *
+     * @return Attribute<bool, never>
+     */
+    protected function isPublic(): Attribute
+    {
+        return Attribute::get(function (mixed $value): bool {
+            if ($value !== null) {
+                return (bool) $value;
+            }
+
+            return $this->relationLoaded('publicList')
+                ? $this->publicList !== null
+                : $this->publicList()->exists();
+        });
     }
 
     /**

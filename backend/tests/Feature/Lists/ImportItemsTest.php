@@ -5,6 +5,8 @@ namespace Tests\Feature\Lists;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
+use App\Models\PublicList;
+use App\Models\PublicListItem;
 use App\Models\User;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -12,7 +14,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * API-53・54 公開リスト・限定公開のリストから、選んだ持ち物を自分のリストへ取り込む（F-33、SC-11・SC-18、
- * D-118・D-24・D-43・D-48・D-50・D-59・D-97・D-106・D-114・D-117）。入力は V-26（09_バリデーション）と C-01〜08。
+ * D-118・D-24・D-43・D-48・D-50・D-59・D-97・D-106・D-114・D-117・D-136）。入力は V-26（09_バリデーション）と C-01〜08。
+ * D-136：公開リストからは公開用の写しの持ち物を、写しの番号で選ぶ。限定公開のリンクは元のリストの今の持ち物。
  */
 class ImportItemsTest extends ListApiTestCase
 {
@@ -34,7 +37,7 @@ class ImportItemsTest extends ListApiTestCase
         $this->owner = User::factory()->create();
         $this->public = PackingList::factory()->for($this->owner)->create([
             'title' => 'キャンプの持ち物', 'category_id' => $this->categoryId('趣味・スポーツ'),
-            'is_public' => true, 'grouping_revision' => 3, 'updated_at' => now()->subDays(2),
+            'grouping_revision' => 3, 'updated_at' => now()->subDays(2),
         ]);
         // D-114：限定公開のリンクは、非公開のままでも使える
         $this->shared = PackingList::factory()->for($this->owner)->create([
@@ -43,6 +46,23 @@ class ImportItemsTest extends ListApiTestCase
         $this->target = PackingList::factory()->for($this->user)->create([
             'title' => '夏のキャンプ', 'grouping_revision' => 5, 'updated_at' => now()->subDay(),
         ]);
+    }
+
+    /**
+     * D-136：リストの今の内容で公開し、元の持ち物の番号 → 公開用の写しの持ち物の番号を返す。
+     * 写しは元と同じ並び（sort_order、同じならid）で作るので、並べた順に対応づける。
+     *
+     * @return array<int, int>
+     */
+    private function publishItems(?PackingList $list = null): array
+    {
+        $list ??= $this->public;
+        $this->publish($list);
+
+        return array_combine(
+            $list->items()->orderBy('sort_order')->orderBy('id')->pluck('id')->all(),
+            PublicListItem::where('packing_list_id', $list->id)->orderBy('sort_order')->orderBy('id')->pluck('id')->all(),
+        );
     }
 
     private function publicPath(?PackingList $list = null): string
@@ -73,10 +93,11 @@ class ImportItemsTest extends ListApiTestCase
         // D-106：空でチェックを記録していたグループに入れたら、記録を外す
         $targetGroup = PackingListGroup::factory()->for($this->target)->create(['name' => '道具', 'is_checked' => true]);
         $publicUpdatedAt = $this->public->fresh()->updated_at->toJSON();
+        $ids = $this->publishItems();
 
         // 取り込み先と件数だけを返し、元のリストの情報は返さない
         $this->send($this->publicPath(), [
-            'item_ids' => [$sleepingBag->id, $lantern->id],
+            'item_ids' => [$ids[$sleepingBag->id], $ids[$lantern->id]],
             'destination_list_id' => $this->target->id,
             'destination_group_id' => $targetGroup->id,
         ])->assertCreated()->assertExactJson(['data' => [
@@ -128,9 +149,10 @@ class ImportItemsTest extends ListApiTestCase
     public function test_新しいリストを作って取り込め、カテゴリーは元と同じで非公開、コピー元は記録しない(): void
     {
         $item = PackingListItem::factory()->for($this->public)->create(['name' => 'テント']);
+        $ids = $this->publishItems();
 
         $id = $this->send($this->publicPath(), [
-            'item_ids' => [$item->id],
+            'item_ids' => [$ids[$item->id]],
             'destination_list_id' => null,
             'new_list_title' => ' キャンプの持ち物（コピー） ',
         ])->assertCreated()->assertJsonPath('data.list.title', 'キャンプの持ち物（コピー）')->json('data.list.id');
@@ -147,14 +169,15 @@ class ImportItemsTest extends ListApiTestCase
 
     public function test_自分の公開リストからも取り込め、元と同じリストは選べない(): void
     {
-        $own = PackingList::factory()->for($this->user)->create(['is_public' => true]);
+        $own = PackingList::factory()->for($this->user)->create();
         $item = PackingListItem::factory()->for($own)->create();
+        $ids = $this->publishItems($own);
 
-        $this->send($this->publicPath($own), ['item_ids' => [$item->id], 'destination_list_id' => $own->id])
+        $this->send($this->publicPath($own), ['item_ids' => [$ids[$item->id]], 'destination_list_id' => $own->id])
             ->assertUnprocessable()->assertJsonPath('errors.destination_list_id', ['取り込み先のリストを選び直してください。']);
         $this->assertSame(1, $own->items()->count());
 
-        $this->send($this->publicPath($own), ['item_ids' => [$item->id], 'destination_list_id' => $this->target->id])
+        $this->send($this->publicPath($own), ['item_ids' => [$ids[$item->id]], 'destination_list_id' => $this->target->id])
             ->assertCreated();
         $this->assertSame(1, $this->target->items()->count());
     }
@@ -164,8 +187,9 @@ class ImportItemsTest extends ListApiTestCase
         $private = PackingList::factory()->for($this->owner)->create();
         $privateItem = PackingListItem::factory()->for($private)->create();
         $sharedItem = PackingListItem::factory()->for($this->shared)->create();
+        // D-48・D-136：運営が非公開にすると公開用の写しは消えるので、写しのないリストとして作る
         $moderated = PackingList::factory()->for($this->owner)->create([
-            'is_public' => true, 'moderated_at' => now(), 'share_token' => Str::random(PackingList::SHARE_TOKEN_LENGTH),
+            'moderated_at' => now(), 'share_token' => Str::random(PackingList::SHARE_TOKEN_LENGTH),
         ]);
         $moderatedItem = PackingListItem::factory()->for($moderated)->create();
         $stopped = Str::random(PackingList::SHARE_TOKEN_LENGTH);
@@ -190,14 +214,15 @@ class ImportItemsTest extends ListApiTestCase
     public function test_件数で1時間の回数に数え、超えるときは1件も入れない(): void
     {
         $items = PackingListItem::factory()->count(2)->for($this->public)->create();
+        $ids = $this->publishItems();
         $this->useItemAdditions($this->user, PackingListItem::MAX_ADDED_PER_HOUR - 1);
 
-        $this->send($this->publicPath(), ['item_ids' => $items->modelKeys(), 'destination_list_id' => $this->target->id])
+        $this->send($this->publicPath(), ['item_ids' => array_values($ids), 'destination_list_id' => $this->target->id])
             ->assertTooManyRequests()->assertJsonPath('code', 'too_many_requests');
         $this->assertSame(0, $this->target->items()->count());
         $this->assertSame(PackingListItem::MAX_ADDED_PER_HOUR - 1, $this->itemAdditions($this->user));
 
-        $this->send($this->publicPath(), ['item_ids' => [$items[0]->id], 'destination_list_id' => $this->target->id])
+        $this->send($this->publicPath(), ['item_ids' => [$ids[$items[0]->id]], 'destination_list_id' => $this->target->id])
             ->assertCreated();
         $this->assertSame(PackingListItem::MAX_ADDED_PER_HOUR, $this->itemAdditions($this->user));
     }
@@ -205,9 +230,10 @@ class ImportItemsTest extends ListApiTestCase
     public function test_リスト100件・取り込み先の安全上限のときは何も変えず、回数にも数えない(): void
     {
         $items = PackingListItem::factory()->count(2)->for($this->public)->create();
+        $ids = $this->publishItems();
         PackingList::factory()->count(PackingList::MAX_PER_USER - 1)->for($this->user)->create();
         $this->send($this->publicPath(), [
-            'item_ids' => [$items[0]->id], 'destination_list_id' => null, 'new_list_title' => '101件目',
+            'item_ids' => [$ids[$items[0]->id]], 'destination_list_id' => null, 'new_list_title' => '101件目',
         ])->assertUnprocessable()->assertExactJson(['message' => 'リストは100件までです。', 'code' => 'list_limit_reached']);
         $this->assertSame(PackingList::MAX_PER_USER, $this->user->packingLists()->count());
 
@@ -248,6 +274,13 @@ class ImportItemsTest extends ListApiTestCase
     public function test_入力が正しくなければ422で何も変えない(string $case, string $field): void
     {
         $publicItem = PackingListItem::factory()->for($this->public)->create();
+        // D-136：公開内容を更新すると写しの番号が変わり、前の番号（開いたままの画面が持つ番号）は使えない
+        $staleId = $this->publishItems()[$publicItem->id];
+        PublicList::whereKey($this->public->id)->delete();
+        $publicId = $this->publishItems()[$publicItem->id];
+        $otherPublic = PackingList::factory()->for($this->owner)->create();
+        $otherPublicItem = PackingListItem::factory()->for($otherPublic)->create();
+        $otherPublicId = $this->publishItems($otherPublic)[$otherPublicItem->id];
         $sharedItem = PackingListItem::factory()->for($this->shared)->create();
         $othersList = PackingList::factory()->for($this->owner)->create();
         $otherGroup = PackingListGroup::factory()->for($this->public)->create();
@@ -263,24 +296,29 @@ class ImportItemsTest extends ListApiTestCase
         };
         $counts = [PackingList::count(), PackingListItem::count()];
 
-        foreach ([[$this->publicPath(), $publicItem, $sharedItem], [$this->sharedPath(), $sharedItem, $publicItem]] as [$path, $item, $elsewhere]) {
-            $deleted = PackingListItem::factory()->for($item->packingList)->create(['deleted_at' => now()]);
-            $base = ['item_ids' => [$item->id], 'destination_list_id' => $this->target->id];
+        $shared = fn () => PackingListItem::factory()->for($this->shared)->create(['deleted_at' => now()])->id;
+        // [経路, 選ぶ持ち物, 別のリストの持ち物, 削除した持ち物]。公開リストの「削除した持ち物」は、更新前の写しの番号
+        $paths = [
+            [$this->publicPath(), $publicId, $otherPublicId, $staleId],
+            [$this->sharedPath(), $sharedItem->id, $publicItem->id, $shared()],
+        ];
+        foreach ($paths as [$path, $itemId, $elsewhereId, $deletedId]) {
+            $base = ['item_ids' => [$itemId], 'destination_list_id' => $this->target->id];
             $body = match ($case) {
                 'empty' => [...$base, 'item_ids' => []],
-                'duplicate' => [...$base, 'item_ids' => [$item->id, $item->id]],
-                'string-id' => [...$base, 'item_ids' => [(string) $item->id]],
-                'other-item' => [...$base, 'item_ids' => [$elsewhere->id]],
-                'deleted-item' => [...$base, 'item_ids' => [$deleted->id]],
+                'duplicate' => [...$base, 'item_ids' => [$itemId, $itemId]],
+                'string-id' => [...$base, 'item_ids' => [(string) $itemId]],
+                'other-item' => [...$base, 'item_ids' => [$elsewhereId]],
+                'deleted-item' => [...$base, 'item_ids' => [$deletedId]],
                 'too-many' => [...$base, 'item_ids' => range(1, PackingListItem::MAX_PER_LIST + 1)],
-                'no-destination' => ['item_ids' => [$item->id]],
+                'no-destination' => ['item_ids' => [$itemId]],
                 'others-list' => [...$base, 'destination_list_id' => $othersList->id],
                 'missing-list' => [...$base, 'destination_list_id' => 9999999],
                 'both' => [...$base, 'new_list_title' => '新しいリスト'],
                 'other-group' => [...$base, 'destination_group_id' => $otherGroup->id],
-                'new-with-group' => ['item_ids' => [$item->id], 'destination_list_id' => null, 'new_list_title' => '新しい', 'destination_group_id' => $otherGroup->id],
-                'empty-title' => ['item_ids' => [$item->id], 'destination_list_id' => null, 'new_list_title' => '　'],
-                'long-title' => ['item_ids' => [$item->id], 'destination_list_id' => null, 'new_list_title' => str_repeat('あ', 51)],
+                'new-with-group' => ['item_ids' => [$itemId], 'destination_list_id' => null, 'new_list_title' => '新しい', 'destination_group_id' => $otherGroup->id],
+                'empty-title' => ['item_ids' => [$itemId], 'destination_list_id' => null, 'new_list_title' => '　'],
+                'long-title' => ['item_ids' => [$itemId], 'destination_list_id' => null, 'new_list_title' => str_repeat('あ', 51)],
                 'undefined' => [...$base, 'is_checked' => true],
             };
 

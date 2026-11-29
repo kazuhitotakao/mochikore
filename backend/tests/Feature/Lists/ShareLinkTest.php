@@ -97,7 +97,7 @@ class ShareLinkTest extends ListApiTestCase
     public function test_他人のリスト・存在しないリストは同じ404で、作ったり止めたりしない(): void
     {
         $other = User::factory()->create();
-        $othersList = PackingList::factory()->for($other)->create(['is_public' => true, 'share_token' => str_repeat('b', 32)]);
+        $othersList = $this->publish(PackingList::factory()->for($other)->create(['share_token' => str_repeat('b', 32)]));
 
         foreach ([$othersList->id, 9999999] as $id) {
             $this->actingAsUser($this->user)->postJson("/api/lists/{$id}/share-link")->assertNotFound()->assertJsonPath('code', 'not_found');

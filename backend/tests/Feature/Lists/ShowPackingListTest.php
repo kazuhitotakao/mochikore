@@ -48,6 +48,8 @@ class ShowPackingListTest extends ListApiTestCase
                     'grouping_revision' => 3,
                     // D-114：限定公開のリンクを作っていなければ null
                     'share_token' => null,
+                    // D-136：公開していなければ null
+                    'public_updated_at' => null,
                     // D-119：所有者で、共同編集のメンバーも招待リンクもない
                     'is_owner' => true,
                     'member_count' => 0,
@@ -70,7 +72,7 @@ class ShowPackingListTest extends ListApiTestCase
     {
         // D-43：そのIDのリストがあることを知らせない。公開リストは公開用のAPI-16で見る
         $user = User::factory()->create();
-        $othersList = PackingList::factory()->create(['is_public' => true]);
+        $othersList = $this->publish(PackingList::factory()->create());
 
         $this->actingAsUser($user)->getJson("/api/lists/{$othersList->id}")
             ->assertNotFound()

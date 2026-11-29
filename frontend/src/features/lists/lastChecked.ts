@@ -62,3 +62,13 @@ export function lastChecked(
       : `${checked.year}/${checked.month}/${checked.day}`;
   return { date: `前回 ${date}`, ago: `${days}日前` };
 }
+
+/**
+ * D-136：「11/29」の形の日付（日本時間）。今年でなければ「2025/11/29」と年も出す。公開内容の日付に使う。
+ */
+export function tokyoDateLabel(date: Date, now: Date): string {
+  const target = tokyoDay(date);
+  return target.year === tokyoDay(now).year
+    ? `${target.month}/${target.day}`
+    : `${target.year}/${target.month}/${target.day}`;
+}

@@ -1,6 +1,6 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SwitchIndicator } from "@/components/SwitchIndicator";
-import { PUBLISH_MESSAGE } from "./visibility";
+import { PUBLISH_MESSAGE, REFRESH_MESSAGE } from "./visibility";
 import type { VisibilityToggle } from "./useVisibilityToggle";
 
 type SwitchProps = {
@@ -58,6 +58,32 @@ export function PublishConfirmDialog({
       onConfirm={visibility.confirmPublish}
       onCancel={() => {
         visibility.cancelPublish();
+        onCancel?.();
+      }}
+    />
+  );
+}
+
+// D-136：公開内容を今のリストの内容で置き換える前の確認。SC-06 と SC-07 で同じ文言・同じ動き
+export function RefreshConfirmDialog({
+  visibility,
+  onCancel,
+}: {
+  visibility: VisibilityToggle;
+  // 「キャンセル」・Esc・外枠で閉じた後に呼ぶ。SC-07 は「…」を開いたまま戻すのに使う（D-73）
+  onCancel?: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      open={visibility.refreshConfirming}
+      message={REFRESH_MESSAGE}
+      confirmLabel="更新する"
+      cancelLabel="キャンセル"
+      busy={visibility.sending}
+      error={visibility.dialogError}
+      onConfirm={visibility.confirmRefresh}
+      onCancel={() => {
+        visibility.cancelRefresh();
         onCancel?.();
       }}
     />

@@ -85,7 +85,7 @@ import { useCollapsedGroups } from "./useCollapsedGroups";
 import { useRemoteListSync } from "./useRemoteListSync";
 import { useTokyoDay } from "./useTokyoDay";
 import { useVisibilityToggle } from "./useVisibilityToggle";
-import { visibilityChangedNotice } from "./visibility";
+import { REFRESHED_NOTICE, visibilityChangedNotice } from "./visibility";
 import { ModeratedNotice } from "./VisibilitySwitch";
 
 // 02_画面配置 共通4：結果の通知は数秒で消す
@@ -277,6 +277,10 @@ export function ListDetail({
     category: list.category,
   });
   const [isPublic, setIsPublic] = useState(list.is_public);
+  // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
+  const [publicUpdatedAt, setPublicUpdatedAt] = useState(
+    list.public_updated_at,
+  );
   const [moderated, setModerated] = useState(Boolean(list.moderated_at));
   // D-114：限定公開のリンク。作る・止めるの結果をこの画面の中で持ち、開き直したときは API-07 の値から始める
   const [shareToken, setShareToken] = useState(list.share_token);
@@ -364,21 +368,28 @@ export function ListDetail({
   const pendingFocusId = useRef<string | null>(null);
   // 最後の操作が指・マウスか。カーソルを移すときに画面をスクロールさせるかを決める（D-94）
   const pointerInput = useRef(false);
-  // SC-07-2・F-08：公開の切り替え（API-14）。並べ替え・まとめてチェック・まとめて削除の保存中と、
-  // 「選んで削除」の間は押せない（D-100）。まとめて削除で0件になると自動で非公開になるため（D-51）
+  // SC-07-2・F-08：公開の切り替え（API-14）と公開内容の更新（API-73、D-136）。並べ替え・まとめてチェック・
+  // まとめて削除の保存中と、「選んで削除」の間は押せない（D-100）。公開内容に途中の状態を写さないため
   const visibilityBlocked =
     reordering || groupChecking !== undefined || bulkDeleting || selecting;
   const visibility = useVisibilityToggle({
     listId: list.id,
     isPublic,
     blocked: visibilityBlocked,
-    onChanged: (value) => {
-      setIsPublic(value);
-      setNotice(visibilityChangedNotice(value));
+    onChanged: (result) => {
+      setIsPublic(result.is_public);
+      setPublicUpdatedAt(result.public_updated_at);
+      setNotice(visibilityChangedNotice(result.is_public));
+    },
+    onRefreshed: (result) => {
+      setIsPublic(result.is_public);
+      setPublicUpdatedAt(result.public_updated_at);
+      setNotice(REFRESHED_NOTICE);
     },
     onModerated: () => {
       setModerated(true);
       setIsPublic(false);
+      setPublicUpdatedAt(null);
     },
   });
   // F-35・D-119：共同編集のリストでは、ほかのメンバーの変更が届くたびに API-07 を読み直して反映する。
@@ -726,6 +737,7 @@ export function ListDetail({
       category: latest.category,
     });
     setIsPublic(latest.is_public);
+    setPublicUpdatedAt(latest.public_updated_at);
     setModerated(Boolean(latest.moderated_at));
     setShareToken(latest.share_token);
     setMemberCount(latest.member_count);
@@ -771,10 +783,7 @@ export function ListDetail({
       { item },
       ...current.filter((deleted) => deleted.item.id !== item.id),
     ]);
-    // D-51：公開中のリストで最後の持ち物を削除すると、自動で非公開になる
-    if (isPublic && !result.is_public) {
-      setNotice("持ち物がなくなったため、リストを非公開にしました。");
-    }
+    // D-136：公開内容は写しなので、持ち物を消しても公開は変わらない（D-51をやめた）
     setIsPublic(result.is_public);
   }
 
@@ -1397,7 +1406,7 @@ export function ListDetail({
     return `選んだ持ち物（${itemCount}件）を削除しますか？元に戻せません。${groupNote}`;
   }
 
-  // 削除の入口が違っても、API-38の結果と公開状態を同じように反映する。復元候補は増やさない（D-51・D-100）。
+  // 削除の入口が違っても、API-38の結果と公開状態を同じように反映する。復元候補は増やさない（D-100）。
   function handleBulkDeleted(
     itemIds: number[],
     groupIds: number[],
@@ -1409,10 +1418,7 @@ export function ListDetail({
     setGroups((current) =>
       current.filter((group) => !removedGroups.has(group.id)),
     );
-    // D-51：公開中のリストで持ち物が0件になると、自動で非公開になる
-    if (isPublic && !result.is_public) {
-      setNotice("持ち物がなくなったため、リストを非公開にしました。");
-    }
+    // D-136：公開内容は写しなので、持ち物を消しても公開は変わらない（D-51をやめた）
     setIsPublic(result.is_public);
   }
 
@@ -1471,13 +1477,10 @@ export function ListDetail({
     }
     const moved = new Set(itemIds);
     setItems((current) => current.filter((item) => !moved.has(item.id)));
-    // D-51：公開中のリストから全部移して0件になると、自動で非公開になる
-    const unpublished = isPublic && !result.is_public;
+    // D-136：公開内容は写しなので、全部移しても公開は変わらない（D-51をやめた）
     setIsPublic(result.is_public);
     setNotice({
-      text: `${result.count}件を「${result.list.title}」に移動しました。${
-        unpublished ? "持ち物がなくなったため、リストを非公開にしました。" : ""
-      }`,
+      text: `${result.count}件を「${result.list.title}」に移動しました。`,
       href,
     });
   }
@@ -1748,6 +1751,7 @@ export function ListDetail({
                     // SC-07-4・F-08：SC-06 と同じ処理（useVisibilityToggle）。画面を移らないので、
                     // チェック済みの表示と削除した持ち物の候補はそのまま残る（D-28）
                     isPublic={isPublic}
+                    publicUpdatedAt={publicUpdatedAt}
                     publishDisabled={
                       visibility.sending || visibilityBlocked || moderated
                     }

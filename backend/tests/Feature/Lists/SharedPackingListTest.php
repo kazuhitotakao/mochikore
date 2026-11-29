@@ -25,7 +25,6 @@ class SharedPackingListTest extends ListApiTestCase
             'title' => '家族の旅行',
             'description' => '説明',
             'category_id' => $this->categoryId('旅行・お泊まり'),
-            'is_public' => false,
             'share_token' => self::TOKEN,
         ]);
     }
@@ -41,11 +40,11 @@ class SharedPackingListTest extends ListApiTestCase
 
         $response = $this->getJson('/api/shared/lists/'.self::TOKEN)->assertOk();
 
-        // API-16 と同じ項目にそろえる
-        $public = PackingList::factory()->create(['is_public' => true]);
+        // API-16 と同じ項目にそろえる。日時だけは、公開リストは最初に公開した日時、リンクはリストの作成日時（D-136）
+        $public = $this->publish(PackingList::factory()->create());
         $this->assertSame(
-            array_keys($this->getJson("/api/public/lists/{$public->id}")->json('data')),
-            array_keys($response->json('data')),
+            array_values(array_diff(array_keys($this->getJson("/api/public/lists/{$public->id}")->json('data')), ['published_at'])),
+            array_values(array_diff(array_keys($response->json('data')), ['created_at'])),
         );
         $response->assertJsonPath('data.title', '家族の旅行')
             ->assertJsonPath('data.groups', [['id' => $group->id, 'name' => '洗面', 'sort_order' => 0, 'check_mode' => 'normal']])

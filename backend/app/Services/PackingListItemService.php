@@ -99,7 +99,7 @@ class PackingListItemService
      * API-12 持ち物の削除。D-35：同じ内容画面の間は同じidのまま戻せるよう一時削除にする。
      * ほかの持ち物の番号は詰めない（D-31）。
      *
-     * @return bool 削除した後の親リストの is_public
+     * @return bool 親リストの is_public（D-136：削除しても公開内容は変わらない）
      */
     public function delete(PackingListItem $item): bool
     {
@@ -111,13 +111,9 @@ class PackingListItemService
                 ?? throw (new ModelNotFoundException)->setModel(PackingListItem::class);
             $target->delete();
 
-            // D-51：公開中のリストで最後の持ち物を削除したら、自動で非公開にする
-            $changes = ['grouping_revision' => $locked->grouping_revision + 1];
-            if ($locked->is_public && ! $locked->items()->exists()) {
-                $changes['is_public'] = false;
-            }
-            // updated_at も新しくなり、削除したリストは一覧の上に戻る（D-24）
-            $locked->forceFill($changes)->save();
+            // updated_at も新しくなり、削除したリストは一覧の上に戻る（D-24）。
+            // D-136：公開内容は写しなので、0件になっても自動で非公開にしない（D-51をやめた）
+            $locked->increment('grouping_revision');
 
             return $locked->is_public;
         });
@@ -130,7 +126,7 @@ class PackingListItemService
      *
      * @param  list<int>  $itemIds
      * @param  list<int>  $groupIds
-     * @return bool 削除した後の親リストの is_public
+     * @return bool 親リストの is_public（D-136：削除しても公開内容は変わらない）
      */
     public function bulkDelete(PackingList $list, array $itemIds, array $groupIds): bool
     {
@@ -155,13 +151,9 @@ class PackingListItemService
                 $locked->groups()->whereKey($groupIds)->delete();
             }
 
-            // D-51：公開中のリストで持ち物が0件になったら、自動で非公開にする
-            $changes = ['grouping_revision' => $locked->grouping_revision + 1];
-            if ($locked->is_public && ! $locked->items()->exists()) {
-                $changes['is_public'] = false;
-            }
-            // updated_at も新しくなり、削除したリストは一覧の上に戻る（D-24・D-59）
-            $locked->forceFill($changes)->save();
+            // updated_at も新しくなり、削除したリストは一覧の上に戻る（D-24・D-59）。
+            // D-136：公開内容は写しなので、0件になっても自動で非公開にしない（D-51をやめた）
+            $locked->increment('grouping_revision');
 
             return $locked->is_public;
         });
@@ -197,7 +189,7 @@ class PackingListItemService
             }
 
             // 構造が変わったので revision を増やす。updated_at も新しくなり一覧の上に戻る（D-24・D-59）。
-            // 公開は自動で戻さない（D-51）
+            // 公開内容（写し）は変えない（D-136）
             $locked->increment('grouping_revision');
 
             return $target;

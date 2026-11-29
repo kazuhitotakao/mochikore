@@ -183,7 +183,7 @@ class StorePackingListTest extends ListApiTestCase
         // D-50：非公開・公開・コピーしたリストをすべて数える
         $user = User::factory()->create();
         PackingList::factory()->count(98)->for($user)->create();
-        PackingList::factory()->for($user)->create(['is_public' => true]);
+        $this->publish(PackingList::factory()->for($user)->create());
         // ほかの人のリストは数えない
         PackingList::factory()->count(3)->create();
         $body = ['title' => '旅行', 'category_id' => $this->categoryId('旅行・お泊まり')];

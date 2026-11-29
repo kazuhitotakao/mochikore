@@ -6,6 +6,7 @@ use App\Models\ListReport;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
+use App\Models\PublicList;
 use App\Models\User;
 use App\Services\PackingListService;
 use Illuminate\Support\Facades\Event;
@@ -13,7 +14,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * F-11・SC-11・API-17、C-01〜08（38〜45行・Jメモ）、D-10・19・22・43・50・61・72・92。
+ * F-11・SC-11・API-17、C-01〜08（38〜45行・Jメモ）、D-10・19・22・43・50・61・72・92・136。
+ * D-136：コピーは公開用の写し（公開した時点の内容）から作る。テストは持ち物を作った後で公開する。
  * API-17は入力項目なし。本文の未定義キーはC-03の共通文言を使う。
  */
 class CopyPublicPackingListTest extends ListApiTestCase
@@ -22,7 +24,7 @@ class CopyPublicPackingListTest extends ListApiTestCase
     {
         $user = User::factory()->create();
         $source = PackingList::factory()->create([
-            'title' => '旅行', 'description' => "1行目\n2行目", 'is_public' => true,
+            'title' => '旅行', 'description' => "1行目\n2行目",
             'grouping_revision' => 9, 'created_at' => now()->subMonth(), 'updated_at' => now()->subDay(),
         ]);
         $later = PackingListGroup::factory()->for($source)->create(['name' => '洗面', 'sort_order' => 2]);
@@ -33,6 +35,7 @@ class CopyPublicPackingListTest extends ListApiTestCase
         $unclassified = PackingListItem::factory()->for($source)->create(['name' => '同じ名前', 'sort_order' => 7]);
         PackingListItem::factory()->for($source)->create(['name' => '削除済み', 'deleted_at' => now()]);
         ListReport::create(['packing_list_id' => $source->id, 'reason' => 'other']);
+        $this->publish($source);
 
         $response = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertCreated();
         $copy = PackingList::findOrFail($response->json('data.id'));
@@ -66,8 +69,9 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_グループなし・説明なし・同名のリストも別々にコピーできる(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['title' => '同じ名前', 'description' => null, 'is_public' => true]);
+        $source = PackingList::factory()->create(['title' => '同じ名前', 'description' => null]);
         PackingListItem::factory()->for($source)->create(['is_checked' => true]);
+        $this->publish($source);
         PackingList::factory()->for($user)->create(['title' => '同じ名前']);
         $first = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy", [])->assertCreated()->json('data.id');
         $second = $this->postJson("/api/public/lists/{$source->id}/copy")->assertCreated()->json('data.id');
@@ -82,8 +86,9 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_自分の公開リストもコピーできる(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->for($user)->create(['is_public' => true]);
+        $source = PackingList::factory()->for($user)->create();
         PackingListItem::factory()->for($source)->create();
+        $this->publish($source);
         $id = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertCreated()->json('data.id');
         $this->assertNotSame($source->id, $id);
         $this->assertSame(2, $user->packingLists()->count());
@@ -98,7 +103,10 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_非公開・運営非公開は本人でも404でコピーしない(bool $public, bool $moderated): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->for($user)->create(['is_public' => $public, 'moderated_at' => $moderated ? now() : null]);
+        $source = PackingList::factory()->for($user)->create(['moderated_at' => $moderated ? now() : null]);
+        if ($public) {
+            $this->publish($source);
+        }
         $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertNotFound()
             ->assertExactJson(['message' => 'ページが見つかりません。', 'code' => 'not_found']);
         $this->postJson("/api/public/lists/{$source->id}/copy", ['title' => '不正'])->assertNotFound();
@@ -108,7 +116,7 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_不存在・削除済み・不正_i_dは404(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = $this->publish(PackingList::factory()->create());
         $source->delete();
         foreach ([$source->id, '9999999', 'abc', '0'] as $id) {
             $this->actingAsUser($user)->postJson("/api/public/lists/{$id}/copy")->assertNotFound();
@@ -118,7 +126,7 @@ class CopyPublicPackingListTest extends ListApiTestCase
 
     public function test_ログインとメール認証を先に確認する(): void
     {
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = $this->publish(PackingList::factory()->create());
         foreach ([$source->id, '9999999'] as $id) {
             $this->postJson("/api/public/lists/{$id}/copy")->assertUnauthorized()->assertJsonPath('code', 'unauthenticated');
         }
@@ -132,7 +140,7 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_本文での上書きを未定義キーとして拒否する(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = $this->publish(PackingList::factory()->create());
         $body = ['title' => '改ざん', 'user_id' => $source->user_id, 'is_public' => true, 'source_list_id' => null, 'items' => []];
         $response = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy", $body)->assertUnprocessable()->assertJsonPath('code', 'validation_error');
         foreach (array_keys($body) as $field) {
@@ -144,11 +152,12 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_100件目は作れ101件目は部分保存せず拒否し削除後は再び作れる(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = PackingList::factory()->create();
         PackingListGroup::factory()->for($source)->create();
         PackingListItem::factory()->for($source)->create();
+        $this->publish($source);
         PackingList::factory()->count(97)->for($user)->create();
-        PackingList::factory()->for($user)->create(['is_public' => true]);
+        $this->publish(PackingList::factory()->for($user)->create());
         PackingList::factory()->for($user)->create(['source_list_id' => $source->id]);
         $copyId = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertCreated()->json('data.id');
         $counts = [PackingList::count(), PackingListGroup::count(), PackingListItem::count()];
@@ -165,9 +174,10 @@ class CopyPublicPackingListTest extends ListApiTestCase
     {
         $owner = User::factory()->create();
         $user = User::factory()->create();
-        $source = PackingList::factory()->for($owner)->create(['is_public' => true]);
+        $source = PackingList::factory()->for($owner)->create();
         $group = PackingListGroup::factory()->for($source)->create(['name' => '元の分類']);
         $item = PackingListItem::factory()->for($source)->create(['name' => '元の持ち物', 'group_id' => $group->id, 'is_checked' => true]);
+        $this->publish($source);
         $id = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertCreated()->json('data.id');
         $copy = PackingList::findOrFail($id);
         $copyItem = $copy->items()->sole();
@@ -194,8 +204,9 @@ class CopyPublicPackingListTest extends ListApiTestCase
     {
         $owner = User::factory()->create();
         $user = User::factory()->create();
-        $source = PackingList::factory()->for($owner)->create(['is_public' => true]);
+        $source = PackingList::factory()->for($owner)->create();
         PackingListItem::factory()->for($source)->create();
+        $this->publish($source);
         $id = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertCreated()->json('data.id');
         $owner->delete();
         $copy = PackingList::findOrFail($id);
@@ -206,9 +217,10 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_途中で持ち物の保存が失敗したらリスト・グループを含め全件戻す(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = PackingList::factory()->create();
         PackingListGroup::factory()->for($source)->create();
         PackingListItem::factory()->count(3)->for($source)->create();
+        $this->publish($source);
         $created = 0;
         Event::listen('eloquent.creating: '.PackingListItem::class, function () use (&$created) {
             if (++$created === 2) {
@@ -229,8 +241,8 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_読込後に非公開になった元をロック内で再確認する(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
-        PackingList::whereKey($source->id)->update(['is_public' => false]);
+        $source = $this->publish(PackingList::factory()->create());
+        PublicList::whereKey($source->id)->delete();
         try {
             app(PackingListService::class)->copyPublic($user, $source);
             $this->fail('非公開になった元はコピーできません。');
@@ -243,10 +255,11 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_コピーしたリストを公開して複製すると直前の元_i_dを保存する(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = PackingList::factory()->create();
         PackingListItem::factory()->for($source)->create();
+        $this->publish($source);
         $firstId = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertCreated()->json('data.id');
-        PackingList::whereKey($firstId)->update(['is_public' => true]);
+        $this->publish(PackingList::findOrFail($firstId));
         $lastId = $this->postJson("/api/public/lists/{$firstId}/copy")->assertCreated()->json('data.id');
         $this->assertSame($firstId, PackingList::findOrFail($lastId)->source_list_id);
     }
@@ -254,8 +267,9 @@ class CopyPublicPackingListTest extends ListApiTestCase
     public function test_持ち物が200件を超えても全部コピーする(): void
     {
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = PackingList::factory()->create();
         PackingListItem::factory()->count(205)->for($source)->create(['is_checked' => true]);
+        $this->publish($source);
         $id = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertCreated()->json('data.id');
         $this->assertSame(205, PackingList::findOrFail($id)->items()->count());
         $this->assertSame(0, PackingList::findOrFail($id)->items()->where('is_checked', true)->count());
@@ -265,8 +279,9 @@ class CopyPublicPackingListTest extends ListApiTestCase
     {
         // D-97：通常は2,000件を超えるリストはできないが、コピー先も上限を超えないよう確かめる
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = PackingList::factory()->create();
         $this->fillItems($source, 2001);
+        $this->publish($source);
 
         $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")
             ->assertUnprocessable()
@@ -278,8 +293,9 @@ class CopyPublicPackingListTest extends ListApiTestCase
     {
         // D-97：コピーはリスト100件と安全上限で止める
         $user = User::factory()->create();
-        $source = PackingList::factory()->create(['is_public' => true]);
+        $source = PackingList::factory()->create();
         $this->fillItems($source, 2000);
+        $this->publish($source);
         $this->useItemAdditions($user, 1000);
 
         $id = $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")->assertCreated()->json('data.id');

@@ -6,6 +6,7 @@ use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
 use App\Models\PackingListMember;
+use App\Models\PublicList;
 use App\Models\SavedItem;
 use App\Models\User;
 
@@ -148,12 +149,13 @@ class CollaborationTest extends ListApiTestCase
         PackingListItem::factory()->for($this->list)->create();
         $notPrivate = ['message' => '公開中・リンクで共有中のリストは、共同編集にできません。', 'code' => 'list_not_private'];
 
-        $this->list->forceFill(['is_public' => true])->save();
+        $this->publish($this->list);
         $this->actingAsUser($this->owner)
             ->postJson("/api/lists/{$this->list->id}/invite-link")
             ->assertUnprocessable()->assertExactJson($notPrivate);
 
-        $this->list->forceFill(['is_public' => false, 'share_token' => str_repeat('a', 32)])->save();
+        PublicList::whereKey($this->list->id)->delete();
+        $this->list->forceFill(['share_token' => str_repeat('a', 32)])->save();
         $this->postJson("/api/lists/{$this->list->id}/invite-link")
             ->assertUnprocessable()->assertExactJson($notPrivate);
 
