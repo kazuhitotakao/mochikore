@@ -54,16 +54,18 @@ Route::post('/login', LoginController::class);
 Route::post('/forgot-password', ForgotPasswordController::class)->middleware('throttle:forgot-password');
 Route::post('/reset-password', ResetPasswordController::class);
 
+// API-23・D-137：確認メールのリンクは、ログインしていないブラウザ・端末で開いても認証する（本人はリンクの id・hash で決める）。
+// D-72：Next.jsが別のホストで送るので、署名はホストを含めずに確かめる（signed:relative）
+Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)
+    ->middleware('signed:relative')
+    ->name('verification.verify');
+
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', LogoutController::class);
     Route::get('/me', [UserController::class, 'show']);
     // F-14：メール未認証でも、ログイン本人は退会できる
     Route::delete('/me', [UserController::class, 'destroy']);
 
-    // D-72：Next.jsが別のホストで送るので、署名はホストを含めずに確かめる（signed:relative）
-    Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)
-        ->middleware('signed:relative')
-        ->name('verification.verify');
     Route::post('/email/verification-notification', EmailVerificationNotificationController::class);
 
     // D-19：自分のリストは、メール認証が済んでから使える

@@ -203,10 +203,11 @@ class DailyCleanupTest extends TestCase
         app(DailyCleanupService::class)->run();
 
         try {
-            app(EmailVerification::class)->verify($user, (string) $user->id, sha1($user->email));
+            app(EmailVerification::class)->verify((string) $user->id, sha1($user->email));
             $this->fail('削除後のアカウントが認証されました。');
         } catch (ApiException $exception) {
-            $this->assertSame(ApiErrorCode::Unauthenticated, $exception->errorCode);
+            // D-137：ログインせずに開くリンクなので、削除された人のリンクは無効なリンクと同じ応答にする
+            $this->assertSame(ApiErrorCode::LinkInvalid, $exception->errorCode);
         }
         $this->assertModelMissing($user);
     }

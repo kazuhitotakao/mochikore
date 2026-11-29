@@ -10,6 +10,7 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -127,6 +128,19 @@ class EmailVerificationTest extends TestCase
         $this->withToken($this->tokenFor($user))
             ->getJson($this->apiPath($this->linkFor($user)))
             ->assertOk()
+            ->assertExactJson(['data' => ['invite_token' => null]]);
+
+        $this->assertNotNull($user->fresh()->email_verified_at);
+    }
+
+    public function test_ログインしていないブラウザ・端末で開いても、リンクの本人のメール認証が完了する(): void
+    {
+        // D-137：確認メールを別の端末・ホーム画面版とは別のブラウザで開いても、ログインせずに認証する
+        $user = User::factory()->unverified()->create();
+        $this->tokenFor($user);
+
+        $this->getJson($this->apiPath($this->linkFor($user)))
+            ->assertOk()
             // D-121：招待リンクから登録した人でなければ、招待は返さない
             ->assertExactJson(['data' => ['invite_token' => null]]);
 
@@ -138,22 +152,55 @@ class EmailVerificationTest extends TestCase
         // Next.jsは backend:8000 などメールのリンクとは別のホストで送るので、署名にホストを含めない
         $user = User::factory()->unverified()->create();
 
-        $this->withToken($this->tokenFor($user))
-            ->getJson('http://backend.internal'.$this->apiPath($this->linkFor($user)))
+        $this->getJson('http://backend.internal'.$this->apiPath($this->linkFor($user)))
             ->assertOk();
 
         $this->assertNotNull($user->fresh()->email_verified_at);
     }
 
-    public function test_ログインしていないと401になる(): void
+    public function test_ほかの利用者がログインしているブラウザで開いても、リンクの本人だけを認証する(): void
     {
-        $user = User::factory()->unverified()->create();
+        // D-137：本人はログインではなくリンクで決める。ログインしている人のトークンも認証も変えない
+        $me = User::factory()->unverified()->create();
+        $other = User::factory()->unverified()->create();
+        $otherToken = $this->tokenFor($other);
 
-        $this->getJson($this->apiPath($this->linkFor($user)))
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'unauthenticated');
+        $this->withToken($otherToken)
+            ->getJson($this->apiPath($this->linkFor($me)))
+            ->assertOk();
 
-        $this->assertNull($user->fresh()->email_verified_at);
+        $this->assertNotNull($me->fresh()->email_verified_at);
+        $this->assertNull($other->fresh()->email_verified_at);
+        $this->assertSame(1, $other->tokens()->count());
+    }
+
+    public function test_削除された人・アドレスが変わった人・数字でない番号のリンクは422になる(): void
+    {
+        $expected = ['message' => 'リンクの有効期限が切れているか、無効です。', 'code' => 'link_invalid'];
+
+        // D-44：7日たって削除された人のリンク
+        $deleted = User::factory()->unverified()->create();
+        $deletedPath = $this->apiPath($this->linkFor($deleted));
+        $deleted->delete();
+        $this->getJson($deletedPath)->assertUnprocessable()->assertExactJson($expected);
+
+        // 確認メールを送った後にアドレスが変わった人のリンク（hash が今のアドレスと合わない）
+        $changed = User::factory()->unverified()->create();
+        $changedPath = $this->apiPath($this->linkFor($changed));
+        $changed->forceFill(['email' => 'changed-'.$changed->email])->save();
+        $this->getJson($changedPath)->assertUnprocessable()->assertExactJson($expected);
+        $this->assertNull($changed->fresh()->email_verified_at);
+
+        // 署名が正しくても、数字でない番号では別の人を探さない（MySQL は '1abc' を 1 と読む）
+        $first = User::factory()->unverified()->create();
+        $path = URL::temporarySignedRoute(
+            'verification.verify',
+            now()->addMinutes(60),
+            ['id' => $first->id.'abc', 'hash' => sha1($first->email)],
+            absolute: false,
+        );
+        $this->getJson($path)->assertUnprocessable()->assertExactJson($expected);
+        $this->assertNull($first->fresh()->email_verified_at);
     }
 
     public function test_署名を書き換えたリンクと期限切れのリンクは422になる(): void
@@ -177,20 +224,6 @@ class EmailVerificationTest extends TestCase
             ->assertExactJson($expected);
 
         $this->assertNull($user->fresh()->email_verified_at);
-    }
-
-    public function test_別の利用者のリンクは422になり、どちらも認証されない(): void
-    {
-        $me = User::factory()->unverified()->create();
-        $other = User::factory()->unverified()->create();
-
-        $this->withToken($this->tokenFor($me))
-            ->getJson($this->apiPath($this->linkFor($other)))
-            ->assertUnprocessable()
-            ->assertJsonPath('code', 'link_invalid');
-
-        $this->assertNull($me->fresh()->email_verified_at);
-        $this->assertNull($other->fresh()->email_verified_at);
     }
 
     public function test_認証済みの本人が開いても204のまま変わらない(): void
