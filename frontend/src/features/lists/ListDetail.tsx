@@ -22,13 +22,24 @@ import {
 import { getEventCoordinates } from "@dnd-kit/utilities";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { listPagePath } from "@/features/combined-views/returnPath";
-import { clientApi } from "@/lib/api/client";
+import {
+  clientApi,
+  mutationSnapshot,
+  onMutationsSettled,
+} from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { CheckModeDialog } from "@/features/grouping/CheckModeDialog";
 import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
@@ -52,6 +63,7 @@ import {
   ITEM_LIMIT_MESSAGE,
   bulkDeleteErrorMessage,
   isNotFound,
+  itemErrorMessage,
 } from "./itemErrors";
 import { lastChecked } from "./lastChecked";
 import {
@@ -170,6 +182,34 @@ function dropsBefore(
 // API-07 と同じ並び（全体の sort_order、同じならid の小さい順）
 function byListOrder(a: PackingListItem, b: PackingListItem): number {
   return a.sort_order - b.sort_order || a.id - b.id;
+}
+
+// D-146：画面だけで変えたチェック（保存の前）。付けたときは前回の日付を今にし（D-122）、
+// チェックした人は保存できてから出す（前にチェックした人の名前を出さないよう、空にしておく、D-130）
+function checkedLocally(
+  item: PackingListItem,
+  checked: boolean,
+): PackingListItem {
+  if (item.is_checked === checked) return item;
+  return {
+    ...item,
+    is_checked: checked,
+    last_checked_at: checked ? new Date().toISOString() : item.last_checked_at,
+    checked_by: checked ? null : item.checked_by,
+  };
+}
+
+// 保存に失敗したとき、押す前のチェック・前回の日付・チェックした人に戻す
+function restoreCheck(
+  item: PackingListItem,
+  previous: PackingListItem,
+): PackingListItem {
+  return {
+    ...item,
+    is_checked: previous.is_checked,
+    last_checked_at: previous.last_checked_at,
+    checked_by: previous.checked_by,
+  };
 }
 
 // D-130：チェックした人は、API-07 とチェックを変える応答（API-11・37）だけが返す。
@@ -309,7 +349,6 @@ export function ListDetail({
     undefined,
   );
   const [groupCheckError, setGroupCheckError] = useState<string | null>(null);
-  const groupCheckInFlight = useRef(false);
   // D-106：復元や移動の後に、遅れて届いた空グループの応答を反映しない。
   const emptyGroupCheckVersions = useRef(new Map<number, number>());
   // 猶予中の取り消しでは、その操作で新しくチェックした持ち物だけを戻す（利用者の指示）。
@@ -406,12 +445,11 @@ export function ListDetail({
       visibility.sending,
     onSynced: applyRemoteList,
   });
-  const { delayedIds, hideLater, pauseHide, cancelHide, isWaitingToHide } =
+  const { delayedIds, hideLater, cancelHide, isWaitingToHide } =
     useDelayedHide(handleHideDelayEnd);
   const {
     delayedIds: delayedGroupIds,
     hideLater: hideGroupLater,
-    pauseHide: pauseGroupHide,
     cancelHide: cancelGroupHide,
     isWaitingToHide: isGroupWaitingToHide,
   } = useDelayedHide(handleEmptyGroupHideEnd);
@@ -764,6 +802,26 @@ export function ListDetail({
     setSelectedItemIds((current) => keepExisting(current, itemIds));
     setSelectedGroupIds((current) => keepExisting(current, groupIds));
   }
+
+  // D-146：「←」で戻った後の読み直し（router.refresh）などで、新しい内容が届いたら画面に取り込む。
+  // 部品を作り直さない変更（チェック・ほかのメンバーの変更）も、戻った画面に反映するため。
+  // 自分の保存の途中に届いた内容は、保存の前の古い内容のことがあるので、保存が終わってから読み直す
+  const receivedList = useRef(list);
+  const onListReceived = useEffectEvent((latest: PackingListDetail) => {
+    if (mutationSnapshot().pending > 0) {
+      const stop = onMutationsSettled(() => {
+        stop();
+        router.refresh();
+      });
+      return;
+    }
+    applyRemoteList(latest);
+  });
+  useEffect(() => {
+    if (receivedList.current === list) return;
+    receivedList.current = list;
+    onListReceived(list);
+  }, [list]);
 
   function handleChecksReset() {
     groupCheckUndo.current.clear();
@@ -1177,6 +1235,7 @@ export function ListDetail({
                   : null
               }
               onChanged={handleChanged}
+              onToggleCheck={handleToggleCheck}
               onDeleted={handleDeleted}
               onSaveAsFavorite={setSavingItem}
               sortDisabled={reordering}
@@ -1206,48 +1265,53 @@ export function ListDetail({
     );
   }
 
-  // API-42・V-23（46行Jメモ）・C-01〜08。取り消し中は非表示を止める。
-  async function handleEmptyGroupCheck(groupId: number) {
+  // API-42・V-23（46行Jメモ）・C-01〜08。
+  // D-146：押した瞬間に表示を変え（隠すのもすぐ始める）、保存は裏で送る。失敗したら元に戻して画面下に理由を出す
+  function handleEmptyGroupCheck(groupId: number) {
     const group = groups.find((existing) => existing.id === groupId);
-    if (!group || groupCheckInFlight.current) return;
+    if (!group) return;
     const checked = !group.is_checked;
     const version = emptyGroupCheckVersions.current.get(groupId) ?? 0;
     // D-122：繰り返し利用のグループは隠さないので、チェック済みを表示しているときと同じ動きにする
     const shown = showChecked || group.check_mode === "repeat";
     const undoing = group.is_checked && isGroupWaitingToHide(groupId);
     if (group.is_checked && !shown && !undoing) return;
-    groupCheckInFlight.current = true;
-    setGroupChecking(groupId);
     setGroupCheckError(null);
-    if (undoing) pauseGroupHide(groupId);
-    try {
-      await clientApi<void>(`/groups/${groupId}/check`, {
-        method: "PATCH",
-        body: { is_checked: checked },
-      });
-      if ((emptyGroupCheckVersions.current.get(groupId) ?? 0) !== version)
-        return;
-      if (!checked) cancelGroupHide(groupId);
-      else if (!shown) hideGroupLater(groupId);
-      setGroups((current) =>
-        current.map((existing) =>
-          existing.id === groupId
-            ? { ...existing, is_checked: checked }
-            : existing,
-        ),
-      );
-    } catch (failure) {
-      if (redirectIfAuthError(failure)) return;
-      if (isNotFound(failure)) {
-        router.refresh();
-        return;
+    if (!checked) cancelGroupHide(groupId);
+    else if (!shown) hideGroupLater(groupId);
+    setGroupCheck(groupId, checked);
+    enqueueCheckSave(async () => {
+      try {
+        await clientApi<void>(`/groups/${groupId}/check`, {
+          method: "PATCH",
+          body: { is_checked: checked },
+        });
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) {
+          router.refresh();
+          return;
+        }
+        // 送っている間に持ち物が入った（チェックは外れている）ときは戻さない（D-106）
+        if ((emptyGroupCheckVersions.current.get(groupId) ?? 0) === version) {
+          setGroupCheck(groupId, !checked);
+          if (checked) cancelGroupHide(groupId);
+          // 取り消しに失敗したら、チェック済みのまま隠れるのを待ち直す
+          else if (!shown) hideGroupLater(groupId);
+        }
+        setGroupCheckError(groupCheckErrorMessage(failure));
       }
-      if (undoing) hideGroupLater(groupId);
-      setGroupCheckError(groupCheckErrorMessage(failure));
-    } finally {
-      groupCheckInFlight.current = false;
-      setGroupChecking(undefined);
-    }
+    });
+  }
+
+  function setGroupCheck(groupId: number, checked: boolean) {
+    setGroups((current) =>
+      current.map((existing) =>
+        existing.id === groupId
+          ? { ...existing, is_checked: checked }
+          : existing,
+      ),
+    );
   }
 
   // API-37 で保存できたチェックと前回の日付で表示する（D-122。まとめて外したときは、前回の日付は残る）
@@ -1270,13 +1334,14 @@ export function ListDetail({
 
   // F-25・D-99：全件チェック後、隠れるまでの1秒間だけ直前の状態へ戻せる（利用者の指示）。
   // API-37、09_バリデーション15・34行Jメモ（V-09・V-19）と38〜45行Jメモ（C-01〜08）を確認。
-  async function handleGroupCheck(groupId: number | null) {
+  // D-146：押した瞬間に表示を変え（隠す・下へ動かすのもすぐ始める）、保存は裏で送る。
+  // 保存の途中でも押せるので、1秒の取り消しも通信を待たずにできる
+  function handleGroupCheck(groupId: number | null) {
     const groupItems = items.filter((item) => item.group_id === groupId);
     if (groupItems.length === 0) {
-      if (groupId !== null) await handleEmptyGroupCheck(groupId);
+      if (groupId !== null) handleEmptyGroupCheck(groupId);
       return;
     }
-    if (groupCheckInFlight.current) return;
 
     const allChecked = groupItems.every((item) => item.is_checked);
     // D-122：繰り返し利用のグループは隠さないので、チェック済みを表示しているときと同じ動きにする
@@ -1295,56 +1360,157 @@ export function ListDetail({
     const targetIds = new Set(targets.map((item) => item.id));
     const checked = !undoing && !uncheckingAll;
     const changedItems = targets.filter((item) => item.is_checked !== checked);
-    groupCheckInFlight.current = true;
-    setGroupChecking(groupId);
     setGroupCheckError(null);
     if (undoing) {
-      for (const item of targets) pauseHide(item.id);
-    }
-    try {
-      // D-122：変えた後の持ち物（チェックと前回の日付）が返る
-      const saved = await clientApi<PackingListItem[]>(
-        `/lists/${list.id}/items/checks`,
-        {
-          method: "PATCH",
-          body: { item_ids: [...targetIds], is_checked: checked },
-        },
+      groupCheckUndo.current.delete(groupId);
+      for (const item of targets) cancelHide(item.id);
+    } else if (!shown) {
+      groupCheckUndo.current.set(
+        groupId,
+        new Set(changedItems.map((item) => item.id)),
       );
-      if (undoing) {
-        groupCheckUndo.current.delete(groupId);
-        for (const item of targets) cancelHide(item.id);
-      } else if (!shown) {
-        groupCheckUndo.current.set(
-          groupId,
-          new Set(changedItems.map((item) => item.id)),
+      for (const item of changedItems) hideLater(item.id);
+    } else {
+      groupCheckUndo.current.delete(groupId);
+    }
+    // D-122：繰り返し利用のグループでまとめて付けた持ち物も、1秒たってから下へ動かす。外したらすぐ戻す
+    if (isRepeatGroup(groupId)) {
+      for (const item of changedItems) {
+        if (checked) sinkLater(item.id);
+        else cancelSink(item.id);
+      }
+    }
+    setItems((current) =>
+      current.map((item) =>
+        targetIds.has(item.id) ? checkedLocally(item, checked) : item,
+      ),
+    );
+
+    enqueueCheckSave(async () => {
+      setGroupChecking(groupId);
+      try {
+        // D-122：変えた後の持ち物（チェックと前回の日付）が返る
+        const saved = await clientApi<PackingListItem[]>(
+          `/lists/${list.id}/items/checks`,
+          {
+            method: "PATCH",
+            body: { item_ids: [...targetIds], is_checked: checked },
+          },
         );
-        for (const item of changedItems) hideLater(item.id);
-      } else {
-        groupCheckUndo.current.delete(groupId);
-      }
-      // D-122：繰り返し利用のグループでまとめて付けた持ち物も、1秒たってから下へ動かす。外したらすぐ戻す
-      if (isRepeatGroup(groupId)) {
-        for (const item of changedItems) {
-          if (checked) sinkLater(item.id);
-          else cancelSink(item.id);
+        mergeSavedCheckDetails(saved);
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) {
+          router.refresh();
+          return;
         }
+        // 失敗したら、押す前の状態に戻す（通信は自動では送り直さない）
+        const before = new Map(changedItems.map((item) => [item.id, item]));
+        setItems((current) =>
+          current.map((item) => {
+            const previous = before.get(item.id);
+            return previous ? restoreCheck(item, previous) : item;
+          }),
+        );
+        if (undoing) {
+          // 取り消しに失敗したら、チェック済みのまま隠れるのを待ち直す
+          for (const item of targets) hideLater(item.id);
+        } else {
+          groupCheckUndo.current.delete(groupId);
+          for (const item of changedItems) {
+            if (item.is_checked) continue;
+            cancelHide(item.id);
+            cancelSink(item.id);
+          }
+        }
+        setGroupCheckError(groupCheckErrorMessage(failure));
+      } finally {
+        setGroupChecking(undefined);
       }
-      applySavedChecks(saved);
+    });
+  }
+
+  // D-146（利用者の指示）：チェックの保存は、押した順に1つずつ裏で送る（同じ持ち物を続けて変えても、最後の操作が残る）。
+  // 送るものはそれぞれ失敗を自分で扱うので、前の保存が失敗しても次は送る
+  const checkQueue = useRef<Promise<void>>(Promise.resolve());
+  function enqueueCheckSave(save: () => Promise<void>) {
+    checkQueue.current = checkQueue.current.then(save);
+  }
+
+  // まだ送っていない1件のチェック。送る前に押し直したら、送る値だけを変える
+  const pendingItemChecks = useRef(
+    new Map<number, { wanted: boolean; before: PackingListItem }>(),
+  );
+
+  // SC-07-7・F-06・D-146（利用者の指示）：チェックを押した瞬間に表示を変え、隠す・下へ動かすのもすぐ始める（D-94・D-122）。
+  // 保存（API-11）は裏で送り、失敗したら押す前の状態に戻して画面下に理由を出す。
+  // 行は1秒で隠れることがあるので、保存と失敗の扱いは行ではなくここで持つ
+  function handleToggleCheck(item: PackingListItem) {
+    const checked = !item.is_checked;
+    setGroupCheckError(null);
+    handleChanged(checkedLocally(item, checked));
+    const pending = pendingItemChecks.current.get(item.id);
+    if (pending) {
+      pending.wanted = checked;
+      return;
+    }
+    pendingItemChecks.current.set(item.id, { wanted: checked, before: item });
+    enqueueCheckSave(() => saveItemCheck(item.id));
+  }
+
+  async function saveItemCheck(itemId: number) {
+    const pending = pendingItemChecks.current.get(itemId);
+    pendingItemChecks.current.delete(itemId);
+    // 送る前に押し直して元に戻っていれば、送らない
+    if (!pending || pending.wanted === pending.before.is_checked) return;
+    try {
+      const saved = await clientApi<PackingListItem>(`/items/${itemId}`, {
+        method: "PATCH",
+        body: { is_checked: pending.wanted },
+      });
+      mergeSavedCheckDetails([saved]);
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       if (isNotFound(failure)) {
         router.refresh();
         return;
       }
-      // 取り消しに失敗したらチェック済みのまま待ち直す。通信は自動再送しない。
-      if (undoing) {
-        for (const item of targets) hideLater(item.id);
+      // その後にまた押していれば、その操作の保存に任せる
+      if (!pendingItemChecks.current.has(itemId)) {
+        const previous = pending.before;
+        groupCheckUndo.current.delete(previous.group_id);
+        if (!previous.is_checked) {
+          cancelHide(itemId);
+          cancelSink(itemId);
+        } else if (isRepeatGroup(previous.group_id)) {
+          sinkLater(itemId);
+        } else if (!showChecked && hidesWhenChecked(previous)) {
+          hideLater(itemId);
+        }
+        setItems((current) =>
+          current.map((item) =>
+            item.id === itemId ? restoreCheck(item, previous) : item,
+          ),
+        );
       }
-      setGroupCheckError(groupCheckErrorMessage(failure));
-    } finally {
-      groupCheckInFlight.current = false;
-      setGroupChecking(undefined);
+      setGroupCheckError(itemErrorMessage(failure));
     }
+  }
+
+  // 保存できた前回の日付・チェックした人（D-122・D-130）を取り込む。チェックは、その後にまた押したかもしれないので画面のまま
+  function mergeSavedCheckDetails(saved: PackingListItem[]) {
+    const savedById = new Map(saved.map((item) => [item.id, item]));
+    setItems((current) =>
+      current.map((item) => {
+        const latest = savedById.get(item.id);
+        if (!latest || latest.is_checked !== item.is_checked) return item;
+        return {
+          ...item,
+          last_checked_at: latest.last_checked_at,
+          checked_by: keepChecker(latest, item).checked_by,
+        };
+      }),
+    );
   }
 
   // SC-07-18・21：選ぶ表示を始める・やめる。やめたら選んだものを消す
@@ -1537,8 +1703,8 @@ export function ListDetail({
         sortDisabled={reordering}
         allChecked={allChecked}
         // 全件チェック済みでも持ち物と同じ色を保ち、猶予中は取り消せる（利用者の指示）。
-        checkDisabled={groupChecking !== undefined || reordering}
-        onToggleCheck={() => void handleGroupCheck(groupId)}
+        checkDisabled={reordering}
+        onToggleCheck={() => handleGroupCheck(groupId)}
         // D-105：名前付きグループの見出しだけ。未分類には見出しがないので使わない
         {...swipeProps(`group-${groupId}`)}
         swipeDisabled={bulkDeleting || groupChecking !== undefined}

@@ -37,6 +37,7 @@ import {
   useState,
 } from "react";
 import { BackArrow } from "@/components/BackLink";
+import { goBackTo } from "@/lib/backNavigation";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useDragSensors } from "@/components/dragSensors";
 import { Icon } from "@/components/Icon";
@@ -749,9 +750,12 @@ export function GroupingEditor({
 
   function backToList() {
     leaving.current = true;
-    // D-94（利用者の指示）：戻った SC-07 は、この画面で最後に選んだ表示で始める
-    router.replace(
+    // D-94（利用者の指示）：戻った SC-07 は、この画面で最後に選んだ表示で始める。
+    // D-146：来た SC-07 と同じ表示なら、ブラウザの戻ると同じく手元の画面をすぐ出して読み直す（保存した整理はそこで届く）
+    goBackTo(
+      router,
       listPagePath(`/lists/${listId}`, { showChecked, combinedViewId }),
+      "replace",
     );
   }
 
