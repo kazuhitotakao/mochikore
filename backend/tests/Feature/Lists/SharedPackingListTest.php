@@ -49,8 +49,8 @@ class SharedPackingListTest extends ListApiTestCase
         $response->assertJsonPath('data.title', '家族の旅行')
             ->assertJsonPath('data.groups', [['id' => $group->id, 'name' => '洗面', 'sort_order' => 0, 'check_mode' => 'normal']])
             ->assertJsonPath('data.items', [
-                ['id' => $a->id, 'name' => '歯ブラシ', 'group_id' => $group->id, 'sort_order' => 1],
-                ['id' => $b->id, 'name' => 'タオル', 'group_id' => null, 'sort_order' => 2],
+                ['id' => $a->id, 'name' => '歯ブラシ', 'memo' => null, 'group_id' => $group->id, 'sort_order' => 1],
+                ['id' => $b->id, 'name' => 'タオル', 'memo' => null, 'group_id' => null, 'sort_order' => 2],
             ])
             ->assertJsonMissingPath('data.user_id')
             ->assertJsonMissingPath('data.share_token');

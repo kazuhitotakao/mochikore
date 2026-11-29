@@ -186,6 +186,8 @@ class ItemTransferService
                     'packing_list_id' => $to->id,
                     'group_id' => $groupId,
                     'name' => $item->name,
+                    // D-141：メモも写す。移動は同じ行を動かすので、メモもそのまま
+                    'memo' => $item->memo,
                     'sort_order' => $next + $index,
                     'is_checked' => false,
                     'created_at' => $now,

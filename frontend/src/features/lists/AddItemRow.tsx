@@ -7,6 +7,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -17,9 +18,10 @@ import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { clientApi } from "@/lib/api/client";
 import type { PackingListItem } from "@/types/api";
-import { isNotFound, itemErrorMessage } from "./itemErrors";
+import { isNotFound, itemErrorField, itemErrorMessage } from "./itemErrors";
 import { ITEM_NAME_FIELD } from "./ItemRow";
-import { validateItemName } from "./validation";
+import { MemoField, MemoRemaining } from "./MemoField";
+import { validateItemName, validateMemo } from "./validation";
 
 // D-134：SC-07 の画面の下の空き（一覧の外）を押したときも、ここから追加欄を開く
 export type AddItemRowHandle = {
@@ -58,6 +60,8 @@ function somethingIsOpen(): boolean {
 // D-134（利用者の指示）：持ち物の一覧を主役にするため、追加欄はふだん閉じ、iPhone のリマインダーのように
 // 一覧の下の空いた所を押すと開く。ボタンなどの印は出さない。
 // API-10・D-34・D-92、09_バリデーション13行Jメモ（V-08）と38〜45行Jメモ（C-01〜08）を確認。
+// D-141：名前の欄の下に「メモを追加」の欄を出し、名前とメモを一緒に登録する（56行Jメモ V-33 を確認）。
+// 2つの欄の間を移っても登録・閉じず、2つの欄の外へ移ったときだけ欄外の操作として扱う。
 export function AddItemRow({
   ref,
   listId,
@@ -71,7 +75,12 @@ export function AddItemRow({
   const nameId = useId();
   const hintId = useId();
   const errorId = useId();
+  const memoId = useId();
+  const memoCountId = useId();
   const [open, setOpen] = useState(defaultOpen);
+  const groupRef = useRef<HTMLDivElement>(null);
+  const memoRef = useRef<HTMLTextAreaElement | null>(null);
+  const memoDraftRef = useRef("");
   const zoneRef = useRef<HTMLButtonElement>(null);
   const openAtPointerDown = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -82,22 +91,26 @@ export function AddItemRow({
   const pendingBlur = useRef<string | null>(null);
   const failedDraft = useRef<string | null>(null);
   const [name, setName] = useState("");
+  const [memo, setMemo] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<"name" | "memo">("name");
   // SC-07-13：入力している間だけ、名前を直すときと同じ入力欄の見た目にする
   const [focused, setFocused] = useState(false);
+  const [memoFocused, setMemoFocused] = useState(false);
 
   useEffect(() => {
     function blurOutside(event: PointerEvent) {
-      const input = inputRef.current;
+      const active = document.activeElement;
       // 欄外のタップをブラウザの標準フォーカス移動だけに任せず、onBlurでの保存につなぐ。
+      // D-141：名前の欄とメモの欄の間のタップは欄外にしない
       if (
-        input &&
-        document.activeElement === input &&
+        (active === inputRef.current || active === memoRef.current) &&
+        active instanceof HTMLElement &&
         event.target instanceof Node &&
-        !input.contains(event.target)
+        !groupRef.current?.contains(event.target)
       ) {
-        input.blur();
+        active.blur();
       }
     }
     document.addEventListener("pointerdown", blurOutside, true);
@@ -134,10 +147,13 @@ export function AddItemRow({
   // 欄外を押して閉じたときは、押した先へ移ったフォーカスを奪わない
   function closeEditor(focusZone: boolean) {
     draftRef.current = "";
+    memoDraftRef.current = "";
     failedDraft.current = null;
     setName("");
+    setMemo("");
     setError(null);
     setFocused(false);
+    setMemoFocused(false);
     // 指で操作する端末では、閉じたらカーソルを外すだけにする（キーボードを下げ、何もない空きに枠を出さない）
     if (!focusZone || window.matchMedia("(pointer: coarse)").matches) {
       setOpen(false);
@@ -153,23 +169,34 @@ export function AddItemRow({
       return;
     }
     if (inFlight.current) {
-      if (reason === "blur") pendingBlur.current = draftRef.current;
+      if (reason === "blur")
+        pendingBlur.current = `${draftRef.current}\u0000${memoDraftRef.current}`;
       return;
     }
 
     const submitted = draftRef.current;
-    // 未入力の空行から離れただけでは、空の持ち物を送信しない。D-134：追加を終えたとみなして閉じる
-    if (reason === "blur" && trimLikeLaravel(submitted) === "") {
+    const submittedMemo = memoDraftRef.current;
+    // 名前とメモの組で、同じ入力の送り直しかを見分ける
+    const submittedKey = `${submitted}\u0000${submittedMemo}`;
+    // 未入力の空行から離れただけでは、空の持ち物を送信しない。D-134：追加を終えたとみなして閉じる。
+    // D-141：メモだけを書いたときは、書いたメモを黙って捨てないよう、閉じずに名前の必須エラーを出す
+    if (
+      reason === "blur" &&
+      trimLikeLaravel(submitted) === "" &&
+      trimLikeLaravel(submittedMemo) === ""
+    ) {
       closeEditor(false);
       return;
     }
     // 通信失敗では保存済みか分からない場合もあるため、欄外へ移っただけで送り直さない（C-04）。
-    if (reason === "blur" && failedDraft.current === submitted) return;
+    if (reason === "blur" && failedDraft.current === submittedKey) return;
 
-    const invalid = validateItemName(submitted);
-    if (invalid) {
-      failedDraft.current = submitted;
-      setError(invalid);
+    const invalidName = validateItemName(submitted);
+    const invalidMemo = validateMemo(submittedMemo);
+    if (invalidName || invalidMemo) {
+      failedDraft.current = submittedKey;
+      setErrorField(invalidName ? "name" : "memo");
+      setError(invalidName ?? invalidMemo ?? null);
       if (reason === "enter") inputRef.current?.focus();
       return;
     }
@@ -184,24 +211,33 @@ export function AddItemRow({
     try {
       const item = await clientApi<PackingListItem>(`/lists/${listId}/items`, {
         method: "POST",
-        // 前後空白の削除はLaravelに任せる（V-08・C-01・D-92）。
-        body: { name: submitted },
+        // 前後空白の削除・空欄→null・改行のそろえはLaravelに任せる（V-08・V-33・C-01・D-92）。
+        // メモを書いていなければ送らない（API-10 は省略でメモなし）
+        body: {
+          name: submitted,
+          ...(trimLikeLaravel(submittedMemo) !== "" && { memo: submittedMemo }),
+        },
       });
       // 送信中に書き換えた次の入力は消さない。
       if (draftRef.current === submitted) {
         draftRef.current = "";
         setName("");
       }
+      if (memoDraftRef.current === submittedMemo) {
+        memoDraftRef.current = "";
+        setMemo("");
+      }
       failedDraft.current = null;
       onAdded(item);
       saved = true;
     } catch (failure) {
-      failedDraft.current = submitted;
+      failedDraft.current = submittedKey;
       if (redirectIfAuthError(failure)) return;
       if (isNotFound(failure)) {
         router.refresh();
         return;
       }
+      setErrorField(itemErrorField(failure));
       setError(itemErrorMessage(failure));
     } finally {
       inFlight.current = false;
@@ -219,10 +255,13 @@ export function AddItemRow({
           inputRef.current?.scrollIntoView({ block: "nearest" });
         }
       });
-    } else if (blurredDraft !== null && draftRef.current === blurredDraft) {
+    } else if (
+      blurredDraft !== null &&
+      `${draftRef.current}\u0000${memoDraftRef.current}` === blurredDraft
+    ) {
       // 前の保存中に次の名前を書いて欄外へ移った場合も、失敗時は自動再送せず、成功後だけ保存する。
       void save("blur");
-    } else if (draftRef.current === "") {
+    } else if (draftRef.current === "" && memoDraftRef.current === "") {
       // D-134：入力して欄外を押したときは、保存できてから閉じる（失敗したら入力とエラーを残して開いたまま）
       closeEditor(false);
     }
@@ -239,15 +278,47 @@ export function AddItemRow({
       return;
     }
     event.preventDefault();
-    // D-134：Escと、空のままのEnterは、送らずに閉じる（V-08 の必須エラーは出さない）。保存中は閉じない
+    // D-134：Escと、空のままのEnterは、送らずに閉じる（V-08 の必須エラーは出さない）。保存中は閉じない。
+    // D-141：メモを書いているときの空のEnterは閉じずに、名前の必須エラーを出す（save で確かめる）
     if (
       event.key === "Escape" ||
-      (trimLikeLaravel(draftRef.current) === "" && !inFlight.current)
+      (trimLikeLaravel(draftRef.current) === "" &&
+        trimLikeLaravel(memoDraftRef.current) === "" &&
+        !inFlight.current)
     ) {
       if (!inFlight.current) closeEditor(true);
       return;
     }
     void save("enter");
+  }
+
+  // D-141：メモの欄の Enter は改行（登録しない）。Esc は名前の欄と同じく、送らずに閉じる（変換を取り消す Esc は除く）
+  function handleMemoKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Escape") return;
+    if (composing.current || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (!inFlight.current) closeEditor(true);
+  }
+
+  // D-141：2つの欄の間を移ったときは、登録も閉じもしない
+  function movedWithinEditor(event: FocusEvent<HTMLElement>): boolean {
+    return (
+      event.relatedTarget instanceof Node &&
+      (groupRef.current?.contains(event.relatedTarget) ?? false)
+    );
+  }
+
+  // 日本語の変換中に欄の外へ移ったら、変換を確定した後で欄外の操作として扱う（2つの欄で共通）
+  function handleCompositionEnd() {
+    composing.current = false;
+    if (blurredWhileComposing.current) {
+      blurredWhileComposing.current = false;
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        if (!(active instanceof Node && groupRef.current?.contains(active)))
+          void save("blur");
+      });
+    }
   }
 
   // D-134：まとめ表示（SC-20）だけ、「よく使う項目から追加」を一覧のいちばん下の右端に置く。
@@ -277,6 +348,7 @@ export function AddItemRow({
   return (
     <div className="flex flex-col">
       <div
+        ref={groupRef}
         className="flex flex-col gap-1 border-b border-line-soft"
         role="group"
         aria-label="持ち物の追加"
@@ -285,7 +357,7 @@ export function AddItemRow({
           持ち物名
         </label>
         <p id={hintId} className="sr-only">
-          Enter、または入力欄の外を押すと保存します。空のままEnterかEscで閉じます。
+          Enter、または入力欄の外を押すと保存します。空のままEnterかEscで閉じます。メモは任意で、名前と一緒に保存します。
         </p>
         {/* SC-07-13（利用者の指示）：入力前も、ほかの持ち物の行と同じ高さ（「…」ボタンと同じ44px）にする */}
         {/* D-135：文字の大きさに合わせ、持ち物の行と同じ高さにする（小は36px、大は52px）。入力欄の文字は、iPhone で
@@ -305,7 +377,7 @@ export function AddItemRow({
             value={name}
             placeholder="持ち物を追加…"
             enterKeyHint="enter"
-            aria-invalid={Boolean(error)}
+            aria-invalid={Boolean(error) && errorField === "name"}
             aria-busy={submitting}
             aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
             onChange={(event) => {
@@ -316,30 +388,60 @@ export function AddItemRow({
             }}
             onKeyDown={handleKeyDown}
             onFocus={() => setFocused(true)}
-            onBlur={() => {
+            onBlur={(event) => {
               setFocused(false);
-              void save("blur");
+              if (!movedWithinEditor(event)) void save("blur");
             }}
             onCompositionStart={() => {
               composing.current = true;
             }}
             onCompositionEnd={(event) => {
-              composing.current = false;
               draftRef.current = event.currentTarget.value;
               setName(event.currentTarget.value);
-              if (blurredWhileComposing.current) {
-                blurredWhileComposing.current = false;
-                queueMicrotask(() => {
-                  if (document.activeElement !== inputRef.current)
-                    void save("blur");
-                });
-              }
+              handleCompositionEnd();
             }}
             // SC-07-13（利用者の指示）：入力している間だけ、名前を直すときと同じ入力欄（白地と枠）にする。
             // ふだんは下線だけで、ほかの行と列をそろえる。エラーのときは赤い枠（aria-invalid）。
             // 入力前は行の高さいっぱいを押せるようにする。枠（36px）は行（44px）に収まるので、押しても行の高さは変わらない
             className={`scroll-mb-24 text-base large:text-lg ${focused ? ITEM_NAME_FIELD : "min-h-11 min-w-0 flex-1 bg-transparent pr-2 outline-none placeholder:text-faint dense:min-h-9 dense:placeholder:text-sm large:min-h-13"}`}
           />
+        </div>
+        {/* D-141：名前の下に「メモを追加」。名前と左端をそろえ、入力している間だけ枠を出す（名前の欄と同じ）。
+            Enter は改行で、登録は名前の欄の Enter か、2つの欄の外を押したとき */}
+        <div className="pb-1.5 pl-7 large:pl-8">
+          <label htmlFor={memoId} className="sr-only">
+            メモ
+          </label>
+          <MemoField
+            ref={memoRef}
+            id={memoId}
+            value={memo}
+            placeholder="メモを追加"
+            aria-invalid={Boolean(error) && errorField === "memo"}
+            aria-describedby={`${memoCountId}${error ? ` ${errorId}` : ""}`}
+            onChange={(event) => {
+              memoDraftRef.current = event.target.value;
+              setMemo(event.target.value);
+              failedDraft.current = null;
+              setError(null);
+            }}
+            onKeyDown={handleMemoKeyDown}
+            onFocus={() => setMemoFocused(true)}
+            onBlur={(event) => {
+              setMemoFocused(false);
+              if (!movedWithinEditor(event)) void save("blur");
+            }}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={(event) => {
+              memoDraftRef.current = event.currentTarget.value;
+              setMemo(event.currentTarget.value);
+              handleCompositionEnd();
+            }}
+            className={`scroll-mb-24 ${memoFocused ? "field min-h-9 px-2 py-1 large:min-h-10" : "min-h-8 bg-transparent py-1 pr-2 outline-none placeholder:text-sm placeholder:text-faint"}`}
+          />
+          <MemoRemaining id={memoCountId} value={memo} />
         </div>
         {error && (
           <p id={errorId} role="alert" className="pl-7 text-sm text-danger">

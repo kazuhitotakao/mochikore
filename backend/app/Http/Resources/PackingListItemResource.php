@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Collection;
 
 /**
- * 持ち物1件。API-10・11・25・37 の応答で、画面はこの値で表示を更新する（D-71）。
+ * 持ち物1件。API-10・11・25・37・45・64 の応答で、画面はこの値で表示を更新する（D-71）。
  */
 class PackingListItemResource extends JsonResource
 {
@@ -68,6 +68,8 @@ class PackingListItemResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
+            // D-141：補足のメモ（なければ null）
+            'memo' => $this->memo,
             'group_id' => $this->group_id,
             'sort_order' => $this->sort_order,
             'is_checked' => $this->is_checked,

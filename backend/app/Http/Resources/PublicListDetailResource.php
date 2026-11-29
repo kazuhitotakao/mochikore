@@ -29,6 +29,8 @@ class PublicListDetailResource extends PublicListSummaryResource
             'items' => $this->items->map(fn (PublicListItem $item) => [
                 'id' => $item->id,
                 'name' => $item->name,
+                // D-141：公開した時点のメモ。元のメモを変えても変わらない（D-136）
+                'memo' => $item->memo,
                 'group_id' => $item->group_id,
                 'sort_order' => $item->sort_order,
             ]),

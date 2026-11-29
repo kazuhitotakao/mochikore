@@ -23,16 +23,17 @@ class PackingListItemService
     /**
      * API-10 持ち物の追加。未分類（group_id は NULL）で全体の末尾に入れる。
      */
-    public function add(User $user, PackingList $list, string $name): PackingListItem
+    public function add(User $user, PackingList $list, string $name, ?string $memo = null): PackingListItem
     {
         // D-97・D-119：持ち物を増やすので、足した本人（所有者か共同編集のメンバー）の1時間の件数に数える
-        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($list, $name) {
+        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($list, $name, $memo) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
             $this->ensureRoom($locked, 1);
 
             // API-10：削除していない持ち物の最大値＋1。削除済みの番号は詰めない（D-31）
             $item = $locked->items()->create([
                 'name' => $name,
+                'memo' => $memo,
                 'sort_order' => (int) $locked->items()->max('sort_order') + 1,
             ]);
 
@@ -45,9 +46,9 @@ class PackingListItemService
     }
 
     /**
-     * API-11 持ち物の名前・チェックの変更。
+     * API-11 持ち物の名前・メモ・チェックの変更。
      *
-     * @param  array{name?: string, is_checked?: bool}  $attributes
+     * @param  array{name?: string, memo?: string|null, is_checked?: bool}  $attributes
      */
     public function update(User $user, PackingListItem $item, array $attributes): PackingListItem
     {
@@ -56,10 +57,10 @@ class PackingListItemService
                 $this->recordCheck($user, $item, $attributes['is_checked']);
             }
             $item->fill($attributes);
-            $renamed = $item->isDirty('name');
+            $renamed = $item->isDirty(['name', 'memo']);
             $item->save();
 
-            // D-24・D-25：名前を変えたリストは一覧の上に戻す。チェックだけでは親の日時を変えない
+            // D-24・D-25：名前・メモ（D-141）を変えたリストは一覧の上に戻す。チェックだけでは親の日時を変えない
             if ($renamed) {
                 $item->packingList->touch();
             }

@@ -94,9 +94,9 @@ class UpdateGroupingTest extends ListApiTestCase
                     ['id' => $pharmacy->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal'],
                 ],
                 'items' => [
-                    ['id' => $this->items['A']->id, 'name' => 'A', 'group_id' => $supermarket->id, 'sort_order' => 1, 'is_checked' => true, 'last_checked_at' => null],
-                    ['id' => $this->items['B']->id, 'name' => 'B', 'group_id' => $pharmacy->id, 'sort_order' => 2, 'is_checked' => false, 'last_checked_at' => null],
-                    ['id' => $this->items['C']->id, 'name' => 'C', 'group_id' => null, 'sort_order' => 3, 'is_checked' => false, 'last_checked_at' => null],
+                    ['id' => $this->items['A']->id, 'name' => 'A', 'memo' => null, 'group_id' => $supermarket->id, 'sort_order' => 1, 'is_checked' => true, 'last_checked_at' => null],
+                    ['id' => $this->items['B']->id, 'name' => 'B', 'memo' => null, 'group_id' => $pharmacy->id, 'sort_order' => 2, 'is_checked' => false, 'last_checked_at' => null],
+                    ['id' => $this->items['C']->id, 'name' => 'C', 'memo' => null, 'group_id' => null, 'sort_order' => 3, 'is_checked' => false, 'last_checked_at' => null],
                 ],
                 'group_key_map' => ['g1' => $supermarket->id, 'g2' => $pharmacy->id],
             ],

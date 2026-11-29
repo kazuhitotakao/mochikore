@@ -68,7 +68,7 @@ class CreateGroupFromItemTest extends ListApiTestCase
             'group' => ['id' => $created->id, 'name' => '洗面用具', 'sort_order' => 1, 'check_mode' => 'normal'],
             // D-60：全体の順番とチェックは変えず、所属だけを変える
             'item' => [
-                'id' => $this->moved->id, 'name' => '歯ブラシ', 'group_id' => $created->id,
+                'id' => $this->moved->id, 'name' => '歯ブラシ', 'memo' => null, 'group_id' => $created->id,
                 'sort_order' => 1, 'is_checked' => true, 'last_checked_at' => null,
             ],
         ]]);

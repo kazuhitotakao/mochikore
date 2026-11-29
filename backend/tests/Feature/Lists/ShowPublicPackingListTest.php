@@ -48,9 +48,9 @@ class ShowPublicPackingListTest extends ListApiTestCase
                     ['id' => $groupIds['空'], 'name' => '空', 'sort_order' => 1, 'check_mode' => 'normal'],
                 ],
                 'items' => [
-                    ['id' => $public->items[0]->id, 'name' => 'チェック済み', 'group_id' => $groupIds['先'], 'sort_order' => 1],
-                    ['id' => $public->items[1]->id, 'name' => '未分類', 'group_id' => null, 'sort_order' => 1],
-                    ['id' => $public->items[2]->id, 'name' => '最後', 'group_id' => $groupIds['後'], 'sort_order' => 5],
+                    ['id' => $public->items[0]->id, 'name' => 'チェック済み', 'memo' => null, 'group_id' => $groupIds['先'], 'sort_order' => 1],
+                    ['id' => $public->items[1]->id, 'name' => '未分類', 'memo' => null, 'group_id' => null, 'sort_order' => 1],
+                    ['id' => $public->items[2]->id, 'name' => '最後', 'memo' => null, 'group_id' => $groupIds['後'], 'sort_order' => 5],
                 ],
             ],
         ]);

@@ -1,10 +1,14 @@
-// 09_バリデーション V-04〜V-06・V-08・C-01・C-04（D-92）。Laravel の lang/ja/validation.php と同じ文言にする
+// 09_バリデーション V-04〜V-06・V-08・V-33・C-01・C-04（D-92）。Laravel の lang/ja/validation.php と同じ文言にする
 
 import { trimLikeLaravel } from "@/features/auth/validation";
 
 export const TITLE_MAX_LENGTH = 50;
 export const ITEM_NAME_MAX_LENGTH = 50;
 export const DESCRIPTION_MAX_LENGTH = 500;
+// V-33・D-141：持ち物のメモ
+export const MEMO_MAX_LENGTH = 200;
+// D-141：残りがこの文字数を切ったときだけ、メモの欄の下に残りの文字数を出す
+export const MEMO_COUNT_THRESHOLD = 20;
 // D-50：1人100件まで
 export const MAX_LISTS = 100;
 
@@ -27,6 +31,26 @@ export function normalizeDescription(value: string): string {
 
 export function descriptionLength(value: string): number {
   return [...normalizeDescription(value)].length;
+}
+
+/**
+ * V-33：持ち物のメモは説明文（V-06）と同じ形で保存する。空欄は Laravel が null にする（メモなし）。
+ */
+export function normalizeMemo(value: string): string | null {
+  const memo = normalizeDescription(value);
+  return memo === "" ? null : memo;
+}
+
+export function memoLength(value: string): number {
+  return [...normalizeDescription(value)].length;
+}
+
+export function validateMemo(value: string): string | undefined {
+  if (memoLength(value) > MEMO_MAX_LENGTH) {
+    return "メモは200文字以内で入力してください。";
+  }
+
+  return undefined;
 }
 
 /**

@@ -17,10 +17,16 @@ class UpdatePackingListItemRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeLineBreaks('memo');
+    }
+
     /**
      * Get the validation rules that apply to the request.
      *
      * C-03：送られた項目だけを確かめて変える（sometimes）。省略した項目は変えない。
+     * 送られた null・空文字は省略と区別し、消せるのはメモだけにする。
      *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
@@ -29,6 +35,8 @@ class UpdatePackingListItemRequest extends FormRequest
         return [
             // V-08：null・空文字・空白だけは必須のエラー
             'name' => ['bail', 'sometimes', 'required', 'string', 'max:50', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            // V-33：送られた空文字・空白だけ・null はメモを消す（D-141）
+            'memo' => ['bail', 'sometimes', 'nullable', 'string', 'max:200'],
             // V-09：JSON の true/false だけ。0/1・"true"・null は変換せずに拒否する
             'is_checked' => ['bail', 'sometimes', 'required', 'boolean:strict'],
         ];
@@ -41,6 +49,6 @@ class UpdatePackingListItemRequest extends FormRequest
      */
     protected function editableFields(): array
     {
-        return ['name', 'is_checked'];
+        return ['name', 'memo', 'is_checked'];
     }
 }

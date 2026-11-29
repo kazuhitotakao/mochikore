@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 /**
  * 持ち物。D-35：削除は一時削除にして、同じ内容画面の間は同じidのまま戻せるようにする。
  */
-#[Fillable(['name', 'is_checked', 'sort_order'])]
+#[Fillable(['name', 'memo', 'is_checked', 'sort_order'])]
 class PackingListItem extends Model
 {
     /** @use HasFactory<PackingListItemFactory> */

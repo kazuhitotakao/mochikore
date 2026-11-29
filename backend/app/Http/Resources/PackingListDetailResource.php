@@ -48,6 +48,8 @@ class PackingListDetailResource extends JsonResource
             'items' => $this->items->map(fn (PackingListItem $item) => [
                 'id' => $item->id,
                 'name' => $item->name,
+                // D-141：補足のメモ（なければ null）
+                'memo' => $item->memo,
                 'group_id' => $item->group_id,
                 'sort_order' => $item->sort_order,
                 'is_checked' => $item->is_checked,
