@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
+import { Icon } from "@/components/Icon";
 import { readAsUser } from "@/features/auth/requireUser";
 import { OwnListIndex } from "@/features/lists/OwnListIndex";
 import { MAX_LISTS } from "@/features/lists/validation";
@@ -67,12 +68,25 @@ export default async function ListsPage(props: PageProps<"/lists">) {
           </Link>
         )}
 
+        {/* SC-05-3（利用者が案から選んだ、D-73）：文字だけのリンクではなく、何ができるかが分かる案内のカードにする。
+            自分のリストと見分けられるよう、地球の印（公開と同じ）と右向きの矢印を添え、カード全体を押せるようにする */}
         <Link
           href="/public/lists"
           prefetch={false}
-          className="self-start text-link tap-target"
+          className="flex items-center gap-3 card px-4 py-3 hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
-          公開リストを見る
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
+            <Icon name="public" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="font-medium">公開リストを探す</span>
+            {/* スマホ幅で「自分用／にコピー」と語の途中で折れないよう、読点の後で折り返す */}
+            <span className="text-sm text-muted">
+              <span className="inline-block">ほかの人のリストを見て、</span>
+              <span className="inline-block">自分用にコピーできます</span>
+            </span>
+          </span>
+          <Icon name="chevron" className="size-5 -rotate-90 text-faint" />
         </Link>
       </OwnListIndex>
     </main>
