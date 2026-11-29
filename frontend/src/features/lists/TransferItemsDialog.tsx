@@ -23,13 +23,7 @@ import type {
   PackingListSummary,
 } from "@/types/api";
 import { itemAdditionLimitMessage } from "./itemErrors";
-import { RemainingCount } from "./ListForm";
-import {
-  copyTitle,
-  TITLE_MAX_LENGTH,
-  titleLength,
-  validateTitle,
-} from "./validation";
+import { copyTitle, TITLE_MAX_LENGTH, validateTitle } from "./validation";
 
 // copy・move は自分のリストの間（F-32）、import は公開リスト・限定公開のリストから（F-33）
 export type TransferMode = "copy" | "move" | "import";
@@ -309,8 +303,8 @@ export function TransferItemsDialog<R extends ItemImportResult>({
         </fieldset>
 
         {destination === NEW_LIST && (
-          // D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field）
-          <div className="group/field">
+          // D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput）
+          <div>
             <label htmlFor={TITLE_ID} className="mb-1 block font-bold">
               新しいリストの名前
             </label>
@@ -320,19 +314,13 @@ export function TransferItemsDialog<R extends ItemImportResult>({
               type="text"
               value={title}
               disabled={sending}
-              aria-describedby={`${TITLE_ID}-count ${TITLE_ID}-error`}
+              aria-describedby={`${TITLE_ID}-error`}
               aria-invalid={Boolean(titleError)}
               onChange={(event) => {
                 setTitle(event.target.value);
                 setTitleError(undefined);
               }}
               className="field w-full"
-            />
-            <RemainingCount
-              id={`${TITLE_ID}-count`}
-              max={TITLE_MAX_LENGTH}
-              length={titleLength(title)}
-              className="invisible group-focus-within/field:visible"
             />
             <FieldError id={`${TITLE_ID}-error`} message={titleError} />
             {/* D-118：カテゴリーは元と同じで作る。変えるときはリストを編集（SC-06）で */}

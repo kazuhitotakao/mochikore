@@ -24,10 +24,8 @@ import { clientApi } from "@/lib/api/client";
 import type { GroupCheckMode, PackingListGroup } from "@/types/api";
 import { isNotFound, itemErrorMessage } from "./itemErrors";
 import { ITEM_NAME_FIELD } from "./ItemRow";
-import { RemainingCount } from "./ListForm";
 import { sectionId } from "./itemSorting";
 import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
-import { titleLength } from "./validation";
 import { useSwipeToDelete } from "./useSwipeToDelete";
 
 type Props = {
@@ -103,7 +101,6 @@ function SortableGroupSection({
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   const errorId = useId();
-  const countId = useId();
   const contentId = useId();
   const nameButton = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
@@ -275,7 +272,7 @@ function SortableGroupSection({
                 readOnly={renaming}
                 aria-label="グループ名"
                 aria-invalid={Boolean(nameError)}
-                aria-describedby={`${countId} ${errorId}`}
+                aria-describedby={errorId}
                 onChange={(event) => {
                   setDraft(event.target.value);
                   setNameError(null);
@@ -342,15 +339,6 @@ function SortableGroupSection({
           </button>
         </div>
       </div>
-      {/* D-143：名前を入力している間だけ、見出しの下に文字数（1/100 の形）を出す */}
-      {editing && (
-        <RemainingCount
-          id={countId}
-          max={GROUP_NAME_MAX_LENGTH}
-          length={titleLength(draft)}
-          className="px-2"
-        />
-      )}
       {nameError && (
         <p id={errorId} role="alert" className="px-2 text-sm text-danger">
           {nameError}

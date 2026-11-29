@@ -25,13 +25,9 @@ import { ItemNameField } from "./ItemNameField";
 import { MemoField } from "./MemoField";
 import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
 import { useSwipeToDelete } from "./useSwipeToDelete";
-import { RemainingCount } from "./ListForm";
 import {
   ITEM_NAME_MAX_LENGTH,
-  MEMO_MAX_LENGTH,
-  memoLength,
   normalizeMemo,
-  titleLength,
   validateItemName,
   validateMemo,
 } from "./validation";
@@ -127,14 +123,12 @@ export function ItemRow({
   // D-141：名前を押したときも、メモを押したときも、名前とメモの2つの欄を出してまとめて保存する
   const [memoDraft, setMemoDraft] = useState(item.memo ?? "");
   const [memoFocused, setMemoFocused] = useState(false);
-  const [nameFocused, setNameFocused] = useState(false);
-  const [errorField, setErrorField] = useState<"name" | "memo">("name");
+  // エラーを出す欄。null は欄に関係しないエラー（通信の失敗など）で、行の下に出す
+  const [errorField, setErrorField] = useState<"name" | "memo" | null>(null);
   const editRef = useRef<HTMLDivElement>(null);
   const nameFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoId = useId();
-  const nameCountId = useId();
-  const memoCountId = useId();
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainer = useRef<HTMLDivElement>(null);
@@ -179,7 +173,6 @@ export function ItemRow({
       setMemoDraft(item.memo ?? "");
       // 欄を閉じたときは blur が届かないことがあるので、開くたびに入力中の印を戻す（メモへ入れば onFocus で付く）
       setMemoFocused(false);
-      setNameFocused(false);
       setError(null);
       setEditing(true);
     });
@@ -201,6 +194,14 @@ export function ItemRow({
   // SC-07-8：入力を確定したら保存する（API-11）。D-141：変わった項目だけを送り、メモの空欄はメモを消す
   async function saveEdit() {
     if (busy) return;
+
+    // D-144：名前もメモも空にして確定したら、名前を保存せずにこの持ち物を削除する（確認なし、D-140）。
+    // メモが残っているときは、書いたメモを消さないよう今までどおり名前の必須エラーにする（D-141）
+    if (trimLikeLaravel(draft) === "" && normalizeMemo(memoDraft) === null) {
+      setEditing(false);
+      await deleteItem();
+      return;
+    }
 
     const renamed = trimLikeLaravel(draft) !== item.name;
     const memoChanged = normalizeMemo(memoDraft) !== item.memo;
@@ -285,6 +286,8 @@ export function ItemRow({
       onChanged(saved);
     } catch (failure) {
       if (handleMovingError(failure)) return;
+      // 欄に関係しないエラーなので、行の下に出す
+      setErrorField(null);
       setError(itemErrorMessage(failure));
     } finally {
       setBusy(false);
@@ -303,6 +306,8 @@ export function ItemRow({
       onDeleted(item, result);
     } catch (failure) {
       if (handleMovingError(failure)) return;
+      // 欄に関係しないエラーなので、行の下に出す
+      setErrorField(null);
       setError(itemErrorMessage(failure));
       setBusy(false);
     }
@@ -397,36 +402,35 @@ export function ItemRow({
                   maxChars={ITEM_NAME_MAX_LENGTH}
                   aria-label="持ち物名"
                   aria-invalid={Boolean(error) && errorField === "name"}
-                  aria-describedby={`${nameCountId} ${errorId}`}
+                  aria-describedby={errorId}
                   onChange={(event) => {
                     setDraft(event.target.value);
                     setError(null);
                   }}
                   onKeyDown={handleKeyDown}
                   onEnterKey={() => void saveEdit()}
-                  onFocus={() => setNameFocused(true)}
-                  onBlur={(event) => {
-                    setNameFocused(false);
-                    handleEditBlur(event);
-                  }}
+                  onBlur={handleEditBlur}
                   // D-142：長い名前も折り返して全部見えるよう、書いた分だけ縦に伸びる欄にする
                   className={ITEM_NAME_FIELD}
                 />
-                {/* D-143（利用者の指示）：入力中の欄の右下に「入力した文字数/上限」を出す。場所はいつも空けておき、
-                    欄を移ったり外したりしても下の行がずれないようにする（押した所がずれて押せなくなるのを防ぐ） */}
-                <RemainingCount
-                  id={nameCountId}
-                  max={ITEM_NAME_MAX_LENGTH}
-                  length={titleLength(draft)}
-                  className={nameFocused ? "" : "invisible"}
-                />
+                {/* D-145：文字数は欄の中の右端に出すので、欄の下には行を使わない（ItemNameField）。
+                    名前の入力エラーは、その欄のすぐ下に出す（利用者の指示） */}
+                {error && errorField === "name" && (
+                  <p
+                    id={errorId}
+                    role="alert"
+                    className="mt-1 text-sm text-danger"
+                  >
+                    {error}
+                  </p>
+                )}
                 <MemoField
                   ref={memoFieldRef}
                   value={memoDraft}
                   placeholder="メモを追加"
                   aria-label="メモ"
                   aria-invalid={Boolean(error) && errorField === "memo"}
-                  aria-describedby={`${memoCountId} ${errorId}`}
+                  aria-describedby={errorId}
                   onChange={(event) => {
                     setMemoDraft(event.target.value);
                     setError(null);
@@ -441,12 +445,15 @@ export function ItemRow({
                   // 出すだけにし、枠を出さない。枠の太さ・余白は同じにして、押して枠が出ても文字の位置と高さを変えない
                   className={`mt-1 min-h-9 px-2 py-1 large:min-h-10 ${memoFocused || memoDraft !== "" || (error && errorField === "memo") ? "field" : "rounded-[0.625rem] border-[1.5px] border-transparent bg-transparent outline-none placeholder:text-sm placeholder:text-faint"}`}
                 />
-                <RemainingCount
-                  id={memoCountId}
-                  max={MEMO_MAX_LENGTH}
-                  length={memoLength(memoDraft)}
-                  className={memoFocused ? "" : "invisible"}
-                />
+                {error && errorField === "memo" && (
+                  <p
+                    id={errorId}
+                    role="alert"
+                    className="mt-1 text-sm text-danger"
+                  >
+                    {error}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="min-w-0 flex-1">
@@ -566,7 +573,8 @@ export function ItemRow({
             </div>
           </div>
 
-          {error && (
+          {/* 欄に関係しないエラー（チェック・削除・通信の失敗など）は行の下に出す */}
+          {error && !(editing && errorField) && (
             <p
               id={errorId}
               role="alert"

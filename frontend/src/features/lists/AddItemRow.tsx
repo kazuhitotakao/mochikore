@@ -22,12 +22,8 @@ import { isNotFound, itemErrorField, itemErrorMessage } from "./itemErrors";
 import { ItemNameField } from "./ItemNameField";
 import { FIRST_LINE, ITEM_NAME_FIELD } from "./ItemRow";
 import { MemoField } from "./MemoField";
-import { RemainingCount } from "./ListForm";
 import {
   ITEM_NAME_MAX_LENGTH,
-  MEMO_MAX_LENGTH,
-  memoLength,
-  titleLength,
   validateItemName,
   validateMemo,
 } from "./validation";
@@ -80,8 +76,6 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   const hintId = useId();
   const errorId = useId();
   const memoId = useId();
-  const nameCountId = useId();
-  const memoCountId = useId();
   const [open, setOpen] = useState(false);
   // D-142：見える持ち物がない間は、開いていなくても出す
   const shown = open || pinned;
@@ -101,20 +95,11 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   const [memo, setMemo] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [errorField, setErrorField] = useState<"name" | "memo">("name");
+  // エラーを出す欄。null は欄に関係しないエラー（通信の失敗・件数の上限など）で、追加欄の下に出す
+  const [errorField, setErrorField] = useState<"name" | "memo" | null>(null);
   // SC-07-13：入力している間だけ、名前を直すときと同じ入力欄の見た目にする
   const [focused, setFocused] = useState(false);
   const [memoFocused, setMemoFocused] = useState(false);
-  // D-143：文字数（1/100 の形）の場所を空けるか。追加欄はふだんも出ている欄なので、カーソルがある間だけ空ける。
-  // カーソルが外れたら少し待ってから詰める（押した所がその場でずれて、下のボタンが押せなくなるのを防ぐ）
-  const editing = focused || memoFocused;
-  const [countsShown, setCountsShown] = useState(false);
-  if (editing && !countsShown) setCountsShown(true);
-  useEffect(() => {
-    if (editing || !countsShown) return;
-    const timer = window.setTimeout(() => setCountsShown(false), 400);
-    return () => window.clearTimeout(timer);
-  }, [editing, countsShown]);
 
   useEffect(() => {
     function blurOutside(event: PointerEvent) {
@@ -427,7 +412,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             enterKeyHint="enter"
             aria-invalid={Boolean(error) && errorField === "name"}
             aria-busy={submitting}
-            aria-describedby={`${hintId} ${nameCountId}${error ? ` ${errorId}` : ""}`}
+            aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
             maxChars={ITEM_NAME_MAX_LENGTH}
             onChange={(event) => {
               draftRef.current = event.target.value;
@@ -463,15 +448,16 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             className={`scroll-mb-24 ${focused ? `${ITEM_NAME_FIELD} my-1 dense:my-0 large:my-1.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint dense:py-1.5 dense:placeholder:text-sm large:py-3"}`}
           />
         </div>
-        {/* D-143（利用者の指示）：入力中の欄の右下に「入力した文字数/上限」を出す。名前の欄とメモの欄の間を
-            移っても下の行がずれないよう、入力している間は2つとも場所を空けておく */}
-        {countsShown && (
-          <RemainingCount
-            id={nameCountId}
-            max={ITEM_NAME_MAX_LENGTH}
-            length={titleLength(name)}
-            className={`-mt-1 ${focused ? "" : "invisible"}`}
-          />
+        {/* D-145：文字数は欄の中の右端に出すので、欄の下には行を使わない（ItemNameField・MemoField）。
+            名前の入力エラー（メモだけを書いたときの必須など）は、名前の欄のすぐ下に出す（利用者の指示） */}
+        {error && errorField === "name" && (
+          <p
+            id={errorId}
+            role="alert"
+            className="pl-7 text-sm text-danger large:pl-8"
+          >
+            {error}
+          </p>
         )}
         {/* D-141：名前の下に「メモを追加」。名前と左端をそろえ、入力している間だけ枠を出す（名前の欄と同じ）。
             Enter は改行で、登録は名前の欄の Enter か、2つの欄の外を押したとき */}
@@ -485,7 +471,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             value={memo}
             placeholder="メモを追加"
             aria-invalid={Boolean(error) && errorField === "memo"}
-            aria-describedby={`${memoCountId}${error ? ` ${errorId}` : ""}`}
+            aria-describedby={error ? errorId : undefined}
             onChange={(event) => {
               memoDraftRef.current = event.target.value;
               setMemo(event.target.value);
@@ -511,16 +497,14 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             }}
             className={`scroll-mb-24 ${memoFocused ? "field min-h-9 px-2 py-1 large:min-h-10" : "min-h-8 bg-transparent py-1 pr-2 outline-none placeholder:text-sm placeholder:text-faint"}`}
           />
-          {countsShown && (
-            <RemainingCount
-              id={memoCountId}
-              max={MEMO_MAX_LENGTH}
-              length={memoLength(memo)}
-              className={memoFocused ? "" : "invisible"}
-            />
+          {error && errorField === "memo" && (
+            <p id={errorId} role="alert" className="mt-1 text-sm text-danger">
+              {error}
+            </p>
           )}
         </div>
-        {error && (
+        {/* 欄に関係しないエラー（通信の失敗・件数の上限など）は追加欄の下に出す */}
+        {error && !errorField && (
           <p id={errorId} role="alert" className="pl-7 text-sm text-danger">
             {error}
           </p>
