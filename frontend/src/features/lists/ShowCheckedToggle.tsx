@@ -1,0 +1,57 @@
+type Props = {
+  id?: string;
+  on: boolean;
+  // チェック済みとして隠す持ち物の件数
+  count: number;
+  // その画面だけの余白の調整
+  className?: string;
+  onToggle: () => void;
+};
+
+/**
+ * D-139（利用者の指示）：自分のリストの内容（SC-07）のリスト名の行の右端と、まとめ表示（SC-20）の
+ * 各リストの見出しに置く「チェック済みを表示（n件）」の切り替え。文字とスイッチをやめ、持ち物のチェック欄と同じ
+ * 四角と件数だけにして目立たせない。隠している間はチェックなしの四角と灰色の件数、表示中はチェックありの四角と
+ * 緑の件数に薄い緑の地。四角と件数を含むボタン全体を押せる。
+ * 読み上げとマウスを乗せたときの文は「チェック済みを表示（n件）」で、オン・オフは role="switch" で伝える。
+ * 画面の表示だけを変え、通信はしない。チェック済みが0件になっても表示中のまま変えない（D-94）。
+ * グループ整理（SC-09）は ShowCheckedSwitch のまま。
+ */
+export function ShowCheckedToggle({
+  id,
+  on,
+  count,
+  className = "",
+  onToggle,
+}: Props) {
+  // D-132：チェックを付けた空のグループだけを隠しているときは、持ち物が0件なので件数を出さない
+  const label = `チェック済みを表示${count > 0 ? `（${count}件）` : ""}`;
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+      // 押せる範囲は44px四方以上（D-73）。見える形は中で小さく描き、件数の有無にかかわらず右端をそろえる
+      className={`group flex min-h-11 min-w-11 items-center justify-end rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${className}`}
+    >
+      <span
+        className={`flex h-7 items-center gap-1 rounded-lg px-1.5 text-sm transition-colors ${on ? "bg-brand-soft text-brand-deep" : "text-muted group-hover:bg-sunken"}`}
+      >
+        {/* Noto Sans JP の数字は行の真ん中より少し下に描かれるので、四角を0.5px下げて件数の字面とそろえる */}
+        <span
+          aria-hidden="true"
+          className={`check-square translate-y-[0.5px] ${on ? "check-square-on" : ""}`}
+        />
+        {count > 0 && (
+          <span aria-hidden="true" className="tabular-nums">
+            {count}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
