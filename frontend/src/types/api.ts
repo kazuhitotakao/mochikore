@@ -46,6 +46,8 @@ export type PackingListSummary = {
   // D-119：共同編集で参加しているリストも並ぶ。is_owner は自分が所有者か、member_count は所有者を除くメンバーの数
   is_owner: boolean;
   member_count: number;
+  // D-138：所有者のリストに有効な招待リンクがあるか（「招待中」の印）。メンバーには false
+  is_inviting: boolean;
   updated_at: string;
 };
 

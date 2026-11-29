@@ -79,6 +79,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - ダイアログの取りやめるボタンは「キャンセル」にそろえる（確認のダイアログも入力用のダイアログも。`ConfirmDialog` の `cancelLabel` も同じ）。実行するボタンは、何をするかが分かる文言にする（「チェックを外す」「リストから抜ける」「グループを整理」など）。選ぶ表示（n件選択中）を終えるボタンは「やめる」のまま（共通5・D-73）。
 - 他人の文字を `dangerouslySetInnerHTML` で表示しない。
 - 共同編集（D-119）：リストそのものの操作（リストを編集・公開・リンクで共有・招待・メンバーを外す・削除）は所有者にだけ出し、API-05・07 の `is_owner` で分ける。メンバーには中身の操作と「このリストから抜ける」（SC-05）を出す。共同編集中（メンバーがいる・招待リンクがある）は公開・リンクで共有を押せなくする。
+- 招待中の印（D-138）：招待リンクを作って、まだ誰も参加していない自分のリストには、`CollaborativeBadge.tsx` の `InvitingBadge`（globals.css の `tag-pending`。`tag` と同じ大きさで点線の枠）を出す。SC-05 は API-05 の `is_inviting`、SC-07・SC-20 は API-07 の招待リンク（`invite`）で判定する。メンバーがいれば「共同編集」だけ。
 - 公開（D-136）：公開しているのは公開した時点の写しで、元のリストを変えても変わらない。SC-07 の「…」と SC-06 の「公開内容を更新」は `useVisibilityToggle` の `requestRefresh`（API-73、確認は `RefreshConfirmDialog`）を使い、いつの内容かは `visibility.ts` の `publicContentLabel`（「11/29の内容」）で出す。「公開ページを見る」は `publicSearch.ts` の `publicListDetailFromListHref` で戻り先（そのリストの内容）を `from` に付け、SC-11 の「←」は `publicListBackHref` が公開リスト一覧と自分のリストの内容だけを受け付ける。持ち物を消しても自動で非公開にならない（D-51をやめた）。
 - ログイン後の戻り先は同じサイト内だけにする。
 - メール認証（SC-04、D-137）：確認メールのリンクから開いた画面（`EmailVerificationLink`）はログインを求めず、API-23 の後も自分のリストへ移らず「元の画面に戻ってください」を出す（元の画面を閉じた人向けに小さく「ログインして始める」）。会員登録・ログインの後の待ちの画面は `VerificationWatcher` が、前に出ている間は5秒ごと・戻ったときにすぐ API-04 を `userActivity: false` で読み直し、認証が済んだら `router.refresh()` で Server Component に行き先（招待の画面か SC-05）を決めさせる。トークンをタブの間で受け渡さない。招待は会員登録の画面から `/verify-email?invite=` で引き継ぐ。

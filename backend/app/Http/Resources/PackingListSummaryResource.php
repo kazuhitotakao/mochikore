@@ -17,6 +17,8 @@ class PackingListSummaryResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $isOwner = $this->user_id === $request->user()->id;
+
         return [
             'id' => $this->id,
             'title' => $this->title,
@@ -29,8 +31,10 @@ class PackingListSummaryResource extends JsonResource
             'items_count' => $this->items_count,
             'is_public' => $this->is_public,
             // D-119：参加しているリストも一覧に出すので、所有者かと、メンバーの数（所有者を除く）を返す
-            'is_owner' => $this->user_id === $request->user()->id,
+            'is_owner' => $isOwner,
             'member_count' => $this->members_count,
+            // D-138：「招待中」の印のため、所有者のリストに有効な招待リンクがあるかだけを返す（招待リンクの文字は返さない、D-119）
+            'is_inviting' => $isOwner && $this->hasValidInvite(),
             'updated_at' => $this->updated_at,
         ];
     }

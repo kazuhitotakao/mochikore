@@ -12,7 +12,7 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 import type { PackingListSummary } from "@/types/api";
-import { CollaborativeBadge } from "./CollaborativeBadge";
+import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { DuplicateListDialog } from "./DuplicateListDialog";
 import { editHrefFromIndex } from "./editReturn";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
@@ -213,9 +213,12 @@ export function OwnListCard({
               <span className="tag">{list.category.name}</span>
               {/* D-73（利用者の指示）：SC-07と同じく、公開しているリストにだけ「公開中」を付ける */}
               {list.is_public && <PublicBadge />}
-              {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける */}
-              {(!list.is_owner || list.member_count > 0) && (
+              {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける。
+                  D-138：招待リンクを作って、まだ誰も参加していない自分のリストは「招待中」 */}
+              {!list.is_owner || list.member_count > 0 ? (
                 <CollaborativeBadge />
+              ) : (
+                list.is_inviting && <InvitingBadge />
               )}
               {/* D-73：印と同じ行に入らないときは、次の行の右端に回る */}
               <span className="ml-auto">
