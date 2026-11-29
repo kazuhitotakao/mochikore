@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { EmailChangeForm } from "@/features/auth/EmailChangeForm";
 import { requireUser } from "@/features/auth/requireUser";
@@ -18,6 +19,8 @@ export default async function EmailChangeInputPage(
 
   return (
     <main className="flex flex-col gap-6 py-8">
+      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
+      <RefreshWhenReused renderId={crypto.randomUUID()} />
       <BackLink href={back ?? "/account"} />
       <h1 className="text-2xl font-medium">メールアドレスの変更</h1>
 

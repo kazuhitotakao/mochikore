@@ -1,13 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { clientApi } from "@/lib/api/client";
 import { NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { reloadTo } from "@/lib/reloadTo";
 
 // SC-12-6 ログアウト
 export function LogoutButton() {
-  const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,7 +16,8 @@ export function LogoutButton() {
 
     try {
       await clientApi("/logout", { method: "POST" });
-      router.replace("/");
+      // D-148：読み込み直して移り、ログアウトした人の画面を手元に残さない
+      reloadTo("/");
     } catch {
       // Laravel のトークンを無効にできなかったときは Cookie が残るので、もう一度押せる
       setError(NETWORK_ERROR_MESSAGE);

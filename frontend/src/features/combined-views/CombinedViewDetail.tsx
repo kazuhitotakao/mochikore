@@ -40,6 +40,8 @@ type Props = {
   view: CombinedView;
   // 今見られるリストの中身（API-07）。まとめ表示の順に並んでいる
   lists: PackingListDetail[];
+  // D-148：ページが描くたびに作る印（各リストの ListDetail へ渡す）
+  renderId: string;
   categories: Category[];
   realtime: RealtimeConfig | null;
 };
@@ -56,6 +58,7 @@ type Props = {
 export function CombinedViewDetail({
   view,
   lists,
+  renderId,
   categories,
   realtime,
 }: Props) {
@@ -312,7 +315,6 @@ export function CombinedViewDetail({
             const pane = (
               // 通常表示では入れ物を作らない（contents）ので、並び方は今までと同じ
               <div
-                // SC-07 と同じく、持ち物の構造が変わって読み直したときは、そのリストの状態を作り直す（D-59）
                 key={paneKey(list)}
                 id={index === 0 ? topPaneId : undefined}
                 data-split-pane={splittable ? index : undefined}
@@ -322,6 +324,7 @@ export function CombinedViewDetail({
               >
                 <CombinedPane
                   list={list}
+                  renderId={renderId}
                   categories={categories}
                   realtime={realtime}
                   viewId={view.id}
@@ -411,9 +414,9 @@ export function CombinedViewDetail({
   );
 }
 
-// 上下（横に並べる幅では左右）の入れ物の key。持ち物の構造が変わって読み直したときは作り直す（D-59）
+// 上下（横に並べる幅では左右）の入れ物の key。SC-07 と同じく、読み直した内容は作り直さずに ListDetail が取り込む（D-59・D-148）
 function paneKey(list: PackingListDetail): string {
-  return `${list.id}-${list.grouping_revision}-${list.updated_at}`;
+  return String(list.id);
 }
 
 // V-31：見られなくなったリストがあるときは、Laravel の文（読み直しの案内）を出す
@@ -426,6 +429,7 @@ function swapErrorMessage(error: unknown): string {
 
 type CombinedPaneProps = {
   list: PackingListDetail;
+  renderId: string;
   categories: Category[];
   realtime: RealtimeConfig | null;
   viewId: number;
@@ -443,6 +447,7 @@ type CombinedPaneProps = {
 const CombinedPane = memo(
   function CombinedPane({
     list,
+    renderId,
     categories,
     realtime,
     viewId,
@@ -454,6 +459,7 @@ const CombinedPane = memo(
     return (
       <ListDetail
         list={list}
+        renderId={renderId}
         categories={categories}
         initialShowChecked={false}
         realtime={realtime}
@@ -469,6 +475,7 @@ const CombinedPane = memo(
   },
   (prev, next) =>
     prev.list === next.list &&
+    prev.renderId === next.renderId &&
     prev.categories === next.categories &&
     prev.realtime === next.realtime &&
     prev.viewId === next.viewId &&

@@ -43,7 +43,12 @@ export default async function ListsPage(props: PageProps<"/lists">) {
 
       {/* SC-05-4〜7：カードの「…」・左スワイプでの編集・複製・削除（D-120）。
           共同編集で参加しているリストも一緒に並べ、「…」から抜けられる（D-119） */}
-      <OwnListIndex lists={lists} combinedViews={combinedViews}>
+      {/* D-148：描くたびに作る印。手元に残した画面を使い回したときに、裏で一覧を読み直す */}
+      <OwnListIndex
+        lists={lists}
+        combinedViews={combinedViews}
+        renderId={crypto.randomUUID()}
+      >
         {/* SC-05-3（D-73）：利用者の指示で、リストの一覧の下に置く。100件のときは押せない */}
         {isFull ? (
           <div className="flex flex-col gap-1">

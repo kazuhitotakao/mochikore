@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { Icon } from "@/components/Icon";
 import { AvatarSetting } from "@/features/auth/AvatarSetting";
@@ -27,6 +28,8 @@ export default async function AccountPage(props: PageProps<"/account">) {
 
   return (
     <main className="flex flex-col gap-5 py-8">
+      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
+      <RefreshWhenReused renderId={crypto.randomUUID()} />
       {/* メール未認証ならSC-05を開いたときにSC-04へ移る（共通8） */}
       <BackLink href={back ?? "/lists"} />
       <h1 className="text-2xl font-medium">アカウント設定</h1>

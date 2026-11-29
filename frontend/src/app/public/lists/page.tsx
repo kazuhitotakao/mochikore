@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { optionalUser } from "@/features/auth/optionalUser";
 import { trimLikeLaravel } from "@/features/auth/validation";
@@ -68,6 +69,8 @@ export default async function PublicListsPage(
   return (
     <>
       <main className="flex flex-col gap-6 py-8">
+        {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
+        <RefreshWhenReused renderId={crypto.randomUUID()} />
         <BackLink href={user ? "/lists" : "/"} />
         <h1 className="text-2xl font-medium">公開リスト</h1>
         <PublicListSearch

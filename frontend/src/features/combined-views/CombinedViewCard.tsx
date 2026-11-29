@@ -12,6 +12,7 @@ import { useSwipeToDelete } from "@/features/lists/useSwipeToDelete";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { CombinedView, PackingListSummary } from "@/types/api";
+import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { CombinedViewDialog } from "./CombinedViewDialog";
 import { combinedViewPath } from "./returnPath";
 
@@ -136,9 +137,16 @@ export function CombinedViewCard({
           }
           className={`relative flex items-start card hover:border-line-strong ${swipe.swiping ? "" : "transition-transform duration-200"}`}
         >
+          {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
+              骨組みの見出しには、押したまとめ表示の名前を出す */}
           <Link
             href={combinedViewPath(view.id)}
-            prefetch={false}
+            onClick={() =>
+              rememberOpeningTitle(combinedViewPath(view.id), {
+                title: view.name,
+                listCount: view.lists.length,
+              })
+            }
             data-combined-view-link
             className={`flex min-w-0 flex-1 items-start gap-3 py-3 pl-4 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >

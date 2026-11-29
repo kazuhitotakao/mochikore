@@ -19,12 +19,13 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 更新：Client Component から `/api/...` の Route Handler を通す。
 - 表示の処理の中で更新系APIを呼ばない。SC-04・SC-13は画面を開いた後に呼ぶ。
 - `params`・`searchParams`・`cookies()` は `await` する（Next.js 16で必須）。
-- 本人のデータをキャッシュしない。
+- 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末（localStorage など）にキャッシュしない。開いている間のメモリに残す画面（Next.js の `staleTimes`）と、最後に見ていたリストの内容（`features/lists/listSnapshot.ts`）は使い回してよい（D-148）。
 - SC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。持ち物の削除は押した時点で確定し、画面から戻す操作（「削除した持ち物」・API-25）は使わない（D-140）。
 - SC-09 の下書きの形と、共同編集でほかのメンバーの変更を取り込む処理（`rebaseDraft`・`rebaseHistory`）は `features/grouping/draft.ts` にまとめる。共同編集のリスト（API-29 の `is_owner`・`member_count`）では、合図が届いたとき・保存が409のときに、下書きを捨てずに取り込む。409 の後も自動では送り直さない。共同編集でないリストの409は、今までどおり破棄を確かめてから読み直す（D-59・D-119）。
 - localStorage に覚えてよいのは、SC-07のたたんだグループ・まとめ表示（SC-20）でたたんだリストのID（`features/lists/useCollapsedGroups.ts`）と、まとめ表示ごとの表示方法・上下の比率（`features/combined-views/useCombinedLayout.ts`）、文字の大きさ（`lib/textSize.ts`）だけ。読み書きは `lib/deviceMemory.ts` を通す。名前などの中身は入れない（D-110・D-124・D-125・D-135）。
-- 認証が必要な画面への `Link` は `prefetch={false}` にする（D-36。先読みで期限を延ばさない）。
-- 前の画面へ戻る「←」（`components/BackLink.tsx`）と、SC-06・SC-09 の保存後の戻りは、`lib/backNavigation.ts` の `goBackTo` を使う（D-146）。ひとつ前の履歴が行き先と同じなら（Navigation API で調べる）、`history.back()` で手元に残った画面をすぐ出し、戻った後に `router.refresh()` で読み直す。違うとき・調べられないときは今までどおり `push`・`replace` で移り、`useLinkStatus` で待つ間「←」の矢印を点滅させる。戻った画面は古い内容で出てから読み直すので、画面の状態を受け取った内容で始める部品は、新しい内容が届いたら取り込む（`ListDetail` は `list` が変わったら `applyRemoteList`。自分の保存の途中なら、終わってから読み直す）。
+- 認証が必要な画面への `Link` は `prefetch={false}` にする（D-36。先読みで期限を延ばさない）。例外は行き先に `loading.tsx` がある `Link`（一覧のリスト・まとめ表示のカード、まとめ表示のリスト名）で、先読みは骨組みまでになり、ページの読み込み（Laravel への送信・期限の延長）は押してから行う（確かめた、D-148）。`loading.tsx` を外すときは `prefetch={false}` に戻す。
+- 前の画面へ戻る「←」（`components/BackLink.tsx`）と、SC-06・SC-09 の保存後の戻りは、`lib/backNavigation.ts` の `goBackTo` を使う（D-146）。ひとつ前の履歴が行き先と同じなら（Navigation API で調べる）、`history.back()` で手元に残った画面をすぐ出す。戻った後の読み直しは、戻った画面が行う（D-148 の使い回しと同じ）。違うとき・調べられないときは今までどおり `push`・`replace` で移り、`useLinkStatus` で待つ間「←」の矢印を点滅させる。画面の状態を受け取った内容で始める部品は、新しい内容が届いたら取り込む（`ListDetail` は `list` が変わったら `applyRemoteList`。自分の保存の途中なら、終わってから読み直す）。
+- 一度開いた画面の使い回し（D-148、利用者の指示）：`next.config.ts` の `staleTimes.dynamic` で30分、開いた画面をメモリに残し、移る・戻る・進むで押した瞬間に出す。ページは描くたびに `crypto.randomUUID()` の印（renderId）を作って渡し、`lib/pageReuse.ts` の `useReusedRender` で使い回した画面かを見分けて、出した直後に裏で読み直す。`router.refresh()` は手元に残したほかの画面も全部捨てるので、よく行き来する SC-05（`OwnListIndex`、API-05・65）・SC-07 と SC-20（`ListDetail`、`useRemoteListSync` の戻り値に `userActivity: true`）は API で中身だけを読み直して取り込み、そのほかのデータを読む画面には `components/RefreshWhenReused`（`router.refresh()`）を置く。`ListDetail` は使い回したとき、`features/lists/listSnapshot.ts` の最後に見ていた状態から始める（足した持ち物・付けたチェックが一瞬消えて見えないように）。読み直しで部品を作り直さないよう、SC-07 の `ListDetail` とまとめ表示の入れ物の key はリストの ID だけにし、`ListForm` は `updated_at`、`GroupingEditor` は `grouping_revision` で作り直す（古い値を保存しない）。中身が届くまでの画面は `app/lists/[listId]/(list)/loading.tsx`（ルートグループで SC-06・SC-09 を包まない）と `app/combined/[viewId]/loading.tsx` で、押したリンクから受け取った名前（`lib/openingTitle.ts`、リンクの onClick で覚える。まとめ表示はリストの数も）を本物の見出しと同じ位置に出し、持ち物の場所には何も出さない（灰色の仮の行・アイコン・点滅は使わない、利用者の指示）。まとめ表示の分割表示（2件）では、本物と同じく名前を「←」の行に小さく出す（`useCombinedLayout` の覚えた表示で決める、D-125）。ログイン・ログアウト・会員登録・退会の後は `lib/reloadTo.ts` でページを読み込み直し、前の人の画面をメモリに残さない。
 
 ## API通信
 
