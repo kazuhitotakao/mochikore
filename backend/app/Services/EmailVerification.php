@@ -48,19 +48,24 @@ class EmailVerification
 
     /**
      * API-23：署名と期限は signed:relative ミドルウェアで確かめた後に呼ぶ。
+     * 本人はログインではなくリンクの id・hash で決める（D-137。ほかの人がログインしているブラウザで開いても、リンクの本人を認証する）。
      * 登録のときに覚えた招待リンクの文字（D-121）があれば返す。認証済みの人がもう一度開いたときは null。
      */
-    public function verify(User $user, string $id, string $hash): ?string
+    public function verify(string $id, string $hash): ?string
     {
-        return DB::transaction(function () use ($user, $id, $hash) {
-            // D-44：定期削除との前後を確定させ、削除済みの本人を認証成功として返さない。
-            $account = User::whereKey($user->id)->lockForUpdate()->first()
-                ?? throw new ApiException(ApiErrorCode::Unauthenticated, 'ログインしてください。');
+        // 数字でない id は MySQL が数値に読み替えて別の人に当たりうるので、探す前に断る
+        if (! ctype_digit($id)) {
+            throw $this->linkInvalid();
+        }
 
-            // 別の利用者のリンクも、不正なリンクと同じ応答にする
+        return DB::transaction(function () use ($id, $hash) {
+            // D-44：定期削除との前後を確定させ、削除済みの本人を認証成功として返さない。
+            $account = User::whereKey($id)->lockForUpdate()->first() ?? throw $this->linkInvalid();
+
+            // 登録した後にアドレスが変わったリンクも、不正なリンクと同じ応答にする
             if (! hash_equals((string) $account->getKey(), $id)
                 || ! hash_equals(sha1($account->getEmailForVerification()), $hash)) {
-                throw new ApiException(ApiErrorCode::LinkInvalid, 'リンクの有効期限が切れているか、無効です。');
+                throw $this->linkInvalid();
             }
 
             if ($account->hasVerifiedEmail()) {
@@ -98,6 +103,11 @@ class EmailVerification
             'expires' => $signed['expires'],
             'signature' => $signed['signature'],
         ]);
+    }
+
+    private function linkInvalid(): ApiException
+    {
+        return new ApiException(ApiErrorCode::LinkInvalid, 'リンクの有効期限が切れているか、無効です。');
     }
 
     private function startInterval(User $user): void

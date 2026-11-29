@@ -64,8 +64,10 @@ export function RegisterForm({ currentPath, loginHref, inviteToken }: Props) {
         body: inviteToken ? { ...body, invite_token: inviteToken } : body,
       });
       // 移動が終わるまで送信中のままにして、二重送信を防ぐ。
-      // 招待リンクから来た人には、認証の後に招待されたリストへ進むことを案内する（SC-04）
-      router.replace(inviteToken ? "/verify-email?invited=1" : "/verify-email");
+      // D-121・D-137：招待リンクから来た人は、待ちの画面（SC-04）が認証を見つけた後に招待の画面へ進めるよう、招待を引き継ぐ
+      router.replace(
+        inviteToken ? `/verify-email?invite=${inviteToken}` : "/verify-email",
+      );
     } catch (error) {
       const serverErrors =
         error instanceof ApiError && error.code === "validation_error"
