@@ -1571,12 +1571,14 @@ export function ListDetail({
         {renderItems(groupId, shownItems)}
         {groupId === null && (
           // 利用者の指示で、空の未分類にも追加の行を残す。未保存の行は件数に含めない。
-          // D-134：追加欄はふだん閉じ、「＋」で開く。持ち物が0件のリストを開いたときだけ開いて始める
+          // D-134：追加欄はふだん閉じ、一覧の下の空きを押すと開く。
+          // D-142（利用者の指示）：見える持ち物がないとき（0件・すべてチェック済みで隠している）は出したままにする。
+          // グループをたたんで見えないだけのときは含めない（visibleItems はたたんだグループの中も数える）
           <AddItemRow
             ref={addItemRow}
             listId={list.id}
             onAdded={handleAdded}
-            defaultOpen={items.length === 0}
+            pinned={visibleItems.length === 0}
             // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く
             trailing={combined ? savedItemsButton : undefined}
           />
@@ -1757,6 +1759,10 @@ export function ListDetail({
                     onCheckedItemsDeleted={(itemIds, result) =>
                       handleBulkDeleted(itemIds, [], result)
                     }
+                    // D-142：「持ち物を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
+                    allItemIds={items.map((item) => item.id)}
+                    allGroupIds={groups.map((group) => group.id)}
+                    onAllDeleted={handleBulkDeleted}
                     saving={reordering || groupChecking !== undefined}
                     canSelectToDelete={items.length > 0 || groups.length > 0}
                     onSelectToDelete={() => setSelectingMode(true)}

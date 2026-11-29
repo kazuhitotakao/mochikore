@@ -1,0 +1,69 @@
+"use client";
+
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type Ref,
+} from "react";
+
+export type GrowingTextareaProps = Omit<
+  ComponentProps<"textarea">,
+  "ref" | "value" | "rows"
+> & {
+  ref?: Ref<HTMLTextAreaElement | null>;
+  value: string;
+};
+
+// 中身の高さに合わせる。枠の太さ（offsetHeight と clientHeight の差）も足す
+function fitHeight(field: HTMLTextAreaElement | null) {
+  if (!field) return;
+  field.style.height = "auto";
+  field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+}
+
+/**
+ * D-141・D-142：書いた行の分だけ高さが伸びる入力欄（1行から始める）。持ち物のメモの欄と名前の欄で使う。
+ * 長い文も折り返して全部見えるようにする（1行の欄だと、スマホでは横に流れて見えなくなるため）。
+ */
+export function GrowingTextarea({
+  ref,
+  value,
+  className = "",
+  ...props
+}: GrowingTextareaProps) {
+  const own = useRef<HTMLTextAreaElement | null>(null);
+
+  // 入力のたびと、見た目（枠の有無・余白）が変わったとき
+  useLayoutEffect(() => fitHeight(own.current), [value, className]);
+
+  // 画面を回した・幅が変わったときも、折り返しが変わるので合わせ直す
+  useEffect(() => {
+    const field = own.current;
+    if (!field || typeof ResizeObserver === "undefined") return;
+    let width = field.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (field.clientWidth === width) return;
+      width = field.clientWidth;
+      fitHeight(field);
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <textarea
+      {...props}
+      ref={(node) => {
+        own.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      }}
+      rows={1}
+      value={value}
+      // iPhone で拡大されないよう、文字の大きさ「小」でも16px（D-135）
+      className={`block w-full resize-none overflow-hidden text-base large:text-lg ${className}`}
+    />
+  );
+}
