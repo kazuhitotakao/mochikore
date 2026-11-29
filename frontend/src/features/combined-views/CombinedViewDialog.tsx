@@ -10,8 +10,6 @@ import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
 import { firstErrors, type FieldErrors } from "@/features/auth/validation";
-import { RemainingCount } from "@/features/lists/ListForm";
-import { titleLength } from "@/features/lists/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { CombinedView, PackingListSummary } from "@/types/api";
@@ -211,8 +209,8 @@ export function CombinedViewDialog({
           </p>
         )}
 
-        {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
-        <div className="group/field">
+        {/* D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput） */}
+        <div>
           <label htmlFor={`${ID_PREFIX}name`} className="mb-1 block font-bold">
             名前
           </label>
@@ -222,7 +220,7 @@ export function CombinedViewDialog({
             type="text"
             value={shownName}
             disabled={sending}
-            aria-describedby={`${ID_PREFIX}name-count ${ID_PREFIX}name-error`}
+            aria-describedby={`${ID_PREFIX}name-error`}
             aria-invalid={Boolean(fieldErrors.errors.name)}
             onChange={(event) => {
               setName(event.target.value);
@@ -230,12 +228,6 @@ export function CombinedViewDialog({
               fieldErrors.clear("name");
             }}
             className="field w-full"
-          />
-          <RemainingCount
-            id={`${ID_PREFIX}name-count`}
-            max={COMBINED_VIEW_NAME_MAX_LENGTH}
-            length={titleLength(shownName)}
-            className="invisible group-focus-within/field:visible"
           />
           <FieldError
             id={`${ID_PREFIX}name-error`}

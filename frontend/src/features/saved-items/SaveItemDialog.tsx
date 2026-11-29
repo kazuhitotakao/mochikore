@@ -13,8 +13,7 @@ import {
   validateCategory,
   validateSavedItemName,
 } from "@/features/lists/validation";
-import { RemainingCount } from "@/features/lists/ListForm";
-import { ITEM_NAME_MAX_LENGTH, titleLength } from "@/features/lists/validation";
+import { ITEM_NAME_MAX_LENGTH } from "@/features/lists/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { Category, PackingListItem, SavedItem } from "@/types/api";
@@ -122,8 +121,8 @@ export function SaveItemDialog({
           </p>
         )}
 
-        {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
-        <div className="group/field">
+        {/* D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput） */}
+        <div>
           <label htmlFor="name" className="mb-1 block font-bold">
             項目名
           </label>
@@ -132,19 +131,13 @@ export function SaveItemDialog({
             id="name"
             type="text"
             value={name}
-            aria-describedby="name-count name-error"
+            aria-describedby="name-error"
             aria-invalid={Boolean(fieldErrors.errors.name)}
             onChange={(event) => {
               setName(event.target.value);
               fieldErrors.clear("name");
             }}
             className="field w-full"
-          />
-          <RemainingCount
-            id="name-count"
-            max={ITEM_NAME_MAX_LENGTH}
-            length={titleLength(name)}
-            className="invisible group-focus-within/field:visible"
           />
           <FieldError id="name-error" message={fieldErrors.errors.name} />
         </div>

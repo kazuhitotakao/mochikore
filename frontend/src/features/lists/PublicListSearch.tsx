@@ -11,14 +11,12 @@ import {
   trimLikeLaravel,
 } from "@/features/auth/validation";
 import type { Category } from "@/types/api";
-import { RemainingCount } from "./ListForm";
 import {
   KEYWORD_MAX_LENGTH,
   publicListHref,
   validateKeyword,
   type PublicListSort,
 } from "./publicSearch";
-import { titleLength } from "./validation";
 
 const FIELDS = ["keyword", "category_id"] as const;
 
@@ -83,8 +81,8 @@ export function PublicListSearch({
           {serverMessage ?? otherError}
         </p>
       )}
-      {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
-      <div className="group/field">
+      {/* D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput） */}
+      <div>
         <label htmlFor="keyword" className="mb-1 block font-bold">
           リスト名で探す
         </label>
@@ -94,19 +92,13 @@ export function PublicListSearch({
           type="search"
           value={keyword}
           disabled={pending}
-          aria-describedby="keyword-count keyword-error"
+          aria-describedby="keyword-error"
           aria-invalid={Boolean(errors.keyword)}
           onChange={(event) => {
             setKeyword(event.target.value);
             setErrors((current) => ({ ...current, keyword: undefined }));
           }}
           className="field w-full"
-        />
-        <RemainingCount
-          id="keyword-count"
-          max={KEYWORD_MAX_LENGTH}
-          length={titleLength(keyword)}
-          className="invisible group-focus-within/field:visible"
         />
         <FieldError id="keyword-error" message={errors.keyword} />
       </div>

@@ -7,6 +7,11 @@ import {
   type ComponentProps,
   type Ref,
 } from "react";
+import {
+  COUNTER_WRAPPER,
+  joinIds,
+  useCharCounter,
+} from "@/components/CharCounter";
 import { useCharLimit } from "@/components/useCharLimit";
 
 export type GrowingTextareaProps = Omit<
@@ -35,6 +40,7 @@ export function GrowingTextarea({
   value,
   maxChars,
   className = "",
+  "aria-describedby": describedBy,
   onChange,
   onCompositionStart,
   onCompositionEnd,
@@ -46,6 +52,8 @@ export function GrowingTextarea({
     onCompositionStart,
     onCompositionEnd,
   });
+  // D-145：上限があれば、上限の80%から入力中だけ欄の中の右下に文字数を出す。最後の行の右に空きがなければ右を空ける
+  const count = useCharCounter({ value, max: maxChars, kind: "growing" });
 
   // 入力のたびと、見た目（枠の有無・余白）が変わったとき
   useLayoutEffect(() => fitHeight(own.current), [value, className]);
@@ -64,19 +72,29 @@ export function GrowingTextarea({
     return () => observer.disconnect();
   }, []);
 
-  return (
+  const textarea = (
     <textarea
       {...props}
       {...limit}
       ref={(node) => {
         own.current = node;
+        count.attachField(node);
         if (typeof ref === "function") ref(node);
         else if (ref) ref.current = node;
       }}
       rows={1}
       value={value}
+      aria-describedby={joinIds(describedBy, count.describedBy)}
       // iPhone で拡大されないよう、文字の大きさ「小」でも16px（D-135）
       className={`block w-full resize-none overflow-hidden text-base large:text-lg ${className}`}
     />
+  );
+  if (maxChars === undefined) return textarea;
+
+  return (
+    <span className={COUNTER_WRAPPER}>
+      {textarea}
+      {count.counter}
+    </span>
   );
 }

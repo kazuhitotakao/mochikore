@@ -1,7 +1,6 @@
 import { FieldError } from "@/components/FieldError";
 import { LimitedInput } from "@/components/LimitedInput";
-import { RemainingCount } from "./ListForm";
-import { DISPLAY_NAME_MAX_LENGTH, titleLength } from "./validation";
+import { DISPLAY_NAME_MAX_LENGTH } from "./validation";
 
 type Props = {
   id: string;
@@ -37,11 +36,10 @@ export function DisplayNameField({
 }: Props) {
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
-  const countId = `${id}-count`;
 
   return (
-    // D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field）
-    <div className="group/field">
+    // D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput）
+    <div>
       {!labelledBy && (
         <label htmlFor={id} className="mb-1 block font-bold">
           {label}
@@ -58,15 +56,9 @@ export function DisplayNameField({
         autoFocus={autoFocus}
         aria-labelledby={labelledBy}
         aria-invalid={error ? true : undefined}
-        aria-describedby={`${error ? `${errorId} ` : ""}${hintId} ${countId}`}
+        aria-describedby={`${error ? `${errorId} ` : ""}${hintId}`}
         onChange={(event) => onChange(event.target.value)}
         className="field w-full"
-      />
-      <RemainingCount
-        id={countId}
-        max={DISPLAY_NAME_MAX_LENGTH}
-        length={titleLength(value)}
-        className="invisible group-focus-within/field:visible"
       />
       <FieldError id={errorId} message={error} />
       <p id={hintId} className="mt-1 text-sm text-muted">

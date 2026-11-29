@@ -15,8 +15,6 @@ import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import type { GroupCheckMode } from "@/types/api";
 import { CheckModeField } from "./CheckModeField";
-import { RemainingCount } from "@/features/lists/ListForm";
-import { titleLength } from "@/features/lists/validation";
 import { GROUP_NAME_MAX_LENGTH, validateGroupName } from "./validation";
 
 type Props = {
@@ -49,7 +47,6 @@ export function GroupNameDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const inputId = useId();
-  const countId = useId();
   const errorId = useId();
   const checkModeName = useId();
   const [name, setName] = useState(initialName);
@@ -87,9 +84,9 @@ export function GroupNameDialog({
         <h2 id={titleId} className="text-lg font-bold">
           {title}
         </h2>
-        {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field）。
+        {/* D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput）。
             開いたときはカーソルを置かない（ダイアログそのものに置く） */}
-        <div className="group/field">
+        <div>
           <label htmlFor={inputId} className="mb-1 block font-bold">
             グループ名
           </label>
@@ -99,18 +96,12 @@ export function GroupNameDialog({
             type="text"
             value={name}
             aria-invalid={Boolean(error)}
-            aria-describedby={`${countId} ${errorId}`}
+            aria-describedby={errorId}
             onChange={(event) => {
               setName(event.target.value);
               setError(null);
             }}
             className="field w-full"
-          />
-          <RemainingCount
-            id={countId}
-            max={GROUP_NAME_MAX_LENGTH}
-            length={titleLength(name)}
-            className="invisible group-focus-within/field:visible"
           />
           <FieldError id={errorId} message={error ?? undefined} />
         </div>

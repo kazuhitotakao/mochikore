@@ -18,9 +18,7 @@ import type { Category, PackingList, PackingListDetail } from "@/types/api";
 import {
   DESCRIPTION_MAX_LENGTH,
   TITLE_MAX_LENGTH,
-  descriptionLength,
   normalizeDescription,
-  titleLength,
   validateCategory,
   validateDescription,
   validateTitle,
@@ -285,8 +283,8 @@ export function ListForm({
         </p>
       )}
 
-      {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
-      <div className="group/field">
+      {/* D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput） */}
+      <div>
         <label htmlFor="title" className="mb-1 block font-bold">
           リスト名（必須）
         </label>
@@ -297,19 +295,13 @@ export function ListForm({
           type="text"
           value={title}
           disabled={busy}
-          aria-describedby="title-count title-error"
+          aria-describedby="title-error"
           aria-invalid={Boolean(fieldErrors.errors.title)}
           onChange={(event) => {
             setTitle(event.target.value);
             fieldErrors.clear("title");
           }}
           className="field w-full"
-        />
-        <RemainingCount
-          id="title-count"
-          max={TITLE_MAX_LENGTH}
-          length={titleLength(title)}
-          className="invisible group-focus-within/field:visible"
         />
         <FieldError id="title-error" message={fieldErrors.errors.title} />
       </div>
@@ -356,7 +348,7 @@ export function ListForm({
         />
       </fieldset>
 
-      <div className="group/field">
+      <div>
         <label htmlFor="description" className="mb-1 block font-bold">
           説明文（任意）
         </label>
@@ -367,19 +359,13 @@ export function ListForm({
           rows={4}
           value={description}
           disabled={busy}
-          aria-describedby="description-count description-error"
+          aria-describedby="description-error"
           aria-invalid={Boolean(fieldErrors.errors.description)}
           onChange={(event) => {
             setDescription(event.target.value);
             fieldErrors.clear("description");
           }}
           className="field w-full"
-        />
-        <RemainingCount
-          id="description-count"
-          max={DESCRIPTION_MAX_LENGTH}
-          length={descriptionLength(description)}
-          className="invisible group-focus-within/field:visible"
         />
         <FieldError
           id="description-error"
@@ -449,34 +435,6 @@ export function ListForm({
       <PublishConfirmDialog visibility={visibility} />
       <RefreshConfirmDialog visibility={visibility} />
     </form>
-  );
-}
-
-// SC-06-3・5：入力した文字数。入力欄の maxLength は UTF-16 で数えて絵文字を多く数えるので使わない（C-01）。
-// SC-05-6 の複製の名前（D-116）など、文字数の上限がある欄で同じものを使う。
-// D-143（利用者の指示）：欄の右下に小さめの文字で「入力した文字数/上限」（1/100 など）を出し、入力のたびに変える。
-// ふだんは灰色、上限に達したら赤。入力中（カーソルがある間）だけ見せるよう、呼び出し側が入力欄を group/field で包み、
-// className に invisible group-focus-within/field:visible を渡す。場所はいつも空けておき、カーソルが外れたときに
-// 下のボタンがずれて押せなくなるのを防ぐ（いつも出すときは className を省く）
-export function RemainingCount({
-  id,
-  max,
-  length,
-  className = "",
-}: {
-  id: string;
-  max: number;
-  length: number;
-  className?: string;
-}) {
-  return (
-    <p
-      id={id}
-      className={`mt-1 text-right text-xs tabular-nums ${length >= max ? "text-danger" : "text-muted"} ${className}`}
-    >
-      <span className="sr-only">文字数</span>
-      {length}/{max}
-    </p>
   );
 }
 

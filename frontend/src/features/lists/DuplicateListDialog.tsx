@@ -13,13 +13,7 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { PackingList } from "@/types/api";
 import { ITEM_LIMIT_MESSAGE } from "./itemErrors";
-import { RemainingCount } from "./ListForm";
-import {
-  copyTitle,
-  TITLE_MAX_LENGTH,
-  titleLength,
-  validateTitle,
-} from "./validation";
+import { copyTitle, TITLE_MAX_LENGTH, validateTitle } from "./validation";
 
 const FIELDS = ["title"] as const;
 // 同じ画面のほかの入力欄と id が重ならないよう、エラーで移すカーソルの先に付ける
@@ -131,8 +125,8 @@ export function DuplicateListDialog({
           </p>
         )}
 
-        {/* D-143：上限を超える文字は入らない。入力中だけ文字数（1/100 の形）を出す（group/field） */}
-        <div className="group/field">
+        {/* D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput） */}
+        <div>
           <label htmlFor={`${ID_PREFIX}title`} className="mb-1 block font-bold">
             新しいリストの名前
           </label>
@@ -142,19 +136,13 @@ export function DuplicateListDialog({
             type="text"
             value={name}
             disabled={sending}
-            aria-describedby={`${ID_PREFIX}title-count ${ID_PREFIX}title-error`}
+            aria-describedby={`${ID_PREFIX}title-error`}
             aria-invalid={Boolean(fieldErrors.errors.title)}
             onChange={(event) => {
               setName(event.target.value);
               fieldErrors.clear("title");
             }}
             className="field w-full"
-          />
-          <RemainingCount
-            id={`${ID_PREFIX}title-count`}
-            max={TITLE_MAX_LENGTH}
-            length={titleLength(name)}
-            className="invisible group-focus-within/field:visible"
           />
           <FieldError
             id={`${ID_PREFIX}title-error`}
