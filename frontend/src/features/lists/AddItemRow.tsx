@@ -45,6 +45,9 @@ type Props = {
   trailing?: ReactNode;
 };
 
+// D-134：欄外を押して離したときに、指がこれ以上動いていたらタップではなくスクロールなどと見なす
+const TAP_SLOP_PX = 10;
+
 // D-134：押した瞬間に、メニュー・スワイプで開いた行・入力中の欄が開いていたか。
 // 開いていたら、空きを押してもそれを閉じるだけにして、追加欄は開かない（外を押して閉じる操作と取り違えない）
 function somethingIsOpen(): boolean {
@@ -102,21 +105,46 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   const [memoFocused, setMemoFocused] = useState(false);
 
   useEffect(() => {
-    function blurOutside(event: PointerEvent) {
+    // 欄外のタップをブラウザの標準フォーカス移動だけに任せず、onBlurでの保存につなぐ（iPhone はほかを押しても
+    // カーソルを外さない）。D-141：名前の欄とメモの欄の間のタップは欄外にしない。
+    // D-134：指を置いた瞬間ではなく、動かさずに離したときだけ欄外のタップと見なす。入力中に一覧をなぞって
+    // スクロールしたときに閉じると、スクロールの途中で欄が縮みキーボードも下がって、表示の位置が飛ぶため
+    let start: { pointerId: number; x: number; y: number } | null = null;
+    function editorFocused(): HTMLElement | null {
       const active = document.activeElement;
-      // 欄外のタップをブラウザの標準フォーカス移動だけに任せず、onBlurでの保存につなぐ。
-      // D-141：名前の欄とメモの欄の間のタップは欄外にしない
-      if (
-        (active === inputRef.current || active === memoRef.current) &&
-        active instanceof HTMLElement &&
+      return (active === inputRef.current || active === memoRef.current) &&
+        active instanceof HTMLElement
+        ? active
+        : null;
+    }
+    function rememberOutside(event: PointerEvent) {
+      start =
+        editorFocused() &&
         event.target instanceof Node &&
         !groupRef.current?.contains(event.target)
-      ) {
-        active.blur();
-      }
+          ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+          : null;
     }
-    document.addEventListener("pointerdown", blurOutside, true);
-    return () => document.removeEventListener("pointerdown", blurOutside, true);
+    function blurOnTap(event: PointerEvent) {
+      if (!start || event.pointerId !== start.pointerId) return;
+      const moved =
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) >
+        TAP_SLOP_PX;
+      start = null;
+      if (!moved) editorFocused()?.blur();
+    }
+    // ブラウザがスクロールを始めたときは pointercancel が来る
+    function forget() {
+      start = null;
+    }
+    document.addEventListener("pointerdown", rememberOutside, true);
+    document.addEventListener("pointerup", blurOnTap, true);
+    document.addEventListener("pointercancel", forget, true);
+    return () => {
+      document.removeEventListener("pointerdown", rememberOutside, true);
+      document.removeEventListener("pointerup", blurOnTap, true);
+      document.removeEventListener("pointercancel", forget, true);
+    };
   }, []);
 
   // D-134：メニューなどを閉じる処理（document の pointerdown）より先に、押した瞬間の状態を覚える。

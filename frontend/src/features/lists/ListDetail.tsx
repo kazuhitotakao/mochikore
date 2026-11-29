@@ -55,6 +55,7 @@ import type {
   PackingListItem,
 } from "@/types/api";
 import type { RealtimeConfig } from "@/lib/realtime/types";
+import { isScreenKeyboardOpen } from "@/lib/screenKeyboard";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
 import { GroupSection } from "./GroupSection";
@@ -605,17 +606,22 @@ export function ListDetail({
     };
   }, []);
 
-  // D-134：指で操作する端末で文字の入力欄にカーソルがある間だけ、画面の下の帯を隠す（SC-07 だけ）
+  // D-134：指で操作する端末で、文字の入力欄にカーソルがある間と、画面のキーボードが出ている間は、画面の下の帯を隠す（SC-07 だけ）。
+  // キーボードが下がり切るまで出さないのは、iPhone では閉じかけの間、固定した帯が見えている範囲からずれて一覧の途中に描かれるため。
+  // iPhone の Safari は、カーソルのある欄を消したとき（Enter で確定・空の Enter で閉じる）にカーソルが外れた合図（focusout）を
+  // 出さないので、キーボードの出入り（visualViewport の大きさ）でも読み直す
   const isCombined = Boolean(combined);
   useEffect(() => {
     if (isCombined) return;
     const touch = window.matchMedia("(pointer: coarse)");
+    const viewport = window.visualViewport;
     function update() {
       const active = document.activeElement;
       setTypingOnTouch(
         touch.matches &&
           ((active instanceof HTMLInputElement && active.type === "text") ||
-            active instanceof HTMLTextAreaElement),
+            active instanceof HTMLTextAreaElement ||
+            (viewport !== null && isScreenKeyboardOpen(viewport))),
       );
     }
     // カーソルが外れた瞬間は、次の行き先がまだ決まっていないので、描き直しの前に読み直す
@@ -624,9 +630,11 @@ export function ListDetail({
     }
     document.addEventListener("focusin", update);
     document.addEventListener("focusout", updateLater);
+    viewport?.addEventListener("resize", update);
     return () => {
       document.removeEventListener("focusin", update);
       document.removeEventListener("focusout", updateLater);
+      viewport?.removeEventListener("resize", update);
     };
   }, [isCombined]);
 
