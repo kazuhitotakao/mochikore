@@ -28,7 +28,7 @@ type Props = {
 
 /**
  * 公開リスト詳細（SC-11）と限定公開のリスト（SC-18）の本文と画面下（F-33、D-118）。
- * ふだんは「選んで取り込む」と「自分用にコピー」。選んでいる間は「n件選択中」「やめる」「自分のリストへ」。
+ * ふだんは「選んで取り込む」と「自分用にコピー」。選んでいる間は「n件選択中」「キャンセル」「自分のリストへ」。
  */
 export function PublicListView({
   list,
@@ -131,7 +131,8 @@ export function PublicListView({
             </p>
           )}
           {selecting ? (
-            // SC-11-8：選んだ件数と「やめる」「自分のリストへ」。0件のときは先へ進めない
+            // SC-11-8：選んだ件数と「キャンセル」「自分のリストへ」。0件のときは先へ進めない。
+            // 選ぶ表示を終えるボタンも、取りやめる操作として「キャンセル」にそろえる（D-73、利用者の指示）
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <p role="status">{orderedIds.length}件選択中</p>
               <div className="ml-auto flex shrink-0 gap-3">
@@ -141,7 +142,7 @@ export function PublicListView({
                   disabled={importing !== null}
                   className="btn-outline"
                 >
-                  やめる
+                  キャンセル
                 </button>
                 <button
                   type="button"
