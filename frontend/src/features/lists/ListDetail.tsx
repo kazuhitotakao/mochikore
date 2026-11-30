@@ -125,6 +125,9 @@ const SHOW_CHECKED_SWITCH_ID = "show-checked-switch";
 // ItemRow が持ち物のドラッグに持たせる、どのグループの持ち物か
 type ItemSortData = { groupId: number | null };
 
+// D-152（利用者の指示）：持ち物を未分類の持ち物の真ん中に重ねてから、グループにする相手にするまで待つ長さ
+const COMBINE_DWELL_MS = 500;
+
 /**
  * D-98：グループの見出しを動かしているときは、ほかのグループの区切りと入れ替える（未分類は最後のまま）。
  * 持ち物を動かしているときは、指やマウスがあるグループの中でいちばん近い持ち物を相手にする。
@@ -331,8 +334,11 @@ export function ListDetail({
   const [itemDropAllowed, setItemDropAllowed] = useState(false);
   const [itemPreview, setItemPreview] = useState<ItemDragPreview | null>(null);
   const itemPreviewRef = useRef<ItemDragPreview | null>(null);
-  // D-111：持ち物を重ねている未分類の持ち物。離すとこの持ち物の名前のグループになる
+  // D-111：持ち物を重ねている未分類の持ち物。離すとこの持ち物の名前のグループになる。
+  // D-152：重ねてから待つ間（combineDwell）はまだ相手にしない。離したときに読むので ref にも持つ
   const [combineTargetId, setCombineTargetId] = useState<number | null>(null);
+  const combineTargetRef = useRef<number | null>(null);
+  const combineDwell = useRef<{ id: number; timer: number } | null>(null);
   // F-35：リスト名・説明・カテゴリーは、共同編集の所有者が変えるとメンバーの画面でも変わるので、状態として持つ
   const [meta, setMeta] = useState({
     title: initial.title,
@@ -1030,14 +1036,44 @@ export function ListDetail({
     setItemPreview(preview);
   }
 
-  // D-111：重ねている相手を、緑の枠で示すために画面の状態へ移す
+  function setCombineTarget(id: number | null) {
+    combineTargetRef.current = id;
+    setCombineTargetId(id);
+  }
+
+  function cancelCombineDwell() {
+    if (combineDwell.current) window.clearTimeout(combineDwell.current.timer);
+    combineDwell.current = null;
+  }
+
+  // D-111：重ねている相手を、緑の枠で示すために画面の状態へ移す。
+  // D-152（利用者の指示）：行の真ん中に重ねてから0.5秒たつまでは相手にしない（通り過ぎただけでグループにならないように）。
+  // 待つ間は印を出さず、周りの行も動かさない。その間に離したら、今までどおり並べ替えとして扱う（今見えている位置に置く）
   function handleDragMove({ collisions }: DragMoveEvent) {
-    setCombineTargetId(combineTargetOf(collisions));
+    const hovered = combineTargetOf(collisions);
+    // 同じ持ち物に重ねたまま（相手にした後・待っている間）なら何もしない。外れたら待つのをやめる
+    if (
+      hovered !== null &&
+      (hovered === combineTargetRef.current ||
+        hovered === combineDwell.current?.id)
+    )
+      return;
+    cancelCombineDwell();
+    if (combineTargetRef.current !== null) setCombineTarget(null);
+    if (hovered === null) return;
+    combineDwell.current = {
+      id: hovered,
+      timer: window.setTimeout(() => {
+        combineDwell.current = null;
+        setCombineTarget(hovered);
+      }, COMBINE_DWELL_MS),
+    };
   }
 
   function clearDragState() {
     setItemDropAllowed(false);
-    setCombineTargetId(null);
+    cancelCombineDwell();
+    setCombineTarget(null);
     itemPreviewRef.current = null;
     setItemPreview(null);
     setDraggingItemId(null);
@@ -1045,16 +1081,12 @@ export function ListDetail({
   }
 
   // 仮表示は保存済みitemsと分け、Esc・対象外へのドロップでは通信せず元へ戻す。
-  async function handleDragEnd({
-    active,
-    over,
-    activatorEvent,
-    collisions,
-  }: DragEndEvent) {
+  async function handleDragEnd({ active, over, activatorEvent }: DragEndEvent) {
     const current = applyItemDragPreview(items, itemPreviewRef.current);
+    // D-152：0.5秒待って相手にした持ち物だけ。待つ間に離したときは並べ替え
     const combineWith = isSectionId(active.id)
       ? null
-      : combineTargetOf(collisions);
+      : combineTargetRef.current;
     clearDragState();
     // D-111：未分類の持ち物の真ん中で離したら、並べ替えずにその持ち物をグループにする
     if (combineWith !== null) {
