@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import {
   expectedVisibleHeight,
   isScreenKeyboardOpen,
@@ -37,6 +38,10 @@ function neededHeight(area: HTMLElement | null): number {
  * D-134（2026-11-30、利用者の報告）：iPhone の Safari はキーボードが出きってから大きさを知らせるので、待つと出きった瞬間に
  * 上下が一気に縮んでちらつく。指の端末で文字の欄にカーソルが入ったら、前にキーボードが出ていたときの見えている高さで先に縮め、
  * 届いたら合わせ直す。
+ * 閉じるときも同じで、Safari は閉じきってから知らせる。文字の欄からカーソルが外れたら、知らせを待たずに元へ戻す
+ * （待つと、閉じる間じゅう上下とも細く縮んだ画面が出て、閉じきった瞬間にもう一度変わる）。
+ * 画面の高さと「どちらを広げるか」は同じコマで変える。高さだけ先に変えると、上下とも細く縮んだ画面が1コマ出て
+ * 「パパッ」と2回変わって見える（利用者の報告）。
  */
 export function useKeyboardFit(
   active: boolean,
@@ -59,21 +64,32 @@ export function useKeyboardFit(
       rootElement.style.removeProperty("--split-viewport-height");
     };
 
+    // 広げるリストは、高さを変えたのと同じコマで描き直す（描き直しが次のコマに回ると、途中の画面が1コマ出る）。
+    // ここは requestAnimationFrame の中なので、flushSync を使える
+    let shownPane: number | null = null;
+    const expand = (pane: number | null) => {
+      if (pane === shownPane) return;
+      shownPane = pane;
+      flushSync(() => setExpandedPane(pane));
+    };
+
     const update = () => {
       frame = null;
-      const open = isScreenKeyboardOpen(viewport);
       const expected = expectedVisibleHeight();
       const focused = document.activeElement;
+      const typing = isTextField(focused);
+      // キーボードがまだ出ていても、文字の欄からカーソルが外れたら閉じる途中なので、閉じたものとして扱う
+      const open = isScreenKeyboardOpen(viewport) && typing;
       const predicting =
         !open &&
         expected > 0 &&
         touch.matches &&
-        isTextField(focused) &&
+        typing &&
         rootElement.contains(focused) &&
         performance.now() - focusedAt < PREDICT_MS;
       if (!open && !predicting) {
         release();
-        setExpandedPane(null);
+        expand(null);
         return;
       }
       rootElement.style.setProperty(
@@ -88,14 +104,11 @@ export function useKeyboardFit(
       const areaElement = area.current;
       const room = (areaElement?.clientHeight ?? 0) - DIVIDER_PX;
       if (room >= neededHeight(areaElement)) {
-        setExpandedPane(null);
+        expand(null);
         return;
       }
-      const pane =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement.closest<HTMLElement>("[data-split-pane]")
-          : null;
-      setExpandedPane(pane ? Number(pane.dataset.splitPane) : null);
+      const pane = focused.closest<HTMLElement>("[data-split-pane]");
+      expand(pane ? Number(pane.dataset.splitPane) : null);
     };
 
     const schedule = () => {
