@@ -14,7 +14,11 @@ import {
   type Ref,
 } from "react";
 import { flushSync } from "react-dom";
-import { keepAboveKeyboard } from "@/lib/keepAboveKeyboard";
+import {
+  focusOnTapProps,
+  focusWithoutReveal,
+  keepAboveKeyboard,
+} from "@/lib/keepAboveKeyboard";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import type { PackingListItem } from "@/types/api";
@@ -173,10 +177,11 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   }, []);
 
   // D-134：空きを押したら、すぐ入力できるようにする。スマホでキーボードを出すには、押した操作の中で
-  // フォーカスを移す必要があるので、入力欄を描いてから（flushSync）同じ処理の中でフォーカスする
+  // フォーカスを移す必要があるので、入力欄を描いてから（flushSync）同じ処理の中でフォーカスする。
+  // 指の端末では Safari に画面を動かさせず、位置は keepAboveKeyboard が決める（onFocus）
   function openEditor() {
     flushSync(() => setOpen(true));
-    inputRef.current?.focus();
+    focusWithoutReveal(inputRef.current);
   }
 
   // D-134：指・マウスで押したときは、ほかに開いていたものがあれば閉じるだけにする。
@@ -277,11 +282,12 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
       return;
     }
     // 同じ入力欄を残すのでキーボードを閉じず、増えた行の下でも入力位置が見えるようにする。
-    // 指で操作する端末では、追加欄（名前とメモ）をキーボードのすぐ上に置く（keepAboveKeyboard）
+    // 指で操作する端末では、追加欄（名前とメモ）をキーボードのすぐ上に置く（keepAboveKeyboard）。
+    // パソコンは今までどおり欄が見える所までスクロールする（2つを続けて動かすと、2段階に動いて見えるため分ける）
     requestAnimationFrame(() => {
-      if (document.activeElement === inputRef.current) {
+      if (document.activeElement !== inputRef.current) return;
+      if (!keepAboveKeyboard(groupRef.current, true)) {
         inputRef.current?.scrollIntoView({ block: "nearest" });
-        keepAboveKeyboard(groupRef.current);
       }
     });
   }
@@ -420,6 +426,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             />
           </span>
           <ItemNameField
+            {...focusOnTapProps}
             ref={inputRef}
             id={nameId}
             value={name}
@@ -484,6 +491,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             メモ
           </label>
           <MemoField
+            {...focusOnTapProps}
             ref={memoRef}
             id={memoId}
             value={memo}

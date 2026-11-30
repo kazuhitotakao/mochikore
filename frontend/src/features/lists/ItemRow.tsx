@@ -11,7 +11,11 @@ import {
   type KeyboardEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { keepAboveKeyboard } from "@/lib/keepAboveKeyboard";
+import {
+  focusOnTapProps,
+  focusWithoutReveal,
+  keepAboveKeyboard,
+} from "@/lib/keepAboveKeyboard";
 import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useMenuPlacement } from "@/components/useMenuPlacement";
@@ -189,7 +193,8 @@ export function ItemRow({
     const field =
       target === "memo" ? memoFieldRef.current : nameFieldRef.current;
     if (!field) return;
-    field.focus();
+    // 指の端末では Safari に画面を動かさせず、位置は keepAboveKeyboard が1回で決める
+    focusWithoutReveal(field);
     // 続きを書けるよう、カーソルは文の最後に置く
     field.setSelectionRange(field.value.length, field.value.length);
     // iPhone で上がりすぎないよう、名前とメモの欄をキーボードのすぐ上に置く
@@ -359,6 +364,7 @@ export function ItemRow({
                 className="min-w-0 flex-1 pt-1 pb-2 dense:pt-0 large:pt-1.5"
               >
                 <ItemNameField
+                  {...focusOnTapProps}
                   ref={nameFieldRef}
                   value={draft}
                   maxChars={ITEM_NAME_MAX_LENGTH}
@@ -387,6 +393,7 @@ export function ItemRow({
                   </p>
                 )}
                 <MemoField
+                  {...focusOnTapProps}
                   ref={memoFieldRef}
                   value={memoDraft}
                   placeholder="メモを追加"
