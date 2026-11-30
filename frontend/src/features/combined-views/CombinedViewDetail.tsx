@@ -302,14 +302,18 @@ export function CombinedViewDetail({
           className="group/split flex flex-col gap-8 lg:grid lg:grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] lg:items-start lg:gap-x-6 split:min-h-0 split:flex-1 split:gap-0"
         >
           {lists.flatMap((list, index) => {
-            // D-125：キーボードの表示中に入力中のリストだけを広げるときは、もう一方を一時的に隠す（外さないので入力などは残る）
-            const concealed = expandedPane !== null && expandedPane !== index;
+            // D-125：キーボードの表示中に入力中のリストだけを広げるときは、もう一方を一時的に見出しだけにたたむ
+            // （どちらのリストに入力しているか分かるよう、見出しは残す。利用者の指示、D-134）。覚えた「たたむ」は変えず、
+            // 上下の高さの判断（useKeyboardFit の data-collapsed）にも使わない。外さないので入力などは残る
+            const keyboardCollapsed =
+              expandedPane !== null && expandedPane !== index;
+            const paneCollapsed = collapsedPanes[index] || keyboardCollapsed;
             // たたんだリストは見出しの高さだけにし、空いた分はもう一方が使う。開いているリストは比率（CSS 変数）の
             // とおりの高さにし、持ち物が少なくても縮めない（境界線を指どおりに動かすため、利用者の指示）。
             // 境界線で見出しの近くまで小さくできるので、最小は見出しの高さ（--pane-head、usePaneHead）にする。
             // 片方をたたんだときに残りを全部もう一方へ配るよう、伸びる割合は1以上の数（比率×1000）にする。
             // 境界線のダブルタップ・矢印キーで高さを一度に変えるとき（data-settling）だけ、伸びる割合を短く滑らかに変える
-            const sizing = collapsedPanes[index]
+            const sizing = paneCollapsed
               ? "split:flex-none"
               : `split:min-h-[var(--pane-head,2.5rem)] split:basis-0 split:motion-safe:group-data-settling/split:transition-[flex-grow] split:motion-safe:group-data-settling/split:duration-150 split:motion-safe:group-data-settling/split:ease-out ${index === 0 ? "split:grow-[calc(var(--split-top)*1000)]" : "split:grow-[calc(var(--split-bottom)*1000)]"}`;
             const pane = (
@@ -320,7 +324,7 @@ export function CombinedViewDetail({
                 data-split-pane={splittable ? index : undefined}
                 data-list-id={splittable ? list.id : undefined}
                 data-collapsed={collapsedPanes[index] ? "" : undefined}
-                className={`contents ${concealed ? "split:hidden" : "split:flex"} split:flex-col ${sizing}`}
+                className={`contents split:flex split:flex-col ${sizing}`}
               >
                 <CombinedPane
                   list={list}
@@ -328,8 +332,13 @@ export function CombinedViewDetail({
                   categories={categories}
                   realtime={realtime}
                   viewId={view.id}
-                  collapsed={collapsedLists.collapsed.has(list.id)}
-                  onToggleCollapsed={collapsedLists.toggle}
+                  collapsed={
+                    collapsedLists.collapsed.has(list.id) || keyboardCollapsed
+                  }
+                  // キーボードの間だけたたんだリストの矢印は、覚えた「たたむ」を変えない（押すとキーボードが閉じて元に戻る）
+                  onToggleCollapsed={
+                    keyboardCollapsed ? ignoreToggle : collapsedLists.toggle
+                  }
                   footer={footer}
                   split={splitActive}
                 />
@@ -444,6 +453,9 @@ type CombinedPaneProps = {
  * まとめ表示の1つのリスト（SC-07 と同じ ListDetail）。D-125：境界線で比率を覚えたとき・もう一方のリストを
  * たたんだときなど、このリストに関係のない変化では持ち物まで描き直さない（描き直しの間、境界線の動きが止まるため）
  */
+// D-134：キーボードの間だけ見出しにたたんだリストの矢印（覚えた「たたむ」を変えない）。CombinedPane（memo）を描き直さないよう、変わらない関数にする
+function ignoreToggle() {}
+
 const CombinedPane = memo(
   function CombinedPane({
     list,
