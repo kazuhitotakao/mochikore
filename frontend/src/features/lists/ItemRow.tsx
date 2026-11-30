@@ -40,15 +40,15 @@ import {
 } from "./validation";
 
 // 持ち物の名前の入力欄。名前を直すときと、末尾の追加欄で入力しているときに同じ見た目にする（利用者の指示）
-// D-135：文字の大きさが「大」のときは、名前を直す欄の文字も18pxにする。
+// D-135・D-153：名前を直す欄の文字も、文字の大きさに合わせる（小16px・中18px・大20px。中・大は枠40px）。
 // D-142：名前の欄は折り返す欄（textarea）で文字が上に寄るので、上下の余白を4.5pxにして1行目を枠の上下の中央に置く
 export const ITEM_NAME_FIELD =
-  "field min-h-9 min-w-0 flex-1 px-2 py-[4.5px] large:min-h-10 large:text-lg";
+  "field min-h-9 min-w-0 flex-1 px-2 py-[4.5px] large:min-h-10 large:text-lg xlarge:text-xl";
 
 // D-141：メモがある行・編集中の行は、チェック欄・前回の日付・チェックした人を、名前の1行目の高さ（「…」と同じ
-// 44px。文字の大きさ「小」は36px、「大」は52px）の中で上下の中央に置き、名前の1行目にそろえる
+// 高さ。文字の大きさが小は44px、中は52px、大は60px）の中で上下の中央に置き、名前の1行目にそろえる
 export const FIRST_LINE =
-  "flex shrink-0 items-center h-11 dense:h-9 large:h-13";
+  "flex shrink-0 items-center h-11 large:h-13 xlarge:h-15";
 
 type Props = {
   item: PackingListItem;
@@ -353,15 +353,15 @@ export function ItemRow({
                   .join(" ")}
                 // D-146：押した瞬間に表示を変え、保存は裏で送る（ListDetail）
                 onChange={() => onToggleCheck(item)}
-                // D-135：文字の大きさが「大」のときは、チェック欄も少し大きくする
-                className="size-5 shrink-0 large:size-6"
+                // D-135・D-153：文字の大きさが「中」「大」のときは、チェック欄も大きくする（20・24・28px）
+                className="size-5 shrink-0 large:size-6 xlarge:size-7"
               />
             </span>
             {editing ? (
               // D-141：名前の欄の下にメモの欄。名前の欄は1行目の高さ（44px）の中央に置き、チェック欄・「…」とそろえる
               <div
                 ref={editRef}
-                className="min-w-0 flex-1 pt-1 pb-2 dense:pt-0 large:pt-1.5"
+                className="min-w-0 flex-1 pt-1 pb-2 large:pt-1.5 xlarge:pt-2.5"
               >
                 <ItemNameField
                   {...focusOnTapProps}
@@ -429,10 +429,9 @@ export function ItemRow({
                 <button
                   type="button"
                   onClick={() => startEditing("name")}
-                  // D-135：文字の大きさ（アカウント設定で選ぶ）。小は14px・行36px（押せる範囲44pxの例外）、大は18px・行52px。
-                  // 名前の入力欄は、iPhone で拡大されないよう小でも16pxのまま。
+                  // D-135・D-153：文字の大きさ（アカウント設定で選ぶ）。小は16px・行44px、中（初め）は18px・52px、大は20px・60px。
                   // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く
-                  className={`block w-full cursor-grab text-left wrap-break-word dense:text-sm large:text-lg ${hasMemo ? "pt-2.5 dense:pt-2 large:pt-3" : ""}`}
+                  className={`block w-full cursor-grab text-left wrap-break-word large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
                 >
                   {shown.name}
                 </button>
@@ -443,7 +442,7 @@ export function ItemRow({
                     type="button"
                     id={memoId}
                     onClick={() => startEditing("memo")}
-                    className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word dense:pb-2 dense:text-xs large:pb-3 large:text-base"
+                    className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word large:pb-3 large:text-base xlarge:pb-4 xlarge:text-lg"
                   >
                     <span className="sr-only">メモ：</span>
                     {shown.memo}
@@ -460,7 +459,7 @@ export function ItemRow({
                 <span
                   id={lastCheckedId}
                   suppressHydrationWarning
-                  className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row large:text-sm large:leading-5"
+                  className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row large:text-sm large:leading-5 xlarge:text-base xlarge:leading-6"
                 >
                   <span suppressHydrationWarning>{lastChecked.date}</span>
                   {lastChecked.ago && (
@@ -480,7 +479,7 @@ export function ItemRow({
                 <span
                   id={checkerId}
                   title={checker}
-                  className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm"
+                  className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm xlarge:max-w-28 xlarge:text-base"
                 >
                   <span className="sr-only">
                     {item.is_checked
@@ -502,7 +501,7 @@ export function ItemRow({
                 aria-controls={menuId}
                 onClick={() => setMenuOpen((open) => !open)}
                 // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 dense:min-h-9 dense:min-w-9 large:min-h-13"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 large:min-h-13 xlarge:min-h-15"
               >
                 …
               </button>
@@ -560,7 +559,7 @@ export function ItemRow({
             <p
               id={errorId}
               role="alert"
-              className={`pb-2 pl-7 text-sm text-danger large:pl-8 ${isDragging ? "opacity-0" : ""}`}
+              className={`pb-2 pl-7 text-sm text-danger large:pl-8 xlarge:pl-9 ${isDragging ? "opacity-0" : ""}`}
             >
               {deleteError}
             </p>

@@ -37,17 +37,17 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
               disabled
               checked={false}
               aria-label={`${name}（${failed ? "追加できませんでした" : "保存中"}）`}
-              className="size-5 shrink-0 large:size-6"
+              className="size-5 shrink-0 large:size-6 xlarge:size-7"
             />
           </span>
           <div className="min-w-0 flex-1">
             <p
-              className={`wrap-break-word dense:text-sm large:text-lg ${memo ? "pt-2.5 dense:pt-2 large:pt-3" : ""}`}
+              className={`wrap-break-word large:text-lg xlarge:text-xl ${memo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
             >
               {name}
             </p>
             {memo && (
-              <p className="pb-2.5 text-sm whitespace-pre-wrap text-muted wrap-break-word dense:pb-2 dense:text-xs large:pb-3 large:text-base">
+              <p className="pb-2.5 text-sm whitespace-pre-wrap text-muted wrap-break-word large:pb-3 large:text-base xlarge:pb-4 xlarge:text-lg">
                 <span className="sr-only">メモ：</span>
                 {memo}
               </p>
@@ -56,7 +56,7 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
           {/* 保存できた行の「…」と同じ幅・高さを空け、入れ替えたときに名前の折り返しと行の高さを変えない */}
           <span
             aria-hidden="true"
-            className="min-h-11 min-w-11 dense:min-h-9 dense:min-w-9 large:min-h-13"
+            className="min-h-11 min-w-11 large:min-h-13 xlarge:min-h-15"
           />
         </div>
         {item.error !== null && (

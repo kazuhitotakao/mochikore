@@ -237,7 +237,7 @@ function SortableGroupSection({
           }}
         />
         {/* 見出しだけを薄く塗り、持ち物の行と見分けられるようにする（利用者の指示）。
-            持ち物の行と同じ高さ（44px。文字の大きさが小のときは36px、大のときは52px、D-135）にし、赤い「削除」の縦幅もそろえる（D-105） */}
+            持ち物の行と同じ高さ（文字の大きさが小のときは44px、中は52px、大は60px、D-135・D-153）にし、赤い「削除」の縦幅もそろえる（D-105） */}
         <div
           {...swipe.handlers}
           style={
@@ -245,7 +245,7 @@ function SortableGroupSection({
               ? { transform: `translateX(${swipe.offset}px)` }
               : undefined
           }
-          className={`relative flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-2 dense:min-h-9 large:min-h-13 ${swipe.swiping ? "" : "transition-transform duration-200"}`}
+          className={`relative flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-2 large:min-h-13 xlarge:min-h-15 ${swipe.swiping ? "" : "transition-transform duration-200"}`}
         >
           <GroupCheckbox
             title={title}
@@ -290,7 +290,7 @@ function SortableGroupSection({
                 ref={nameButton}
                 type="button"
                 onClick={startEditing}
-                className="min-w-0 cursor-grab text-left font-bold wrap-break-word dense:text-sm large:text-lg"
+                className="min-w-0 cursor-grab text-left font-bold wrap-break-word large:text-lg xlarge:text-xl"
               >
                 {title}
                 <span className="sr-only">（名前を変更）</span>
@@ -300,7 +300,7 @@ function SortableGroupSection({
                 開いているときは持ち物が並んでいるので出さない。
                 右のボタンと矢印は h2 の外にあるので、件数の有無で位置は変わらない */}
             {collapsed && (
-              <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint large:text-base">
+              <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint large:text-base xlarge:text-lg">
                 （{count}件）
               </span>
             )}
@@ -312,10 +312,10 @@ function SortableGroupSection({
             type="button"
             aria-label={`${title}のチェックの動きを変える（今は${checkMode === "repeat" ? "繰り返し利用" : "通常"}）`}
             onClick={onOpenCheckMode}
-            className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9 dense:min-w-9"
+            className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             {checkMode === "repeat" ? (
-              <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft dense:size-7">
+              <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft">
                 <Icon name="repeat" className="size-4.5" />
               </span>
             ) : (
@@ -330,7 +330,7 @@ function SortableGroupSection({
             aria-controls={contentId}
             aria-label={collapsed ? `${title}を開く` : `${title}をたたむ`}
             onClick={onToggleCollapsed}
-            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9 dense:min-w-9"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             <Icon
               name="chevron"
@@ -362,7 +362,7 @@ function UngroupedSection({ children }: Pick<Props, "children">) {
     <section
       ref={setNodeRef}
       aria-label="グループに入っていない持ち物"
-      className="-mt-3 flex flex-col gap-1 rounded pt-3 dense:-mt-2 dense:pt-2"
+      className="-mt-3 flex flex-col gap-1 rounded pt-3"
     >
       {children}
     </section>
@@ -387,8 +387,8 @@ function GroupCheckbox({
       disabled={disabled}
       aria-label={`${title}の持ち物をまとめてチェック`}
       onChange={onToggle}
-      // D-135：文字の大きさが「大」のときは、持ち物の行と同じくチェック欄も少し大きくする
-      className="size-5 shrink-0 large:size-6"
+      // D-135・D-153：文字の大きさが「中」「大」のときは、持ち物の行と同じくチェック欄も大きくする
+      className="size-5 shrink-0 large:size-6 xlarge:size-7"
     />
   );
 }

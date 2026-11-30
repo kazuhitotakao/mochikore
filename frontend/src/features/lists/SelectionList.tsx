@@ -46,10 +46,10 @@ export function SelectionList({
                 disabled={disabled || byGroup}
                 onClick={() => onToggleItem(item.id)}
                 // D-126：コンパクト表示では、選ぶ前の行（ItemRow）と同じ高さ・文字に詰める
-                className="flex min-h-11 w-full items-center gap-2 text-left disabled:cursor-default dense:min-h-9 large:min-h-13"
+                className="flex min-h-11 w-full items-center gap-2 text-left disabled:cursor-default large:min-h-13 xlarge:min-h-15"
               >
                 <SelectMark selected={selected} />
-                <span className="min-w-0 flex-1 wrap-break-word dense:text-sm large:text-lg">
+                <span className="min-w-0 flex-1 wrap-break-word large:text-lg xlarge:text-xl">
                   {item.name}
                 </span>
               </button>
@@ -86,10 +86,10 @@ export function SelectionList({
                   aria-label={`${group.name}（グループごと選ぶ）`}
                   disabled={disabled}
                   onClick={() => onToggleGroup(group.id)}
-                  className="flex min-h-11 w-full items-center gap-2 px-2 text-left dense:min-h-9 large:min-h-13"
+                  className="flex min-h-11 w-full items-center gap-2 px-2 text-left large:min-h-13 xlarge:min-h-15"
                 >
                   <SelectMark selected={selected} />
-                  <span className="min-w-0 flex-1 dense:text-sm large:text-lg">
+                  <span className="min-w-0 flex-1 large:text-lg xlarge:text-xl">
                     {group.name}
                     <span className="text-sm font-normal whitespace-nowrap text-muted">
                       （{rows.length}件）

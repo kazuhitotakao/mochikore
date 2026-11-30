@@ -389,7 +389,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
           type="button"
           onClick={openFromTap}
           aria-label="持ち物を追加"
-          className="block min-h-11 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9 large:min-h-13"
+          className="block min-h-11 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand large:min-h-13 xlarge:min-h-15"
         />
         {bottomRow}
       </div>
@@ -411,9 +411,9 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
         <p id={hintId} className="sr-only">
           Enter、または入力欄の外を押すと保存します。空のままEnterかEscで閉じます。メモは任意で、名前と一緒に保存します。
         </p>
-        {/* SC-07-13（利用者の指示）：入力前も、ほかの持ち物の行と同じ高さ（「…」ボタンと同じ44px）にする */}
-        {/* D-135：文字の大きさに合わせ、持ち物の行と同じ高さにする（小は36px、大は52px）。入力欄の文字は、iPhone で
-          拡大されないよう小でも16pxのまま（入力前の案内の文字だけ14px）。大は18px */}
+        {/* SC-07-13（利用者の指示）：入力前も、ほかの持ち物の行と同じ高さ（「…」ボタンと同じ高さ）にする */}
+        {/* D-135・D-153：文字の大きさに合わせ、持ち物の行と同じ高さ・文字にする（小は44px・16px、中は52px・18px、
+          大は60px・20px） */}
         {/* D-142：名前の欄は長い名前も折り返して縦に伸びるので、チェック欄は名前の1行目の高さにそろえる */}
         <div className="flex items-start gap-2">
           <span className={FIRST_LINE}>
@@ -422,7 +422,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
               disabled
               checked={false}
               aria-label="新しい持ち物（保存前）"
-              className="size-5 shrink-0 large:size-6"
+              className="size-5 shrink-0 large:size-6 xlarge:size-7"
             />
           </span>
           <ItemNameField
@@ -465,12 +465,12 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             }}
             // SC-07-13（利用者の指示）：入力している間だけ、名前を直すときと同じ入力欄（白地と枠）にする。
             // ふだんは下線だけで、ほかの行と列をそろえる。エラーのときは赤い枠（aria-invalid）。
-            // 入力前は行の高さいっぱい（44px、小は36px・大は52px）を押せるようにし、文字は上下の中央に置く。
-            // 枠（36px）は上下の余白を足して同じ高さにするので、押しても行の高さは変わらない。
+            // 入力前は行の高さいっぱい（小は44px、中は52px、大は60px）を押せるようにし、文字は上下の中央に置く。
+            // 枠（小は36px、中・大は40px）は上下の余白を足して同じ高さにするので、押しても行の高さは変わらない。
             // D-142：長い名前は折り返して、書いた分だけ縦に伸びる。
             // 画面に出すときは、パソコンでは下の帯に隠れないよう下を96px空ける。指で操作する端末は入力中に帯を隠すので、
             // ほとんど空けない（空けるとキーボードの上に隙間ができて上がりすぎる。位置は keepAboveKeyboard が直す）
-            className={`scroll-mb-24 pointer-coarse:scroll-mb-2 ${focused ? `${ITEM_NAME_FIELD} my-1 dense:my-0 large:my-1.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint dense:py-1.5 dense:placeholder:text-sm large:py-3"}`}
+            className={`scroll-mb-24 pointer-coarse:scroll-mb-2 ${focused ? `${ITEM_NAME_FIELD} my-1 large:my-1.5 xlarge:my-2.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint large:py-3 xlarge:py-4"}`}
           />
         </div>
         {/* D-145：文字数は欄の中の右端に出すので、欄の下には行を使わない（ItemNameField・MemoField）。
@@ -479,14 +479,14 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
           <p
             id={errorId}
             role="alert"
-            className="pl-7 text-sm text-danger large:pl-8"
+            className="pl-7 text-sm text-danger large:pl-8 xlarge:pl-9"
           >
             {error}
           </p>
         )}
         {/* D-141：名前の下に「メモを追加」。名前と左端をそろえ、入力している間だけ枠を出す（名前の欄と同じ）。
             Enter は改行で、登録は名前の欄の Enter か、2つの欄の外を押したとき */}
-        <div className="pb-1.5 pl-7 large:pl-8">
+        <div className="pb-1.5 pl-7 large:pl-8 xlarge:pl-9">
           <label htmlFor={memoId} className="sr-only">
             メモ
           </label>

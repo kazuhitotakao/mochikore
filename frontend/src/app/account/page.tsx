@@ -91,10 +91,11 @@ export default async function AccountPage(props: PageProps<"/account">) {
       </div>
 
       {/* SC-12-11・D-135：持ち物の文字の大きさ（小・中・大）。リストを使えるメール認証済みの人にだけ出す。
-          アカウントではなく、この端末のブラウザに覚える */}
+          アカウントではなく、この端末のブラウザに覚える。D-153：まとめ表示（SC-20）の大きさは、その下に別に選ぶ */}
       {user.email_verified_at && (
-        <div className="card">
-          <TextSizeSetting />
+        <div className="card divide-y divide-line-soft">
+          <TextSizeSetting target="list" />
+          <TextSizeSetting target="combined" />
         </div>
       )}
 

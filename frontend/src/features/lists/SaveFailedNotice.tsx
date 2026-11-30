@@ -20,7 +20,10 @@ export function SaveFailedNotice({
   onDiscard,
 }: Props) {
   return (
-    <div data-no-drag className="flex flex-col gap-1 pb-2 pl-7 large:pl-8">
+    <div
+      data-no-drag
+      className="flex flex-col gap-1 pb-2 pl-7 large:pl-8 xlarge:pl-9"
+    >
       <p id={id} role="alert" className="text-sm text-danger">
         {error}
       </p>

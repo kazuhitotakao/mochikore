@@ -1,7 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_JP } from "next/font/google";
 import { TextSizeSync } from "@/components/TextSizeSync";
-import { TEXT_SIZE_SCRIPT } from "@/lib/textSize";
+import {
+  DEFAULT_TEXT_SIZE,
+  TEXT_SIZE_ATTRIBUTES,
+  TEXT_SIZE_SCRIPT,
+} from "@/lib/textSize";
 import "./globals.css";
 
 // D-73：端末ごとに書体が変わらないよう、画面の絵と同じ Noto Sans JP にそろえる（利用者の指示）。
@@ -31,11 +35,16 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // D-135：<head> の文が、描く前に <html> へ文字の大きさの印（data-text-size）を付ける。
+    // D-135・D-153：<head> の文が、描く前に <html> へ文字の大きさの印（data-text-size・data-combined-text-size）を
+    // 付け直す。ここでは初めの値（中）を付けておく（文が動かないときも中で描く）。
     // サーバーで描いた内容と違ってよい属性なので、食い違いの警告を止める（Next.js の手引きのとおり）
     <html
       lang="ja"
       className={`${notoSansJp.variable} h-full antialiased`}
+      {...{
+        [TEXT_SIZE_ATTRIBUTES.list]: DEFAULT_TEXT_SIZE,
+        [TEXT_SIZE_ATTRIBUTES.combined]: DEFAULT_TEXT_SIZE,
+      }}
       suppressHydrationWarning
     >
       <head>

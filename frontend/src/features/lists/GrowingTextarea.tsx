@@ -85,8 +85,8 @@ export function GrowingTextarea({
       rows={1}
       value={value}
       aria-describedby={joinIds(describedBy, count.describedBy)}
-      // iPhone で拡大されないよう、文字の大きさ「小」でも16px（D-135）
-      className={`block w-full resize-none overflow-hidden text-base large:text-lg ${className}`}
+      // iPhone で拡大されないよう、16pxより小さくしない。文字の大きさ「中」は18px、「大」は20px（D-135・D-153）
+      className={`block w-full resize-none overflow-hidden text-base large:text-lg xlarge:text-xl ${className}`}
     />
   );
   if (maxChars === undefined) return textarea;
