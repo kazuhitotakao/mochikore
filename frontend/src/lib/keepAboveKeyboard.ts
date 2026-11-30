@@ -1,7 +1,12 @@
 import type { TouchEvent } from "react";
 // 一時的な確認用（2026-11-30）。原因が分かったら、debugLog の呼び出しごと消す
 import { debugLog, keyboardDebugEnabled } from "./keyboardDebug";
-import { expectedVisibleHeight, isScreenKeyboardOpen } from "./screenKeyboard";
+import {
+  expectedVisibleHeight,
+  fullViewportHeight,
+  isScreenKeyboardOpen,
+  rectsFollowVisibleAreaHere,
+} from "./screenKeyboard";
 
 // 入力中の範囲の下端とキーボードの間に空ける幅
 const GAP_PX = 8;
@@ -74,10 +79,11 @@ let headroomPx = 0;
 let headroomWatching = false;
 
 /**
- * iPhone の Safari は、スクリプトでスクロールできる範囲をキーボードの分だけ広げない。そのままでは、リストが
- * 短いとき・一番下の追加欄では、上げきれずに欄がキーボードの下に残る。キーボードの高さ（と空ける幅）だけ body の
- * 下に余白（padding）を足して上げられるようにし、キーボードを閉じたら外す。中身が短くて body が伸びないときは、
- * 欄がもともとキーボードより上にあるので上げなくてよい。
+ * スクリプトでスクロールできる範囲をキーボードの分だけ広げないブラウザでは、リストが短いとき・一番下の追加欄で、
+ * 上げきれずに欄がキーボードの下に残る。キーボードの高さ（と空ける幅）だけ body の下に余白（padding）を足して
+ * 上げられるようにし、キーボードを閉じたら外す。
+ * iPhone には足さない（実機の記録で確かめた。見えている範囲がページの終わりまで動くので要らない。足すと、余白が
+ * 見えている範囲より高くなり、中身を全部画面の外へ送れてしまう。利用者の報告：どこまでも下へスクロールできる）。
  */
 function setHeadroom(px: number) {
   if (px === headroomPx) return;
@@ -93,23 +99,6 @@ function setHeadroom(px: number) {
   }
 }
 
-// 画面を動かす頼み方が「見えている範囲の上端を置く」端末か。分かるまでは null
-let scrollPlacesVisibleArea: boolean | null = null;
-
-/**
- * D-134（2026-11-30、利用者の報告）：iPhone の Safari は、キーボードが出ている間に画面が動くと、見えている範囲
- * （visual viewport）だけが画面全体（layout viewport）の中でずれる（offsetTop が増え、scrollY は変わらない）。
- * そこでスクリプトから scrollBy すると「scrollY から数えた位置に、見えている範囲の上端を置く」ので、もうずれている分
- * （offsetTop）だけ足りない。Enter で続けて足すと2件目から動かず、次の追加欄がキーボードの上のバーに隠れたままになる。
- * この動きをする端末では、ずれている分を足して頼む。ほかのブラウザは、頼んだ量だけ画面全体が動く。
- * 初めの見立ては WebKit（iPhone・iPad のブラウザ）かどうか（WebKit だけが持つ GestureEvent で見分ける）。
- * 実機で確かめられていないので、動かした結果が見立てと逆だったら keepAboveKeyboard が切り替える。
- */
-function scrollPlacesVisibleAreaHere(): boolean {
-  scrollPlacesVisibleArea ??= "GestureEvent" in window;
-  return scrollPlacesVisibleArea;
-}
-
 /**
  * D-134・D-142（利用者の指示）：指で操作する端末で、入力中の範囲（持ち物の名前とメモの欄）をキーボードのすぐ上に置く。
  * カーソルは focusWithoutReveal で置き、画面を動かすのはここだけにする（Safari の動きと重ねて2段階に見せない）。
@@ -120,7 +109,7 @@ function scrollPlacesVisibleAreaHere(): boolean {
  * 画面は上げるだけで、下げない（利用者の指示。上がってから下がると、カクついて見える）。もともと見えていた欄では
  * 動かさない。指で画面に触れたら止める。
  * 動かした後は、届いたかを確かめる（すぐ動かしたときは2コマ後、なめらかに動かしたときは動き終わってから）。届いていなければ
- * もう一度動かす（利用者の報告：Enter で続けて足すと、次の追加欄がキーボードの上のバーに隠れる）。
+ * ブラウザに任せ（scrollIntoView）、それでも動かなければ動かし方を変えてやり直す。
  * 届かないからといって下の余白は足さない（足すと、入力中にどこまでも下へスクロールできてしまう、利用者の報告）。
  * カーソルがその範囲にある間は、キーボードの高さが変わるたびに合わせる（日本語の変換候補が出て高くなったときなど）。
  * まとめ表示の分割表示（D-125）では、画面ではなくそのリストの入れ物（data-split-scroll）の中を動かす。入れ物の高さは
@@ -142,8 +131,9 @@ export function keepAboveKeyboard(
   let settleTimer = 0;
   let confirmFrame = 0;
   let stopped = false;
-  // 前に動かしたときの、足りなかった量・見えている範囲のずれ・ずれの分を足して頼んだか
-  let last: { delta: number; pan: number; added: boolean } | null = null;
+  // 前に動かしたときの、足りなかった量と動かし方。動かしても近づかなかった回数
+  let last: { delta: number; behavior: ScrollBehavior } | null = null;
+  let stalls = 0;
   debugLog("keep", {
     now,
     open: isScreenKeyboardOpen(viewport),
@@ -165,9 +155,13 @@ export function keepAboveKeyboard(
     const expected = expectedVisibleHeight();
     if (!open && !(predict && expected > 0)) return;
     const visibleHeight = open ? viewport.height : expected;
-    if (!container) setHeadroom(window.innerHeight - visibleHeight + GAP_PX);
-    let visibleTop = viewport.offsetTop;
-    let visibleBottom = viewport.offsetTop + visibleHeight;
+    // getBoundingClientRect と同じ座標で、見えている範囲の上端を決める（iPhone では offsetTop を足さない）
+    const followsVisible = rectsFollowVisibleAreaHere(viewport);
+    if (!container && !followsVisible) {
+      setHeadroom(fullViewportHeight() - visibleHeight + GAP_PX);
+    }
+    let visibleTop = followsVisible ? 0 : viewport.offsetTop;
+    let visibleBottom = visibleTop + visibleHeight;
     if (container) {
       const box = container.getBoundingClientRect();
       visibleTop = Math.max(visibleTop, box.top);
@@ -187,43 +181,44 @@ export function keepAboveKeyboard(
       d: delta,
       tT: rect.top,
       tB: rect.bottom,
+      vT: visibleTop,
       vB: visibleBottom,
+      vis: followsVisible,
       lastD: last?.delta,
       n: adjusts,
     });
-    // 前に動かした結果が見立てと逆だったら、頼み方を切り替える（ずれの分だけ足りない・ずれの分だけ行きすぎた）
-    if (confirming && last && !container && last.pan >= 2) {
-      if (!last.added && Math.abs(delta - last.pan) < 3) {
-        scrollPlacesVisibleArea = true;
-        debugLog("mode", { places: true });
-      } else if (last.added && Math.abs(delta + last.pan) < 3) {
-        scrollPlacesVisibleArea = false;
-        debugLog("mode", { places: false });
-      }
-    }
     // 上げるだけにする。合っている（上げなくてよい）ときも、キーボードの高さが後から変わったときに直せるよう、
     // カーソルがある間は聞き続ける
     if (delta < 2) {
       last = null;
+      stalls = 0;
       return;
     }
-    // 動かなかった後のやり直しは、待たずに動かしてすぐ確かめる（隠れている間を短くする）
     const stalled = confirming && last !== null && delta > last.delta - 2;
-    const retry = stalled ? "instant" : behavior;
-    const pan = container ? 0 : viewport.offsetTop;
-    const added = pan >= 2 && scrollPlacesVisibleAreaHere();
-    last = { delta, pan, added };
+    stalls = stalled ? stalls + 1 : 0;
     adjusts += 1;
-    debugLog("scrollBy", {
-      top: delta + (added ? pan : 0),
-      beh: retry,
-      pan,
-      added,
-    });
-    (container ?? window).scrollBy({
-      top: delta + (added ? pan : 0),
-      behavior: retry,
-    });
+    // 動かなかったら、まずブラウザに任せる（scrollIntoView。実機の記録で、iPhone でも見えている範囲の下端に合うと
+    // 確かめた）。空ける幅は scroll-margin で渡す。それでも動かなければ、動かし方を変えてやり直す（すぐ ⇔ なめらか）
+    if (stalls === 1 && !container) {
+      const margin = target.style.scrollMarginBottom;
+      target.style.scrollMarginBottom = `${GAP_PX}px`;
+      debugLog("native");
+      target.scrollIntoView({ block: "nearest" });
+      target.style.scrollMarginBottom = margin;
+      last = { delta, behavior: "instant" };
+      if (adjusts >= MAX_ADJUSTS) return stop();
+      confirmLater("instant");
+      return;
+    }
+    const retry: ScrollBehavior =
+      stalled && last
+        ? last.behavior === "instant"
+          ? "smooth"
+          : "instant"
+        : behavior;
+    last = { delta, behavior: retry };
+    debugLog("scrollBy", { top: delta, beh: retry, stalled });
+    (container ?? window).scrollBy({ top: delta, behavior: retry });
     // 動かした結果が、いつ・どう数値に出るかを見る
     if (keyboardDebugEnabled()) {
       debugLog("after0");
