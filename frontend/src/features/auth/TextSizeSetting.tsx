@@ -3,11 +3,14 @@
 import { useId, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import { readStored, subscribeStored, writeStored } from "@/lib/deviceMemory";
 import {
+  DEFAULT_TEXT_SIZE,
   LEGACY_COMPACT_KEY,
-  TEXT_SIZE_KEY,
+  LEGACY_TEXT_SIZE_KEY,
+  TEXT_SIZE_KEYS,
   TEXT_SIZES,
   textSizeFrom,
   type TextSize,
+  type TextSizeTarget,
 } from "@/lib/textSize";
 import { SettingRow } from "./SettingRow";
 
@@ -18,40 +21,55 @@ const LABELS: Record<TextSize, string> = {
 };
 // 選ぶ前に違いが分かるよう、選択肢の文字をその大きさで見せる
 const SAMPLE_TEXT: Record<TextSize, string> = {
-  small: "text-sm",
-  medium: "text-base",
-  large: "text-lg",
+  small: "text-base",
+  medium: "text-lg",
+  large: "text-xl",
+};
+// D-153（利用者の指示）：リストの内容とまとめ表示は別に選ぶ
+const TEXTS: Record<TextSizeTarget, { title: string; description: string }> = {
+  list: {
+    title: "文字の大きさ",
+    description:
+      "リストの内容の、持ち物の行の文字の大きさです。小にすると一度に多く見えます。",
+  },
+  combined: {
+    title: "まとめ表示の文字の大きさ",
+    description: "まとめ表示の、持ち物の行の文字の大きさです。",
+  },
 };
 
-function readSize(): TextSize {
-  return textSizeFrom(
-    readStored(TEXT_SIZE_KEY),
-    readStored(LEGACY_COMPACT_KEY),
-  );
-}
-
 /**
- * SC-12-11・D-135：文字の大きさ（小・中・大）を選ぶ。自分のリストの内容（SC-07）とまとめ表示（SC-20）の
- * 持ち物の行と見出しの文字・行の高さが変わる。この端末のブラウザに覚えるだけで、通信しない。
+ * SC-12-11・D-135・D-153：文字の大きさ（小・中・大）を選ぶ。リストの内容（SC-07）とまとめ表示（SC-20）の
+ * 持ち物の行と見出しの文字・行の高さが変わる（target ごとに別の値）。この端末のブラウザに覚えるだけで、通信しない。
  * 印の付け替えは TextSizeSync が覚えた値を見て行うので、ここでは値を書くだけにする。
  */
-export function TextSizeSetting() {
+export function TextSizeSetting({ target }: { target: TextSizeTarget }) {
   const titleId = useId();
   const descriptionId = useId();
   const options = useRef<Partial<Record<TextSize, HTMLButtonElement | null>>>(
     {},
   );
+  const readSize = (): TextSize =>
+    textSizeFrom(
+      target,
+      readStored(TEXT_SIZE_KEYS[target]),
+      readStored(LEGACY_TEXT_SIZE_KEY),
+      readStored(LEGACY_COMPACT_KEY),
+    );
   // サーバーでの表示は中（初めの値）にし、覚えた値は表示の後に反映する
   const size = useSyncExternalStore(
     subscribeStored,
     readSize,
-    (): TextSize => "medium",
+    (): TextSize => DEFAULT_TEXT_SIZE,
   );
 
   function choose(next: TextSize) {
-    // D-126 のコンパクト表示の値は、選び直したら使わないので消す（中を選んだときに小へ戻らないように）
-    writeStored(LEGACY_COMPACT_KEY, null);
-    writeStored(TEXT_SIZE_KEY, next === "medium" ? null : next);
+    // 前の値（D-126・D-135）は、リストの内容の大きさを選び直したら使わないので消す
+    if (target === "list") {
+      writeStored(LEGACY_TEXT_SIZE_KEY, null);
+      writeStored(LEGACY_COMPACT_KEY, null);
+    }
+    writeStored(TEXT_SIZE_KEYS[target], next);
   }
 
   // 選択肢のまとまり（radiogroup）の決まりどおり、矢印キーで選び直し、カーソルも一緒に移す
@@ -73,7 +91,7 @@ export function TextSizeSetting() {
 
   return (
     <SettingRow
-      title="文字の大きさ"
+      title={TEXTS[target].title}
       titleId={titleId}
       action={
         <div
@@ -107,7 +125,7 @@ export function TextSizeSetting() {
       }
     >
       <p id={descriptionId} className="text-sm text-muted">
-        持ち物の行の文字の大きさです。小にすると一度に多く見えます。
+        {TEXTS[target].description}
       </p>
     </SettingRow>
   );

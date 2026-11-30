@@ -44,7 +44,7 @@ export function ShowCheckedToggle({
         {/* Noto Sans JP の数字は行の真ん中より少し下に描かれるので、四角を0.5px下げて件数の字面とそろえる */}
         <span
           aria-hidden="true"
-          className={`check-square translate-y-[0.5px] large:size-6 ${on ? "check-square-on" : ""}`}
+          className={`check-square translate-y-[0.5px] large:size-6 xlarge:size-7 ${on ? "check-square-on" : ""}`}
         />
         {count > 0 && (
           <span aria-hidden="true" className="tabular-nums">

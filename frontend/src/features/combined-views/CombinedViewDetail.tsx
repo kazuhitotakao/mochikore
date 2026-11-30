@@ -299,7 +299,7 @@ export function CombinedViewDetail({
         <div
           ref={areaRef}
           style={split ? areaStyle : undefined}
-          className="group/split flex flex-col gap-8 dense:gap-6 lg:grid lg:grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] lg:items-start lg:gap-x-6 split:min-h-0 split:flex-1 split:gap-0"
+          className="group/split flex flex-col gap-8 lg:grid lg:grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] lg:items-start lg:gap-x-6 split:min-h-0 split:flex-1 split:gap-0"
         >
           {lists.flatMap((list, index) => {
             // D-125：キーボードの表示中に入力中のリストだけを広げるときは、もう一方を一時的に隠す（外さないので入力などは残る）

@@ -1945,7 +1945,7 @@ export function ListDetail({
   // スマホでは、そのリストを見ている間は画面の上に残し、どのリストの持ち物かが分かるようにする。
   // 個人用のリストには印を付けない（SC-05・SC-07 と同じ）。
   // D-125：分割表示では、上下それぞれの上に固定する。たたむと見出しだけになり、もう一方が残りの高さを使う。
-  // D-135：文字の大きさに合わせる。ふつう（中）は高さ48px・文字18px、小は40px・16px、大は56px・20px
+  // D-135・D-153：文字の大きさに合わせる。小は高さ48px・文字18px、中（初め）は56px・20px、大は64px・24px
   // SC-07-20・D-94：オン・オフは利用者が押したとき、または隠すものがなくなったとき（上の hasHideable、D-139）だけ変える。
   // 件数は持ち物が0件のときは出さない（D-132）。画面の表示だけを変え、通信しない。
   // D-139（利用者の指示）：持ち物のチェック欄と同じ四角と件数だけにし、一覧の上の1行を使わずリスト名の行の右端に置く。
@@ -1967,11 +1967,11 @@ export function ListDetail({
     return (
       <div
         data-split-head
-        className="sticky top-0 z-20 -mx-5 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-background px-5 lg:mx-0 lg:px-0 dense:min-h-10 large:min-h-14"
+        className="sticky top-0 z-20 -mx-5 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-background px-5 lg:mx-0 lg:px-0 large:min-h-14 xlarge:min-h-16"
       >
         <h2
           id={combinedHeadingId}
-          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 text-lg font-medium dense:text-base large:text-xl"
+          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 text-lg font-medium large:text-xl xlarge:text-2xl"
         >
           {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
               骨組みの見出しには、このリストの名前とカテゴリーを出す */}
@@ -2003,10 +2003,7 @@ export function ListDetail({
           invite !== null && <InvitingBadge />
         )}
         {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる */}
-        {!frame.collapsed &&
-          renderShowCheckedToggle(
-            "shrink-0 translate-y-px dense:min-h-9 dense:min-w-9",
-          )}
+        {!frame.collapsed && renderShowCheckedToggle("shrink-0 translate-y-px")}
         <button
           type="button"
           aria-expanded={!frame.collapsed}
@@ -2015,7 +2012,7 @@ export function ListDetail({
             frame.collapsed ? `${meta.title}を開く` : `${meta.title}をたたむ`
           }
           onClick={frame.onToggleCollapsed}
-          className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9 dense:min-w-9"
+          className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
           <Icon
             name="chevron"
@@ -2058,7 +2055,7 @@ export function ListDetail({
         aria-labelledby={combined ? combinedHeadingId : undefined}
         className={
           combined
-            ? "flex flex-col gap-3 dense:gap-2 split:min-h-0 split:flex-1 split:gap-0"
+            ? "flex flex-col gap-3 split:min-h-0 split:flex-1 split:gap-0"
             : // D-134：画面の下まで広げ、一覧の下の空き（押すと追加）が画面の下まで届くようにする。
               // 下の帯だけのときは、空きの高さで一覧の最後が帯に隠れないようにしている
               `flex flex-1 flex-col gap-4 ${footerVisible ? "pb-40" : ""}`
@@ -2212,9 +2209,7 @@ export function ListDetail({
           )}
 
           {/* 空のリストや選ぶ表示へ変わっても同じ入力行を残し、下書きと連続入力のカーソルを保つ。 */}
-          <div
-            className={selecting ? "hidden" : "flex flex-col gap-3 dense:gap-2"}
-          >
+          <div className={selecting ? "hidden" : "flex flex-col gap-3"}>
             {/* SC-07-11・D-101（利用者の指示）：全部チェック済みで何も見えなくなっても案内の文は出さない。
               リスト名の横の「チェック済みを表示（n件）」で隠していることが分かり、文が重なるため */}
             <DndContext
@@ -2262,13 +2257,13 @@ export function ListDetail({
                         checked={draggingItem.is_checked}
                         readOnly
                         tabIndex={-1}
-                        className="size-5 shrink-0 large:size-6"
+                        className="size-5 shrink-0 large:size-6 xlarge:size-7"
                       />
-                      <span className="min-w-0 flex-1 wrap-break-word dense:text-sm large:text-lg">
+                      <span className="min-w-0 flex-1 wrap-break-word large:text-lg xlarge:text-xl">
                         {draggingItem.name}
                       </span>
                       {/* 元の行と同じ寸法で動かす（D-98）ので、行の「…」と同じ大きさにする（文字の大きさに合わせる、D-135） */}
-                      <span className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted dense:min-h-9 dense:min-w-9 large:min-h-13">
+                      <span className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted large:min-h-13 xlarge:min-h-15">
                         …
                       </span>
                     </div>

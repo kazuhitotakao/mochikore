@@ -14,18 +14,33 @@
 */
 @custom-variant can-split (@media (width < 64rem) and (height >= 30rem));
 /*
-  D-135：持ち物の文字の大きさ。アカウント設定（SC-12-11）で選んだ大きさを、<html> の data-text-size で受け取る。
+  D-135・D-153：持ち物の文字の大きさ。アカウント設定（SC-12-11）で選んだ大きさを、<html> の data-text-size（リストの内容）と
+  data-combined-text-size（まとめ表示 SC-20、data-wide-page の中）で受け取る。
   画面の幅・まとめ表示の分割表示に関係なく、選んだ大きさをそのまま使う（D-125 の自動で詰める決まりはやめた）。
-  dense: は「小」（文字14px・行36px、余白も詰める）、large: は「大」（文字18px・行52px）。「中」は何も付けない。
-  split: より前に置き、同じ指定は split: を優先する
+  「小」は何も付けない（文字16px・行44px）。large: は「中」と「大」（文字18px・行52px）、xlarge: は「大」だけ（文字20px・行60px）で、
+  large: に xlarge: を重ねて使う。split: より前に置き、同じ指定は split: を優先する
 */
-@custom-variant dense {
-  &:where([data-text-size="small"], [data-text-size="small"] *) {
+@custom-variant large {
+  &:where(
+    :root:is([data-text-size="medium"], [data-text-size="large"])
+      :not([data-wide-page], [data-wide-page] *)
+  ),
+  &:where(
+    :root:is(
+        [data-combined-text-size="medium"],
+        [data-combined-text-size="large"]
+      )
+      [data-wide-page]
+      *
+  ) {
     @slot;
   }
 }
-@custom-variant large {
-  &:where([data-text-size="large"], [data-text-size="large"] *) {
+@custom-variant xlarge {
+  &:where(
+    :root[data-text-size="large"] :not([data-wide-page], [data-wide-page] *)
+  ),
+  &:where(:root[data-combined-text-size="large"] [data-wide-page] *) {
     @slot;
   }
 }
@@ -475,7 +490,7 @@
 /*
   D-139（利用者の指示）：「チェック済みを表示」の四角。持ち物のチェック欄（input[type="checkbox"]）と同じ大きさ・枠・深い緑・✓ を、
   押せないただの形として描く（押すのは外側のボタン）。付いていないときは白地に生成りの枠、付いているときは緑の地に白い ✓。
-  文字の大きさ「大」でチェック欄を大きくするとき（D-135）は、使う側で同じ大きさにする
+  文字の大きさ「中」「大」でチェック欄を大きくするとき（D-135・D-153）は、使う側で同じ大きさにする
 */
 @utility check-square {
   flex-shrink: 0;
