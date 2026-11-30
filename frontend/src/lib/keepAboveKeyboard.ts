@@ -3,12 +3,14 @@ import { expectedVisibleHeight, isScreenKeyboardOpen } from "./screenKeyboard";
 
 // 入力中の範囲の下端とキーボードの間に空ける幅
 const GAP_PX = 8;
-// キーボードの高さが変わってからこの間たったら、念のためもう一度位置を確かめる（なめらかな動きが終わった後）
+// 動かした後・キーボードの高さが変わった後、この間たったら届いたかを確かめる（なめらかな動きが終わった後）
 const SETTLE_MS = 400;
-// キーボードが出るのを待つ長さ。これを過ぎたら何もしない
+// キーボードが出るのを待つ長さ。これを過ぎても出なければ終わる（外付けのキーボードなど）
 const GIVE_UP_MS = 1500;
-// 直す回数の上限（キーボードの高さが段階的に変わるときの分）
-const MAX_ADJUSTS = 4;
+// 1回の入力で動かす回数の上限（キーボードの高さが段階的に変わる・動かしても届かなかったときのやり直しの分）
+const MAX_ADJUSTS = 6;
+// 届かなかったときに足す余白の上限（足しても動かない端末で、Enter のたびに増え続けないように）
+const HEADROOM_SHORT_MAX_PX = 240;
 // 指で押したと見なす動きの幅と長さ。これを超えたらスクロール・長押し（文字の選択）としてブラウザに任せる
 const TAP_SLOP_PX = 10;
 const TAP_MAX_MS = 500;
@@ -69,6 +71,8 @@ export const focusOnTapProps = {
 
 // D-134（2026-11-30、利用者の報告）：キーボードが出ている間、画面の下に足す余白の高さ
 let headroomPx = 0;
+// 足した余白でも届かなかった分。キーボードを閉じるまで覚える（Enter のたびに足りなくならないように）
+let headroomShortPx = 0;
 let headroomWatching = false;
 
 /**
@@ -78,11 +82,13 @@ let headroomWatching = false;
  * 欄がもともとキーボードより上にあるので上げなくてよい。
  */
 function setHeadroom(px: number) {
-  if (px === headroomPx) return;
-  headroomPx = px;
-  document.body.style.paddingBottom = px > 0 ? `${px}px` : "";
+  if (px <= 0) headroomShortPx = 0;
+  const total = px > 0 ? px + headroomShortPx : 0;
+  if (total === headroomPx) return;
+  headroomPx = total;
+  document.body.style.paddingBottom = total > 0 ? `${total}px` : "";
   const viewport = window.visualViewport;
-  if (px > 0 && viewport && !headroomWatching) {
+  if (total > 0 && viewport && !headroomWatching) {
     headroomWatching = true;
     viewport.addEventListener("resize", () => {
       if (!isScreenKeyboardOpen(viewport)) setHeadroom(0);
@@ -99,6 +105,10 @@ function setHeadroom(px: number) {
  * - キーボードがもう出ているときは、どちらも待たずに合わせる。
  * 画面は上げるだけで、下げない（利用者の指示。上がってから下がると、カクついて見える）。もともと見えていた欄では
  * 動かさない。指で画面に触れたら止める。
+ * 動かした後は、届いたかを確かめる（すぐ動かしたときは2コマ後、なめらかに動かしたときは動き終わってから）。届いていなければ
+ * もう一度動かし、それでも動かなければ下の余白を足す（利用者の報告：Enter で続けて足すと、次の追加欄がキーボードの上の
+ * バーに隠れる。1回動かすだけでは、iPhone で動かなかったときに隠れたままになる）。
+ * カーソルがその範囲にある間は、キーボードの高さが変わるたびに合わせる（日本語の変換候補が出て高くなったときなど）。
  * まとめ表示の分割表示（D-125）では、画面ではなくそのリストの入れ物（data-split-scroll）の中を動かす。入れ物の高さは
  * useKeyboardFit が見えている範囲に合わせるので、それを待ってから合わせる。
  * パソコンなど使わない場面では false を返す（呼んだ側で今までどおり scrollIntoView する）。
@@ -116,9 +126,20 @@ export function keepAboveKeyboard(
     pane && getComputedStyle(pane).overflowY !== "visible" ? pane : null;
   let adjusts = 0;
   let settleTimer = 0;
+  let confirmFrame = 0;
+  let stopped = false;
+  // 前に動かしたときに足りなかった量と、動かしても近づかなかった回数
+  let lastDelta: number | null = null;
+  let stalls = 0;
 
   // predict：キーボードがまだ出ていないとき、前に出た高さで見込んで合わせる
-  function adjust(behavior: ScrollBehavior, predict = false) {
+  // confirming：動かした後の確かめ。前より近づいていなければ、動かせていないと見る
+  function adjust(
+    behavior: ScrollBehavior,
+    predict = false,
+    confirming = false,
+  ) {
+    if (stopped) return;
     if (!target?.isConnected || !viewport) return stop();
     const open = isScreenKeyboardOpen(viewport);
     const expected = expectedVisibleHeight();
@@ -139,11 +160,48 @@ export function keepAboveKeyboard(
       delta = rect.top - (visibleTop + GAP_PX);
     }
     // 上げるだけにする。合っている（上げなくてよい）ときも、キーボードの高さが後から変わったときに直せるよう、
-    // 待つ長さの間は聞き続ける
-    if (delta < 2) return;
+    // カーソルがある間は聞き続ける
+    if (delta < 2) {
+      lastDelta = null;
+      stalls = 0;
+      return;
+    }
+    const stalled = confirming && lastDelta !== null && delta > lastDelta - 2;
+    stalls = stalled ? stalls + 1 : 0;
+    // 2回続けて動かなかったら、スクロールできる範囲が足りないと見て、足りない分だけ下の余白を足す
+    if (stalls >= 2 && !container) {
+      stalls = 0;
+      headroomShortPx = Math.min(
+        headroomShortPx + delta,
+        HEADROOM_SHORT_MAX_PX,
+      );
+      setHeadroom(window.innerHeight - visibleHeight + GAP_PX);
+    }
+    // 動かなかった後のやり直しは、待たずに動かしてすぐ確かめる（隠れている間を短くする）
+    const retry = stalled ? "instant" : behavior;
+    lastDelta = delta;
     adjusts += 1;
-    (container ?? window).scrollBy({ top: delta, behavior });
-    if (adjusts >= MAX_ADJUSTS) stop();
+    (container ?? window).scrollBy({ top: delta, behavior: retry });
+    if (adjusts >= MAX_ADJUSTS) return stop();
+    confirmLater(retry);
+  }
+
+  // 動かした後に、届いたかを確かめる
+  function confirmLater(behavior: ScrollBehavior) {
+    if (stopped) return;
+    cancelAnimationFrame(confirmFrame);
+    window.clearTimeout(settleTimer);
+    if (behavior === "instant") {
+      confirmFrame = requestAnimationFrame(() => {
+        confirmFrame = requestAnimationFrame(() =>
+          adjust("instant", false, true),
+        );
+      });
+    }
+    settleTimer = window.setTimeout(
+      () => afterLayout(() => adjust("smooth", false, true)),
+      SETTLE_MS,
+    );
   }
 
   // 分割表示は、useKeyboardFit が入れ物の高さを変えた（次の描画）後に合わせる
@@ -155,22 +213,28 @@ export function keepAboveKeyboard(
   function onResize() {
     // キーボードの大きさが届いたら待たずに合わせる。Safari の動きはないので、なめらかに動かす
     afterLayout(() => adjust("smooth"));
-    schedule();
+    confirmLater("smooth");
   }
 
-  function schedule() {
-    window.clearTimeout(settleTimer);
-    settleTimer = window.setTimeout(
-      () => afterLayout(() => adjust("smooth")),
-      SETTLE_MS,
-    );
+  // カーソルがこの範囲から出たら終わる（名前の欄とメモの欄の間を移っただけなら続ける）
+  function onFocusOut() {
+    window.setTimeout(() => {
+      if (!target?.contains(document.activeElement)) stop();
+    }, 0);
   }
 
-  const giveUpTimer = window.setTimeout(stop, GIVE_UP_MS);
+  // キーボードが出なかった（外付けのキーボードなど）ときは終わる。出ていれば、カーソルがある間は続ける
+  const giveUpTimer = window.setTimeout(() => {
+    if (viewport && !isScreenKeyboardOpen(viewport)) stop();
+  }, GIVE_UP_MS);
   function stop() {
+    if (stopped) return;
+    stopped = true;
+    cancelAnimationFrame(confirmFrame);
     window.clearTimeout(settleTimer);
     window.clearTimeout(giveUpTimer);
     viewport?.removeEventListener("resize", onResize);
+    target?.removeEventListener("focusout", onFocusOut);
     window.removeEventListener("touchstart", stop, true);
     if (cancelCurrent === stop) cancelCurrent = null;
     // キーボードが出なかった（外付けのキーボードなど）ときは、見込みで足した余白を外す
@@ -178,11 +242,17 @@ export function keepAboveKeyboard(
   }
 
   viewport.addEventListener("resize", onResize);
+  target.addEventListener("focusout", onFocusOut);
   window.addEventListener("touchstart", stop, { capture: true, passive: true });
   cancelCurrent = stop;
   if (isScreenKeyboardOpen(viewport)) {
-    // キーボードがもう出ているとき（Enter で続けて足した・欄を行き来した）は、待たずに合わせる
-    afterLayout(() => adjust(now ? "instant" : "smooth"));
+    // キーボードがもう出ているとき（Enter で続けて足した・欄を行き来した）は、待たずに合わせる。
+    // 合っていて動かさなかったときも、行が増えるのが遅れたときに直せるよう、後で確かめる
+    const behavior = now ? "instant" : "smooth";
+    afterLayout(() => {
+      adjust(behavior);
+      confirmLater(behavior);
+    });
   } else if (now) {
     target.scrollIntoView({ block: "nearest" });
   } else {
