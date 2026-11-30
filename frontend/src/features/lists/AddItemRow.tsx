@@ -14,6 +14,7 @@ import {
   type Ref,
 } from "react";
 import { flushSync } from "react-dom";
+import { keepAboveKeyboard } from "@/lib/keepAboveKeyboard";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import type { PackingListItem } from "@/types/api";
@@ -275,10 +276,12 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
       closeEditor(false);
       return;
     }
-    // 同じ入力欄を残すのでキーボードを閉じず、増えた行の下でも入力位置が見えるようにする
+    // 同じ入力欄を残すのでキーボードを閉じず、増えた行の下でも入力位置が見えるようにする。
+    // 指で操作する端末では、追加欄（名前とメモ）をキーボードのすぐ上に置く（keepAboveKeyboard）
     requestAnimationFrame(() => {
       if (document.activeElement === inputRef.current) {
         inputRef.current?.scrollIntoView({ block: "nearest" });
+        keepAboveKeyboard(groupRef.current);
       }
     });
   }
@@ -435,6 +438,8 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             onEnterKey={handleEnter}
             onFocus={() => {
               setFocused(true);
+              // iPhone で上がりすぎないよう、追加欄をキーボードのすぐ上に置く
+              keepAboveKeyboard(groupRef.current);
               // D-142：出したままの追加欄でも、入力を始めたら開いた扱いにする（最初の1件を足して見える持ち物が
               // できても、続けて入力できるように）
               setOpen(true);
@@ -455,8 +460,10 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             // ふだんは下線だけで、ほかの行と列をそろえる。エラーのときは赤い枠（aria-invalid）。
             // 入力前は行の高さいっぱい（44px、小は36px・大は52px）を押せるようにし、文字は上下の中央に置く。
             // 枠（36px）は上下の余白を足して同じ高さにするので、押しても行の高さは変わらない。
-            // D-142：長い名前は折り返して、書いた分だけ縦に伸びる
-            className={`scroll-mb-24 ${focused ? `${ITEM_NAME_FIELD} my-1 dense:my-0 large:my-1.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint dense:py-1.5 dense:placeholder:text-sm large:py-3"}`}
+            // D-142：長い名前は折り返して、書いた分だけ縦に伸びる。
+            // 画面に出すときは、パソコンでは下の帯に隠れないよう下を96px空ける。指で操作する端末は入力中に帯を隠すので、
+            // ほとんど空けない（空けるとキーボードの上に隙間ができて上がりすぎる。位置は keepAboveKeyboard が直す）
+            className={`scroll-mb-24 pointer-coarse:scroll-mb-2 ${focused ? `${ITEM_NAME_FIELD} my-1 dense:my-0 large:my-1.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint dense:py-1.5 dense:placeholder:text-sm large:py-3"}`}
           />
         </div>
         {/* D-145：文字数は欄の中の右端に出すので、欄の下には行を使わない（ItemNameField・MemoField）。
@@ -492,6 +499,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             onKeyDown={handleMemoKeyDown}
             onFocus={() => {
               setMemoFocused(true);
+              keepAboveKeyboard(groupRef.current);
               setOpen(true);
             }}
             onBlur={(event) => {
@@ -506,7 +514,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
               setMemo(event.currentTarget.value);
               handleCompositionEnd();
             }}
-            className={`scroll-mb-24 ${memoFocused ? "field min-h-9 px-2 py-1 large:min-h-10" : "min-h-8 bg-transparent py-1 pr-2 outline-none placeholder:text-sm placeholder:text-faint"}`}
+            className={`scroll-mb-24 pointer-coarse:scroll-mb-2 ${memoFocused ? "field min-h-9 px-2 py-1 large:min-h-10" : "min-h-8 bg-transparent py-1 pr-2 outline-none placeholder:text-sm placeholder:text-faint"}`}
           />
           {error && errorField === "memo" && (
             <p id={errorId} role="alert" className="mt-1 text-sm text-danger">
