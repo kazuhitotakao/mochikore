@@ -45,17 +45,6 @@ export function itemErrorMessage(error: unknown): string {
   }
 }
 
-/**
- * D-141：名前とメモを一緒に送ったときに、どちらの欄のエラーか。メモだけが違反していればメモの欄、ほかは名前の欄。
- * 入力エラーでない（通信の失敗・件数の上限など）ときは null で、欄の下ではなく行の下に出す（利用者の指示）。
- */
-export function itemErrorField(error: unknown): "name" | "memo" | null {
-  if (!(error instanceof ApiError) || error.code !== "validation_error") {
-    return null;
-  }
-  return !error.errors.name && error.errors.memo ? "memo" : "name";
-}
-
 // V-20：ほかの画面で持ち物やグループが変わった場合は、どの一括削除からでも読み直しを案内する。
 export function bulkDeleteErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {

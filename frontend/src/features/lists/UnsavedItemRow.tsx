@@ -2,6 +2,7 @@
 
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { FIRST_LINE } from "./ItemRow";
+import { SaveFailedNotice } from "./SaveFailedNotice";
 import type { UnsavedItem } from "./unsavedItems";
 import { normalizeMemo } from "./validation";
 
@@ -58,29 +59,13 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
             className="min-h-11 min-w-11 dense:min-h-9 dense:min-w-9 large:min-h-13"
           />
         </div>
-        {failed && (
-          // 行の下に出す（欄に関係しないエラーと同じ場所、D-145）。名前と左端をそろえる
-          <div className="flex flex-col gap-1 pb-2 pl-7 large:pl-8">
-            <p role="alert" className="text-sm text-danger">
-              {item.error}
-            </p>
-            <div className="flex gap-6">
-              <button
-                type="button"
-                onClick={onRetry}
-                className="tap-target text-sm text-link"
-              >
-                もう一度追加
-              </button>
-              <button
-                type="button"
-                onClick={onDiscard}
-                className="tap-target text-sm text-muted underline underline-offset-[0.2em]"
-              >
-                取り消す
-              </button>
-            </div>
-          </div>
+        {item.error !== null && (
+          <SaveFailedNotice
+            error={item.error}
+            retryLabel="もう一度追加"
+            onRetry={onRetry}
+            onDiscard={onDiscard}
+          />
         )}
       </div>
     </li>
