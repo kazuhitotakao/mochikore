@@ -1,11 +1,17 @@
 "use client";
 
 import { useEffect, useState, type RefObject } from "react";
-import { isScreenKeyboardOpen } from "@/lib/screenKeyboard";
+import {
+  expectedKeyboardHeight,
+  isScreenKeyboardOpen,
+  isTextField,
+} from "@/lib/screenKeyboard";
 import { SPLIT_MIN_PANE_PX } from "./useCombinedLayout";
 
 // 境界線の帯の高さ（SplitDivider の h-7）
 const DIVIDER_PX = 28;
+// カーソルを置いてから、前に出たキーボードの高さで先に縮めておく長さ。これを過ぎても出なければ戻す
+const PREDICT_MS = 1000;
 
 /** 上下とも出したままにするのに要る高さ。開いているリストは最小の高さ（160px）、たたんだリストは見出しの高さ */
 function neededHeight(area: HTMLElement | null): number {
@@ -27,6 +33,8 @@ function neededHeight(area: HTMLElement | null): number {
  * 画面（root、position: fixed）の位置と高さを合わせる（CSS 変数 --split-viewport-top・--split-viewport-height）。
  * その範囲で上下とも最小の高さ（たたんだリストは見出しの高さ）を取れないときは、入力中のリスト（data-split-pane）の番号を返し、そのリストだけを広げる。
  * キーボードを閉じたら元に戻す。覚えている表示方法・比率は変えず、部品も作り直さない（入力中の文字を残す）。
+ * D-134（2026-11-30、利用者の報告）：iPhone の Safari はキーボードが出きってから大きさを知らせるので、待つと出きった瞬間に
+ * 上下が一気に縮んでちらつく。指の端末で文字の欄にカーソルが入ったら、前に出たキーボードの高さで先に縮め、届いたら合わせ直す。
  */
 export function useKeyboardFit(
   active: boolean,
@@ -40,6 +48,9 @@ export function useKeyboardFit(
     const rootElement = root.current;
     if (!active || !viewport || !rootElement) return;
     let frame: number | null = null;
+    let focusedAt = -Infinity;
+    let predictTimer = 0;
+    const touch = window.matchMedia("(pointer: coarse)");
 
     const release = () => {
       rootElement.style.removeProperty("--split-viewport-top");
@@ -48,18 +59,28 @@ export function useKeyboardFit(
 
     const update = () => {
       frame = null;
-      if (!isScreenKeyboardOpen(viewport)) {
+      const open = isScreenKeyboardOpen(viewport);
+      const expected = expectedKeyboardHeight();
+      const focused = document.activeElement;
+      const predicting =
+        !open &&
+        expected > 0 &&
+        touch.matches &&
+        isTextField(focused) &&
+        rootElement.contains(focused) &&
+        performance.now() - focusedAt < PREDICT_MS;
+      if (!open && !predicting) {
         release();
         setExpandedPane(null);
         return;
       }
       rootElement.style.setProperty(
         "--split-viewport-top",
-        `${viewport.offsetTop}px`,
+        `${open ? viewport.offsetTop : 0}px`,
       );
       rootElement.style.setProperty(
         "--split-viewport-height",
-        `${viewport.height}px`,
+        `${open ? viewport.height : window.innerHeight - expected}px`,
       );
       // 高さを合わせた後の、上下に使える高さ（読むときに配置を計算し直す）
       const areaElement = area.current;
@@ -79,15 +100,25 @@ export function useKeyboardFit(
       if (frame === null) frame = requestAnimationFrame(update);
     };
 
+    // 入力欄を移ったときも、広げるリストを選び直す。キーボードが出る前なら先に縮め、出なければ戻す
+    const onFocusIn = () => {
+      focusedAt = performance.now();
+      schedule();
+      window.clearTimeout(predictTimer);
+      predictTimer = window.setTimeout(schedule, PREDICT_MS + 50);
+    };
+
     viewport.addEventListener("resize", schedule);
     viewport.addEventListener("scroll", schedule);
-    // 入力欄を移ったときも、広げるリストを選び直す
-    document.addEventListener("focusin", schedule);
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", schedule);
     schedule();
     return () => {
       viewport.removeEventListener("resize", schedule);
       viewport.removeEventListener("scroll", schedule);
-      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", schedule);
+      window.clearTimeout(predictTimer);
       if (frame !== null) cancelAnimationFrame(frame);
       release();
       setExpandedPane(null);
