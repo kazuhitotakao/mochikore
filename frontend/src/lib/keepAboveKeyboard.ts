@@ -9,8 +9,6 @@ const SETTLE_MS = 400;
 const GIVE_UP_MS = 1500;
 // 1回の入力で動かす回数の上限（キーボードの高さが段階的に変わる・動かしても届かなかったときのやり直しの分）
 const MAX_ADJUSTS = 6;
-// 届かなかったときに足す余白の上限（足しても動かない端末で、Enter のたびに増え続けないように）
-const HEADROOM_SHORT_MAX_PX = 240;
 // 指で押したと見なす動きの幅と長さ。これを超えたらスクロール・長押し（文字の選択）としてブラウザに任せる
 const TAP_SLOP_PX = 10;
 const TAP_MAX_MS = 500;
@@ -71,8 +69,6 @@ export const focusOnTapProps = {
 
 // D-134（2026-11-30、利用者の報告）：キーボードが出ている間、画面の下に足す余白の高さ
 let headroomPx = 0;
-// 足した余白でも届かなかった分。キーボードを閉じるまで覚える（Enter のたびに足りなくならないように）
-let headroomShortPx = 0;
 let headroomWatching = false;
 
 /**
@@ -82,18 +78,33 @@ let headroomWatching = false;
  * 欄がもともとキーボードより上にあるので上げなくてよい。
  */
 function setHeadroom(px: number) {
-  if (px <= 0) headroomShortPx = 0;
-  const total = px > 0 ? px + headroomShortPx : 0;
-  if (total === headroomPx) return;
-  headroomPx = total;
-  document.body.style.paddingBottom = total > 0 ? `${total}px` : "";
+  if (px === headroomPx) return;
+  headroomPx = px;
+  document.body.style.paddingBottom = px > 0 ? `${px}px` : "";
   const viewport = window.visualViewport;
-  if (total > 0 && viewport && !headroomWatching) {
+  if (px > 0 && viewport && !headroomWatching) {
     headroomWatching = true;
     viewport.addEventListener("resize", () => {
       if (!isScreenKeyboardOpen(viewport)) setHeadroom(0);
     });
   }
+}
+
+// 画面を動かす頼み方が「見えている範囲の上端を置く」端末か。分かるまでは null
+let scrollPlacesVisibleArea: boolean | null = null;
+
+/**
+ * D-134（2026-11-30、利用者の報告）：iPhone の Safari は、キーボードが出ている間に画面が動くと、見えている範囲
+ * （visual viewport）だけが画面全体（layout viewport）の中でずれる（offsetTop が増え、scrollY は変わらない）。
+ * そこでスクリプトから scrollBy すると「scrollY から数えた位置に、見えている範囲の上端を置く」ので、もうずれている分
+ * （offsetTop）だけ足りない。Enter で続けて足すと2件目から動かず、次の追加欄がキーボードの上のバーに隠れたままになる。
+ * この動きをする端末では、ずれている分を足して頼む。ほかのブラウザは、頼んだ量だけ画面全体が動く。
+ * 初めの見立ては WebKit（iPhone・iPad のブラウザ）かどうか（WebKit だけが持つ GestureEvent で見分ける）。
+ * 実機で確かめられていないので、動かした結果が見立てと逆だったら keepAboveKeyboard が切り替える。
+ */
+function scrollPlacesVisibleAreaHere(): boolean {
+  scrollPlacesVisibleArea ??= "GestureEvent" in window;
+  return scrollPlacesVisibleArea;
 }
 
 /**
@@ -106,8 +117,8 @@ function setHeadroom(px: number) {
  * 画面は上げるだけで、下げない（利用者の指示。上がってから下がると、カクついて見える）。もともと見えていた欄では
  * 動かさない。指で画面に触れたら止める。
  * 動かした後は、届いたかを確かめる（すぐ動かしたときは2コマ後、なめらかに動かしたときは動き終わってから）。届いていなければ
- * もう一度動かし、それでも動かなければ下の余白を足す（利用者の報告：Enter で続けて足すと、次の追加欄がキーボードの上の
- * バーに隠れる。1回動かすだけでは、iPhone で動かなかったときに隠れたままになる）。
+ * もう一度動かす（利用者の報告：Enter で続けて足すと、次の追加欄がキーボードの上のバーに隠れる）。
+ * 届かないからといって下の余白は足さない（足すと、入力中にどこまでも下へスクロールできてしまう、利用者の報告）。
  * カーソルがその範囲にある間は、キーボードの高さが変わるたびに合わせる（日本語の変換候補が出て高くなったときなど）。
  * まとめ表示の分割表示（D-125）では、画面ではなくそのリストの入れ物（data-split-scroll）の中を動かす。入れ物の高さは
  * useKeyboardFit が見えている範囲に合わせるので、それを待ってから合わせる。
@@ -128,9 +139,8 @@ export function keepAboveKeyboard(
   let settleTimer = 0;
   let confirmFrame = 0;
   let stopped = false;
-  // 前に動かしたときに足りなかった量と、動かしても近づかなかった回数
-  let lastDelta: number | null = null;
-  let stalls = 0;
+  // 前に動かしたときの、足りなかった量・見えている範囲のずれ・ずれの分を足して頼んだか
+  let last: { delta: number; pan: number; added: boolean } | null = null;
 
   // predict：キーボードがまだ出ていないとき、前に出た高さで見込んで合わせる
   // confirming：動かした後の確かめ。前より近づいていなければ、動かせていないと見る
@@ -159,29 +169,31 @@ export function keepAboveKeyboard(
     if (rect.top - delta < visibleTop + GAP_PX) {
       delta = rect.top - (visibleTop + GAP_PX);
     }
+    // 前に動かした結果が見立てと逆だったら、頼み方を切り替える（ずれの分だけ足りない・ずれの分だけ行きすぎた）
+    if (confirming && last && !container && last.pan >= 2) {
+      if (!last.added && Math.abs(delta - last.pan) < 3) {
+        scrollPlacesVisibleArea = true;
+      } else if (last.added && Math.abs(delta + last.pan) < 3) {
+        scrollPlacesVisibleArea = false;
+      }
+    }
     // 上げるだけにする。合っている（上げなくてよい）ときも、キーボードの高さが後から変わったときに直せるよう、
     // カーソルがある間は聞き続ける
     if (delta < 2) {
-      lastDelta = null;
-      stalls = 0;
+      last = null;
       return;
     }
-    const stalled = confirming && lastDelta !== null && delta > lastDelta - 2;
-    stalls = stalled ? stalls + 1 : 0;
-    // 2回続けて動かなかったら、スクロールできる範囲が足りないと見て、足りない分だけ下の余白を足す
-    if (stalls >= 2 && !container) {
-      stalls = 0;
-      headroomShortPx = Math.min(
-        headroomShortPx + delta,
-        HEADROOM_SHORT_MAX_PX,
-      );
-      setHeadroom(window.innerHeight - visibleHeight + GAP_PX);
-    }
     // 動かなかった後のやり直しは、待たずに動かしてすぐ確かめる（隠れている間を短くする）
+    const stalled = confirming && last !== null && delta > last.delta - 2;
     const retry = stalled ? "instant" : behavior;
-    lastDelta = delta;
+    const pan = container ? 0 : viewport.offsetTop;
+    const added = pan >= 2 && scrollPlacesVisibleAreaHere();
+    last = { delta, pan, added };
     adjusts += 1;
-    (container ?? window).scrollBy({ top: delta, behavior: retry });
+    (container ?? window).scrollBy({
+      top: delta + (added ? pan : 0),
+      behavior: retry,
+    });
     if (adjusts >= MAX_ADJUSTS) return stop();
     confirmLater(retry);
   }
