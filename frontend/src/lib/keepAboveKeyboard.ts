@@ -1,5 +1,5 @@
 import type { TouchEvent } from "react";
-import { expectedKeyboardHeight, isScreenKeyboardOpen } from "./screenKeyboard";
+import { expectedVisibleHeight, isScreenKeyboardOpen } from "./screenKeyboard";
 
 // 入力中の範囲の下端とキーボードの間に空ける幅
 const GAP_PX = 8;
@@ -93,11 +93,12 @@ function setHeadroom(px: number) {
 /**
  * D-134・D-142（利用者の指示）：指で操作する端末で、入力中の範囲（持ち物の名前とメモの欄）をキーボードのすぐ上に置く。
  * カーソルは focusWithoutReveal で置き、画面を動かすのはここだけにする（Safari の動きと重ねて2段階に見せない）。
- * - now が false（カーソルを置いた直後）：前に出たキーボードの高さが分かっていれば、すぐその高さで合わせ始める
+ * - now が false（カーソルを置いた直後）：前にキーボードが出ていたときの見えている高さが分かっていれば、すぐその高さで合わせ始める
  *   （キーボードと一緒に上がる）。キーボードの大きさが届いたら、隠れる分だけなめらかに合わせ直す。
  * - now が true（Enter で続けて足した後）：今すぐ合わせる。キーボードが出ていなければ（外付けのキーボード）、欄が見える所まで動かす。
  * - キーボードがもう出ているときは、どちらも待たずに合わせる。
- * 上へ戻すのはカーソルを置いた時点の位置までにし、もともと見えていた欄では画面を動かさない。指で画面に触れたら止める。
+ * 画面は上げるだけで、下げない（利用者の指示。上がってから下がると、カクついて見える）。もともと見えていた欄では
+ * 動かさない。指で画面に触れたら止める。
  * まとめ表示の分割表示（D-125）では、画面ではなくそのリストの入れ物（data-split-scroll）の中を動かす。入れ物の高さは
  * useKeyboardFit が見えている範囲に合わせるので、それを待ってから合わせる。
  * パソコンなど使わない場面では false を返す（呼んだ側で今までどおり scrollIntoView する）。
@@ -113,9 +114,6 @@ export function keepAboveKeyboard(
   const pane = target.closest<HTMLElement>("[data-split-scroll]");
   const container =
     pane && getComputedStyle(pane).overflowY !== "visible" ? pane : null;
-  const scrollTop = () => (container ? container.scrollTop : window.scrollY);
-
-  const startScroll = scrollTop();
   let adjusts = 0;
   let settleTimer = 0;
 
@@ -123,14 +121,12 @@ export function keepAboveKeyboard(
   function adjust(behavior: ScrollBehavior, predict = false) {
     if (!target?.isConnected || !viewport) return stop();
     const open = isScreenKeyboardOpen(viewport);
-    const expected = expectedKeyboardHeight();
+    const expected = expectedVisibleHeight();
     if (!open && !(predict && expected > 0)) return;
-    const keyboard = open ? window.innerHeight - viewport.height : expected;
-    if (!container) setHeadroom(keyboard + GAP_PX);
-    let visibleTop = open ? viewport.offsetTop : 0;
-    let visibleBottom = open
-      ? viewport.offsetTop + viewport.height
-      : window.innerHeight - expected;
+    const visibleHeight = open ? viewport.height : expected;
+    if (!container) setHeadroom(window.innerHeight - visibleHeight + GAP_PX);
+    let visibleTop = viewport.offsetTop;
+    let visibleBottom = viewport.offsetTop + visibleHeight;
     if (container) {
       const box = container.getBoundingClientRect();
       visibleTop = Math.max(visibleTop, box.top);
@@ -142,11 +138,9 @@ export function keepAboveKeyboard(
     if (rect.top - delta < visibleTop + GAP_PX) {
       delta = rect.top - (visibleTop + GAP_PX);
     }
-    if (delta < 0) {
-      delta = Math.max(delta, Math.min(0, startScroll - scrollTop()));
-    }
-    // 合っていても、キーボードの高さが後から変わったときに直せるよう、待つ長さの間は聞き続ける
-    if (Math.abs(delta) < 2) return;
+    // 上げるだけにする。合っている（上げなくてよい）ときも、キーボードの高さが後から変わったときに直せるよう、
+    // 待つ長さの間は聞き続ける
+    if (delta < 2) return;
     adjusts += 1;
     (container ?? window).scrollBy({ top: delta, behavior });
     if (adjusts >= MAX_ADJUSTS) stop();
@@ -192,7 +186,7 @@ export function keepAboveKeyboard(
   } else if (now) {
     target.scrollIntoView({ block: "nearest" });
   } else {
-    // カーソルを置いた直後：前に出たキーボードの高さで、キーボードと一緒に上げ始める
+    // カーソルを置いた直後：前にキーボードが出ていたときの見えている高さで、キーボードと一緒に上げ始める
     afterLayout(() => adjust("smooth", true));
   }
   return true;
