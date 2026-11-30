@@ -2,7 +2,6 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useRouter } from "next/navigation";
 import {
   useCallback,
   useId,
@@ -15,15 +14,18 @@ import { flushSync } from "react-dom";
 import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useMenuPlacement } from "@/components/useMenuPlacement";
-import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
-import { clientApi } from "@/lib/api/client";
-import type { ItemDeleteResult, PackingListItem } from "@/types/api";
-import { isNotFound, itemErrorField, itemErrorMessage } from "./itemErrors";
+import type { PackingListItem } from "@/types/api";
 import type { LastChecked } from "./lastChecked";
 import { ItemNameField } from "./ItemNameField";
 import { MemoField } from "./MemoField";
+import { SaveFailedNotice } from "./SaveFailedNotice";
 import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
+import {
+  withUnsavedEdit,
+  type ItemEditBody,
+  type UnsavedEdit,
+} from "./unsavedEdits";
 import { useSwipeToDelete } from "./useSwipeToDelete";
 import {
   ITEM_NAME_MAX_LENGTH,
@@ -47,10 +49,19 @@ type Props = {
   item: PackingListItem;
   // D-122：繰り返し利用のグループの持ち物に出す「前回 11/23・2日前」。出さないときは null
   lastChecked?: LastChecked | null;
-  onChanged: (item: PackingListItem) => void;
+  // D-150：まだ保存できていない名前・メモの編集（保存中・失敗した）。行には書いた内容を出す
+  unsavedEdit?: UnsavedEdit;
+  // D-150：削除に失敗した理由。行は元の位置に戻っていて、その行の下に出す
+  deleteError?: string | null;
   // D-146：チェックを押したとき。表示を変えて保存するのはリストの側（行が隠れても保存と失敗の扱いを続けるため）
   onToggleCheck: (item: PackingListItem) => void;
-  onDeleted: (item: PackingListItem, result: ItemDeleteResult) => void;
+  // D-150：名前・メモを確定した・削除したとき。保存を待たずに画面を変え、保存と失敗の扱いはリストの側
+  // （削除した行は消え、保存中に画面を離れることもあるため）
+  onEdit: (item: PackingListItem, body: ItemEditBody) => void;
+  onDelete: (item: PackingListItem) => void;
+  // D-150：失敗した編集の「もう一度保存」「取り消す」
+  onRetryEdit: (item: PackingListItem) => void;
+  onDiscardEdit: (item: PackingListItem) => void;
   // SC-07-10・17：「よく使う項目に保存」を選んだとき
   onSaveAsFavorite: (item: PackingListItem) => void;
   // 並べ替えの保存中は、続けて動かせないようにする
@@ -73,9 +84,13 @@ export function itemCheckboxId(itemId: number): string {
 export function ItemRow({
   item,
   lastChecked = null,
-  onChanged,
+  unsavedEdit,
+  deleteError = null,
   onToggleCheck,
-  onDeleted,
+  onEdit,
+  onDelete,
+  onRetryEdit,
+  onDiscardEdit,
   onSaveAsFavorite,
   sortDisabled,
   dropAllowed = false,
@@ -83,7 +98,9 @@ export function ItemRow({
   swipeOpen,
   onSwipeOpenChange,
 }: Props) {
-  const router = useRouter();
+  // D-150：行に出す名前・メモ。保存中・失敗した編集があれば、書いた内容を出す
+  const shown = withUnsavedEdit(item, unsavedEdit);
+  const editError = unsavedEdit?.error ?? null;
   const [editing, setEditing] = useState(false);
   const {
     active,
@@ -111,7 +128,6 @@ export function ItemRow({
     },
     [setNodeRef, setActivatorNodeRef],
   );
-  const redirectIfAuthError = useAuthErrorRedirect();
   const menuId = useId();
   const errorId = useId();
   const lastCheckedId = useId();
@@ -122,17 +138,16 @@ export function ItemRow({
     item.checked_by && (item.is_checked || lastChecked)
       ? item.checked_by.display_name
       : null;
-  const [draft, setDraft] = useState(item.name);
+  const [draft, setDraft] = useState(shown.name);
   // D-141：名前を押したときも、メモを押したときも、名前とメモの2つの欄を出してまとめて保存する
-  const [memoDraft, setMemoDraft] = useState(item.memo ?? "");
+  const [memoDraft, setMemoDraft] = useState(shown.memo ?? "");
   const [memoFocused, setMemoFocused] = useState(false);
-  // エラーを出す欄。null は欄に関係しないエラー（通信の失敗など）で、行の下に出す
-  const [errorField, setErrorField] = useState<"name" | "memo" | null>(null);
+  // 入力エラーを出す欄（D-145）。通信の失敗などは保存を待たないので、行の下に出す（unsavedEdit・deleteError）
+  const [errorField, setErrorField] = useState<"name" | "memo">("name");
   const editRef = useRef<HTMLDivElement>(null);
   const nameFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoId = useId();
-  const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainer = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
@@ -142,38 +157,29 @@ export function ItemRow({
   useMenuPlacement(menuOpen, menu, menuContainer);
   const [error, setError] = useState<string | null>(null);
   // D-105：「…」の「削除」と同じく、確認なしで削除する（押した時点で確定し、戻す操作はない、D-140）。
-  // 名前の入力中・送信中・メニューを開いている間・並べ替えの保存中・ドラッグ中は横に引かない
+  // 名前の入力中・メニューを開いている間・並べ替えの保存中・ドラッグ中は横に引かない
   const swipeContainer = useRef<HTMLDivElement>(null);
   const swipe = useSwipeToDelete({
     container: swipeContainer,
-    disabled: sortDisabled || editing || busy || menuOpen || active !== null,
+    disabled: sortDisabled || editing || menuOpen || active !== null,
     open: swipeOpen,
     onOpenChange: onSwipeOpenChange,
-    onDelete: () => void deleteItem(),
+    onDelete: () => deleteItem(),
   });
 
   // D-141：メモがある行と編集中の行は、チェック欄などを名前の1行目にそろえる。メモがない行は今までどおり
   // 行の上下の中央にそろえ、包む要素も display: contents にして形を変えない
-  const hasMemo = item.memo !== null && !editing;
+  const hasMemo = shown.memo !== null && !editing;
   const topAligned = editing || hasMemo;
   const firstLine = topAligned ? FIRST_LINE : "contents";
-
-  // 404・401などで画面を移動・読み直ししたら true
-  function handleMovingError(failure: unknown): boolean {
-    if (redirectIfAuthError(failure)) return true;
-    if (isNotFound(failure)) {
-      router.refresh();
-      return true;
-    }
-    return false;
-  }
 
   // SC-07-8・D-141：名前かメモを押したら、2つの欄を出して押した方へカーソルを入れる。
   // スマホでキーボードを出すため、欄を描いてから（flushSync）押した操作の中でフォーカスする
   function startEditing(target: "name" | "memo") {
     flushSync(() => {
-      setDraft(item.name);
-      setMemoDraft(item.memo ?? "");
+      // D-150：保存中・失敗した編集があれば、書いた内容の続きから直す
+      setDraft(shown.name);
+      setMemoDraft(shown.memo ?? "");
       // 欄を閉じたときは blur が届かないことがあるので、開くたびに入力中の印を戻す（メモへ入れば onFocus で付く）
       setMemoFocused(false);
       setError(null);
@@ -188,26 +194,27 @@ export function ItemRow({
   }
 
   function cancelEditing() {
-    setDraft(item.name);
-    setMemoDraft(item.memo ?? "");
+    setDraft(shown.name);
+    setMemoDraft(shown.memo ?? "");
     setError(null);
     setEditing(false);
   }
 
-  // SC-07-8：入力を確定したら保存する（API-11）。D-141：変わった項目だけを送り、メモの空欄はメモを消す
-  async function saveEdit() {
-    if (busy) return;
-
+  // SC-07-8：入力を確定したら保存する（API-11）。D-141：変わった項目だけを送り、メモの空欄はメモを消す。
+  // D-150（利用者が案から選んだ）：保存を待たずに欄を閉じて書いた内容を出し、保存は裏で送る（ListDetail・unsavedEdits）。
+  // 保存中も行はそのまま使え、失敗したら書いた内容のまま行の下に理由と「もう一度保存」「取り消す」を出す
+  function saveEdit() {
     // D-144：名前もメモも空にして確定したら、名前を保存せずにこの持ち物を削除する（確認なし、D-140）。
     // メモが残っているときは、書いたメモを消さないよう今までどおり名前の必須エラーにする（D-141）
     if (trimLikeLaravel(draft) === "" && normalizeMemo(memoDraft) === null) {
       setEditing(false);
-      await deleteItem();
+      deleteItem();
       return;
     }
 
-    const renamed = trimLikeLaravel(draft) !== item.name;
-    const memoChanged = normalizeMemo(memoDraft) !== item.memo;
+    // 行に出している内容（保存中・失敗した編集を含む）と比べる
+    const renamed = trimLikeLaravel(draft) !== shown.name;
+    const memoChanged = normalizeMemo(memoDraft) !== shown.memo;
     // 変わっていなければ送らずに戻す
     if (!renamed && !memoChanged) {
       setEditing(false);
@@ -223,27 +230,12 @@ export function ItemRow({
       return;
     }
 
-    setBusy(true);
     setError(null);
-    try {
-      // 前後の空白の削除・空欄→null・改行のそろえは Laravel に任せる（V-33・C-01・D-92）
-      const saved = await clientApi<PackingListItem>(`/items/${item.id}`, {
-        method: "PATCH",
-        body: {
-          ...(renamed && { name: draft }),
-          ...(memoChanged && { memo: memoDraft }),
-        },
-      });
-      onChanged(saved);
-      setEditing(false);
-    } catch (failure) {
-      if (handleMovingError(failure)) return;
-      // 共通10：失敗しても入力中の名前・メモは残す
-      setErrorField(itemErrorField(failure));
-      setError(itemErrorMessage(failure));
-    } finally {
-      setBusy(false);
-    }
+    setEditing(false);
+    onEdit(item, {
+      ...(renamed && { name: draft }),
+      ...(memoChanged && { memo: memoDraft }),
+    });
   }
 
   // D-141：名前の欄とメモの欄の間を移っただけでは保存しない。2つの欄の外へ移ったら保存する。
@@ -255,14 +247,14 @@ export function ItemRow({
     ) {
       return;
     }
-    if (!error) void saveEdit();
+    if (!error) saveEdit();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // 日本語の変換を確定する Enter では保存しない
     if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void saveEdit();
+      saveEdit();
     }
     if (event.key === "Escape") cancelEditing();
   }
@@ -274,23 +266,10 @@ export function ItemRow({
     }
   }
 
-  // SC-07-10：確認なしで削除する（API-12、D-27）
-  async function deleteItem() {
+  // SC-07-10：確認なしで削除する（API-12、D-27）。D-150：押した瞬間に行を消し、削除はリストの側が裏で送る
+  function deleteItem() {
     setMenuOpen(false);
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await clientApi<ItemDeleteResult>(`/items/${item.id}`, {
-        method: "DELETE",
-      });
-      onDeleted(item, result);
-    } catch (failure) {
-      if (handleMovingError(failure)) return;
-      // 欄に関係しないエラーなので、行の下に出す
-      setErrorField(null);
-      setError(itemErrorMessage(failure));
-      setBusy(false);
-    }
+    onDelete(item);
   }
 
   return (
@@ -329,11 +308,11 @@ export function ItemRow({
         <SwipeDeleteLayer
           visible={swipe.offset < 0}
           open={swipe.isOpen}
-          label={`${item.name}を削除`}
+          label={`${shown.name}を削除`}
           // 消す前に閉じる（削除に失敗して行が残ったときに、開いたままにしない）
           onDelete={() => {
             onSwipeOpenChange(false);
-            void deleteItem();
+            deleteItem();
           }}
         />
         {/* 行の中身だけを横にずらし、下の赤い「削除」を見せる。並べ替えの位置（li の transform）とは分ける */}
@@ -354,8 +333,7 @@ export function ItemRow({
                 type="checkbox"
                 id={itemCheckboxId(item.id)}
                 checked={item.is_checked}
-                disabled={busy}
-                aria-label={item.name}
+                aria-label={shown.name}
                 // 前回チェックした日も、チェック欄の説明として読み上げる（D-122）
                 aria-describedby={[
                   hasMemo && memoId,
@@ -389,7 +367,7 @@ export function ItemRow({
                     setError(null);
                   }}
                   onKeyDown={handleKeyDown}
-                  onEnterKey={() => void saveEdit()}
+                  onEnterKey={() => saveEdit()}
                   onBlur={handleEditBlur}
                   // D-142：長い名前も折り返して全部見えるよう、書いた分だけ縦に伸びる欄にする
                   className={ITEM_NAME_FIELD}
@@ -446,7 +424,7 @@ export function ItemRow({
                   // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く
                   className={`block w-full cursor-grab text-left wrap-break-word dense:text-sm large:text-lg ${hasMemo ? "pt-2.5 dense:pt-2 large:pt-3" : ""}`}
                 >
-                  {item.name}
+                  {shown.name}
                 </button>
                 {hasMemo && (
                   // D-141：名前のすぐ下に、名前と左端をそろえて小さめの薄い文字で出す。改行はそのまま、長くても全文を出す。
@@ -458,7 +436,7 @@ export function ItemRow({
                     className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word dense:pb-2 dense:text-xs large:pb-3 large:text-base"
                   >
                     <span className="sr-only">メモ：</span>
-                    {item.memo}
+                    {shown.memo}
                   </button>
                 )}
               </div>
@@ -507,12 +485,11 @@ export function ItemRow({
             <div ref={menuContainer} data-no-drag className="relative">
               <button
                 type="button"
-                aria-label={`${item.name}の操作`}
+                aria-label={`${shown.name}の操作`}
                 // D-134：開いている間に一覧の下の空きを押しても、メニューを閉じるだけにする（AddItemRow）
                 data-menu-trigger
                 aria-expanded={menuOpen}
                 aria-controls={menuId}
-                disabled={busy}
                 onClick={() => setMenuOpen((open) => !open)}
                 // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）
                 className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted hover:bg-sunken disabled:opacity-50 dense:min-h-9 dense:min-w-9 large:min-h-13"
@@ -531,7 +508,7 @@ export function ItemRow({
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
-                        onSaveAsFavorite(item);
+                        onSaveAsFavorite(shown);
                       }}
                       className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left"
                     >
@@ -542,7 +519,7 @@ export function ItemRow({
                   <li>
                     <button
                       type="button"
-                      onClick={() => void deleteItem()}
+                      onClick={() => deleteItem()}
                       className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-danger"
                     >
                       <Icon name="trash" />
@@ -554,14 +531,28 @@ export function ItemRow({
             </div>
           </div>
 
-          {/* 欄に関係しないエラー（チェック・削除・通信の失敗など）は行の下に出す */}
-          {error && !(editing && errorField) && (
+          {/* 欄に関係しないエラー（削除・通信の失敗など）は行の下に出す。D-150：入力中は欄を直しているので出さない */}
+          {editError !== null && !editing && (
+            // D-150（利用者が案から選んだ）：書いた内容のまま行を残し、「もう一度保存」「取り消す」を選んでもらう（D-149 と同じ形）
+            <div className={isDragging ? "opacity-0" : ""}>
+              <SaveFailedNotice
+                id={errorId}
+                error={editError}
+                retryLabel="もう一度保存"
+                onRetry={() => onRetryEdit(item)}
+                onDiscard={() => onDiscardEdit(item)}
+              />
+            </div>
+          )}
+          {deleteError && editError === null && !editing && (
+            // D-150（利用者が案から選んだ）：削除に失敗したら、行を元の位置に戻してその行の下に理由を出す（D-140）。
+            // 編集の失敗（SaveFailedNotice）と同じく、名前と左端をそろえ、下の線との間を空ける
             <p
               id={errorId}
               role="alert"
-              className={`text-sm text-danger ${isDragging ? "opacity-0" : ""}`}
+              className={`pb-2 pl-7 text-sm text-danger large:pl-8 ${isDragging ? "opacity-0" : ""}`}
             >
-              {error}
+              {deleteError}
             </p>
           )}
         </div>

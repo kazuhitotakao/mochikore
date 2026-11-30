@@ -69,6 +69,7 @@ import {
   isNotFound,
   itemErrorMessage,
 } from "./itemErrors";
+import { enqueueItemSave } from "./itemSaveQueue";
 import { lastChecked } from "./lastChecked";
 import {
   moveItemToGroup,
@@ -96,6 +97,15 @@ import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { PublicBadge } from "./PublicBadge";
 import { ShowCheckedToggle } from "./ShowCheckedToggle";
 import { TransferItemsDialog, type TransferMode } from "./TransferItemsDialog";
+import {
+  discardItemEdit,
+  retryItemEdit,
+  saveItemEdit,
+  setDeleteError,
+  useUnsavedChanges,
+  withUnsavedEdit,
+  type ItemEditBody,
+} from "./unsavedEdits";
 import { useCollapsedGroups } from "./useCollapsedGroups";
 import { useRemoteListSync } from "./useRemoteListSync";
 import { useTokyoDay } from "./useTokyoDay";
@@ -465,6 +475,11 @@ export function ListDetail({
   useEffect(() => {
     if (reused) syncNow({ userActivity: true });
   }, [reused, syncNow]);
+  // D-150：まだ保存できていない名前・メモの編集と、削除に失敗した理由（画面を離れて戻っても残る）
+  const unsavedChanges = useUnsavedChanges(list.id, {
+    onEdited: handleEdited,
+    onFailed: handleEditFailed,
+  });
   const { delayedIds, hideLater, cancelHide, isWaitingToHide } =
     useDelayedHide(handleHideDelayEnd);
   const {
@@ -908,13 +923,63 @@ export function ListDetail({
     );
   }
 
-  function handleDeleted(item: PackingListItem, result: ItemDeleteResult) {
-    // D-140（利用者の指示）：押した時点で削除を確定し、一覧から外すだけにする。「削除した持ち物」から戻す操作はない
+  // SC-07-10・D-140（利用者の指示）：押した時点で削除を確定し、一覧から外すだけにする。「削除した持ち物」から戻す操作はない。
+  // D-150（利用者が案から選んだ）：持ち物1件の削除（「…」の削除・左スワイプ・名前とメモを全部消して確定、D-144）は、
+  // 押した瞬間に一覧から外し、削除（API-12）はチェック・編集と同じ順番で裏で送る。失敗したら元の位置に戻し、
+  // その行の下に理由を出す（自動では送り直さない）
+  function handleDeleteItem(item: PackingListItem) {
+    const index = items.findIndex((existing) => existing.id === item.id);
+    // 消す持ち物の、まだ送っていない名前・メモの編集は送らない
+    discardItemEdit(list.id, item.id);
+    setDeleteError(list.id, item.id, null);
     setItems((current) =>
       current.filter((existing) => existing.id !== item.id),
     );
-    // D-136：公開内容は写しなので、持ち物を消しても公開は変わらない（D-51をやめた）
-    setIsPublic(result.is_public);
+    enqueueItemSave(list.id, async () => {
+      try {
+        const result = await clientApi<ItemDeleteResult>(`/items/${item.id}`, {
+          method: "DELETE",
+        });
+        // D-136：公開内容は写しなので、持ち物を消しても公開は変わらない（D-51をやめた）
+        setIsPublic(result.is_public);
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) {
+          router.refresh();
+          return;
+        }
+        setItems((current) =>
+          current.some((existing) => existing.id === item.id)
+            ? current
+            : index < 0
+              ? [...current, item]
+              : [...current.slice(0, index), item, ...current.slice(index)],
+        );
+        setDeleteError(list.id, item.id, itemErrorMessage(failure));
+      }
+    });
+  }
+
+  // D-150：名前・メモを確定したら、保存を待たずに行へ出し、保存（API-11）は裏で送る（unsavedEdits）
+  function handleEditItem(item: PackingListItem, body: ItemEditBody) {
+    setDeleteError(list.id, item.id, null);
+    saveItemEdit(list.id, item.id, body);
+  }
+
+  // D-150：名前・メモを保存できた。チェック・前回の日付は、その後に押したかもしれないので画面のまま（D-146）
+  function handleEdited(saved: PackingListItem) {
+    setItems((current) =>
+      current.map((item) =>
+        item.id === saved.id
+          ? { ...item, name: saved.name, memo: saved.memo }
+          : item,
+      ),
+    );
+  }
+
+  function handleEditFailed(failure: unknown) {
+    if (redirectIfAuthError(failure)) return;
+    if (isNotFound(failure)) router.refresh();
   }
 
   function handleDragStart({ active }: DragStartEvent) {
@@ -1301,9 +1366,13 @@ export function ListDetail({
                   ? lastChecked(item.last_checked_at, today)
                   : null
               }
-              onChanged={handleChanged}
+              unsavedEdit={unsavedChanges.edits.get(item.id)}
+              deleteError={unsavedChanges.deleteErrors.get(item.id) ?? null}
               onToggleCheck={handleToggleCheck}
-              onDeleted={handleDeleted}
+              onEdit={handleEditItem}
+              onDelete={handleDeleteItem}
+              onRetryEdit={(target) => retryItemEdit(list.id, target.id)}
+              onDiscardEdit={(target) => discardItemEdit(list.id, target.id)}
               onSaveAsFavorite={setSavingItem}
               sortDisabled={reordering}
               // D-111：重ねている間はすき間の枠を出さず、重ねられた行だけを枠で示す
@@ -1347,7 +1416,7 @@ export function ListDetail({
     if (!checked) cancelGroupHide(groupId);
     else if (!shown) hideGroupLater(groupId);
     setGroupCheck(groupId, checked);
-    enqueueCheckSave(async () => {
+    enqueueItemSave(list.id, async () => {
       try {
         await clientApi<void>(`/groups/${groupId}/check`, {
           method: "PATCH",
@@ -1453,7 +1522,7 @@ export function ListDetail({
       ),
     );
 
-    enqueueCheckSave(async () => {
+    enqueueItemSave(list.id, async () => {
       setGroupChecking(groupId);
       try {
         // D-122：変えた後の持ち物（チェックと前回の日付）が返る
@@ -1498,11 +1567,7 @@ export function ListDetail({
   }
 
   // D-146（利用者の指示）：チェックの保存は、押した順に1つずつ裏で送る（同じ持ち物を続けて変えても、最後の操作が残る）。
-  // 送るものはそれぞれ失敗を自分で扱うので、前の保存が失敗しても次は送る
-  const checkQueue = useRef<Promise<void>>(Promise.resolve());
-  function enqueueCheckSave(save: () => Promise<void>) {
-    checkQueue.current = checkQueue.current.then(save);
-  }
+  // D-150：名前・メモの編集、1件の削除と同じ順番に並べる（itemSaveQueue）
 
   // まだ送っていない1件のチェック。送る前に押し直したら、送る値だけを変える
   const pendingItemChecks = useRef(
@@ -1522,7 +1587,7 @@ export function ListDetail({
       return;
     }
     pendingItemChecks.current.set(item.id, { wanted: checked, before: item });
-    enqueueCheckSave(() => saveItemCheck(item.id));
+    enqueueItemSave(list.id, () => saveItemCheck(item.id));
   }
 
   async function saveItemCheck(itemId: number) {
@@ -1633,6 +1698,8 @@ export function ListDetail({
   ) {
     const removedItems = new Set(itemIds);
     const removedGroups = new Set(groupIds);
+    // D-150：消した持ち物の、まだ送っていない名前・メモの編集は送らない
+    for (const itemId of itemIds) discardItemEdit(list.id, itemId);
     setItems((current) => current.filter((item) => !removedItems.has(item.id)));
     setGroups((current) =>
       current.filter((group) => !removedGroups.has(group.id)),
@@ -2096,7 +2163,10 @@ export function ListDetail({
             <SelectionList
               groups={groups}
               hiddenGroupIds={hiddenSectionIds}
-              visibleItems={visibleItems}
+              // D-150：保存中・失敗した名前の編集は、行と同じく書いた名前で出す
+              visibleItems={visibleItems.map((item) =>
+                withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
+              )}
               selectedItemIds={selectedItemIds}
               selectedGroupIds={selectedGroupIds}
               disabled={bulkDeleting || transfer !== null}
