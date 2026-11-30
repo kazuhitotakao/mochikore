@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { flushSync } from "react-dom";
+import { keepAboveKeyboard } from "@/lib/keepAboveKeyboard";
 import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useMenuPlacement } from "@/components/useMenuPlacement";
@@ -191,6 +192,8 @@ export function ItemRow({
     field.focus();
     // 続きを書けるよう、カーソルは文の最後に置く
     field.setSelectionRange(field.value.length, field.value.length);
+    // iPhone で上がりすぎないよう、名前とメモの欄をキーボードのすぐ上に置く
+    keepAboveKeyboard(editRef.current);
   }
 
   function cancelEditing() {
