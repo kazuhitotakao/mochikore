@@ -492,7 +492,7 @@ export function ItemRow({
                 aria-controls={menuId}
                 onClick={() => setMenuOpen((open) => !open)}
                 // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted hover:bg-sunken disabled:opacity-50 dense:min-h-9 dense:min-w-9 large:min-h-13"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 dense:min-h-9 dense:min-w-9 large:min-h-13"
               >
                 …
               </button>
@@ -510,7 +510,7 @@ export function ItemRow({
                         setMenuOpen(false);
                         onSaveAsFavorite(shown);
                       }}
-                      className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left"
+                      className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press"
                     >
                       <Icon name="save" className="size-5 text-muted" />
                       <span>よく使う項目に保存</span>
@@ -520,7 +520,7 @@ export function ItemRow({
                     <button
                       type="button"
                       onClick={() => deleteItem()}
-                      className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-danger"
+                      className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-danger press"
                     >
                       <Icon name="trash" />
                       <span>削除</span>

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
 import { inviteTokenFromLoginPath } from "@/features/auth/nextPath";
 import { RegisterForm } from "@/features/auth/RegisterForm";
@@ -24,13 +24,13 @@ export default async function RegisterPage(props: PageProps<"/register">) {
       <h1 className="text-2xl font-medium">新規会員登録</h1>
 
       <p className="text-sm">
-        <Link
+        <AppLink
           href={withFrom("/privacy", currentPath)}
           prefetch={false}
           className="text-link tap-target"
         >
           プライバシーポリシー・お問い合わせ
-        </Link>
+        </AppLink>
         で、預かる情報と利用目的をご確認いただけます。
       </p>
 
@@ -46,9 +46,9 @@ export default async function RegisterPage(props: PageProps<"/register">) {
         inviteToken={inviteToken}
       />
 
-      <Link href={loginHref} className="self-start text-link tap-target">
+      <AppLink href={loginHref} className="self-start text-link tap-target">
         ログイン
-      </Link>
+      </AppLink>
     </main>
   );
 }

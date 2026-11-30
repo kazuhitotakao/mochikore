@@ -324,7 +324,7 @@ export function ListForm({
             <label
               key={category.id}
               // 選んだものは枠の色だけでなく、薄い緑の背景と選択の丸でも示す
-              className="card flex items-start gap-3 px-3 py-2.5 has-[:checked]:border-brand has-[:checked]:bg-brand-soft"
+              className="card flex items-start gap-3 px-3 py-2.5 press has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:checked]:pressed:bg-press-soft"
             >
               <input
                 type="radio"

@@ -202,7 +202,7 @@ export function PublicListMenu({ listId, listTitle, onNotice }: Props) {
         aria-controls={menuId}
         onClick={() => setMenuOpen((current) => !current)}
         // SC-07 の「…」と同じ形。押せる範囲は44px四方（D-73）
-        className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted hover:bg-sunken"
+        className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted press hover:bg-sunken"
       >
         …
       </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ItemImportResult, PublicPackingListDetail } from "@/types/api";
 import { CopyPublicListButton } from "./CopyPublicListButton";
@@ -120,13 +120,13 @@ export function PublicListView({
             <p role="status" className="text-sm">
               {notice.text}
               {notice.href && (
-                <Link
+                <AppLink
                   href={notice.href}
                   prefetch={false}
                   className="tap-target ml-2 text-link"
                 >
                   開く
-                </Link>
+                </AppLink>
               )}
             </p>
           )}

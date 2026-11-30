@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useEffect, useRef, useState } from "react";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
@@ -92,13 +92,13 @@ function ClosedOriginal({ href, label }: { href: string; label: string }) {
   return (
     <div className="flex flex-col gap-1 text-sm">
       <p className="text-muted">元の画面を閉じた場合は</p>
-      <Link
+      <AppLink
         href={href}
         prefetch={false}
         className="self-start text-link tap-target"
       >
         {label}
-      </Link>
+      </AppLink>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
 import { LoginForm } from "@/features/auth/LoginForm";
 import { safeNextPath } from "@/features/auth/nextPath";
@@ -40,19 +40,19 @@ export default async function LoginPage(props: PageProps<"/login">) {
       <LoginForm next={next} />
 
       {/* SC-02-6 */}
-      <Link
+      <AppLink
         href={withFrom("/forgot-password", currentPath)}
         className="self-start text-link tap-target"
       >
         パスワードを忘れた方
-      </Link>
+      </AppLink>
 
-      <Link
+      <AppLink
         href={withFrom("/register", currentPath)}
         className="self-start text-link tap-target"
       >
         新規会員登録
-      </Link>
+      </AppLink>
     </main>
   );
 }

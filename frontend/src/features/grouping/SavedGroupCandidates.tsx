@@ -110,7 +110,7 @@ export function SavedGroupCandidates({
                       onPick(savedGroup.name, savedGroup.check_mode)
                     }
                     disabled={taken || full}
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left disabled:opacity-50"
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left press disabled:opacity-50"
                   >
                     {/* D-122：繰り返し利用で覚えた候補は、名前の下に印を付ける（名前の幅を狭めない）。通常の候補には出さない */}
                     <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
@@ -133,7 +133,7 @@ export function SavedGroupCandidates({
                       setDeleteError(null);
                       setDeleteTarget(savedGroup);
                     }}
-                    className="min-h-11 shrink-0 rounded px-3 text-sm text-danger underline underline-offset-4"
+                    className="min-h-11 shrink-0 rounded px-3 text-sm text-danger underline underline-offset-4 press"
                   >
                     削除
                   </button>

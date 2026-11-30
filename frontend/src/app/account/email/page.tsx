@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { redirect } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
@@ -31,13 +31,13 @@ export default async function EmailChangePage(
         currentPath={currentPath}
         initialWaitSeconds={searchParams.sent === "1" ? 60 : 0}
       />
-      <Link
+      <AppLink
         href="/account"
         prefetch={false}
         className="self-start text-link tap-target"
       >
         アカウント設定へ戻る
-      </Link>
+      </AppLink>
     </main>
   );
 }

@@ -37,6 +37,17 @@
   }
 }
 
+/*
+  D-151：押している間（:active）と、押したリンクの次の画面が出るまでの間（AppLink が中に置く data-link-pending）。
+  押せないボタンは変えない。:not(:disabled) は、マウスを重ねたときの色（hover:）より強くするためにも付ける
+*/
+@custom-variant pressed {
+  &:active:not(:disabled),
+  &:has([data-link-pending]):not(:disabled) {
+    @slot;
+  }
+}
+
 :root {
   /* 入力欄・スクロールバーなどブラウザが描く部品も明るい表示にそろえる */
   color-scheme: light;
@@ -74,6 +85,12 @@
   --color-sand: #efe9dc;
   /* 削除・エラー */
   --color-danger: #b24a3b;
+  /* D-151：押している間の色。薄い緑の地・深い緑の塗り・赤の塗りを一段濃くする（白・生成りの地は sand） */
+  --color-press-soft: #cfddce;
+  --color-press-brand: #1c4335;
+  --color-press-danger: #933a2d;
+  /* D-151：オフのスイッチの溝（line-strong）を押している間 */
+  --color-press-line: #b8ad97;
   /* ダイアログの後ろに敷く色（半透明で使う） */
   --color-overlay: #0f1b14;
 }
@@ -176,6 +193,9 @@
 /*
   D-73：ボタン・入力欄・リンク・枠・ラベルの形は、ここでそろえる（画面の絵と同じ形）。
   Tailwind v4 は指定の多いものを先に並べるので、px-3 などを足せばその画面だけ変えられる。
+  D-151：マウスを重ねたときの色は、マウスのある端末（hover: hover）だけにする（Tailwind の hover: と同じ。
+  iPhone は押した後もほかを押すまで :hover が残るため）。押している間（pressed）は一段濃い色をすぐ出し、
+  離したら0.15秒で戻す（短く押しても色の変化が見えるように）。
 */
 
 /* 一番目立つボタン（深い緑の塗り）。高さは押しやすい44px以上 */
@@ -191,10 +211,21 @@
   color: #fff;
   font-weight: 600;
   text-align: center;
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
 
-  &:hover:not(:disabled) {
-    border-color: var(--color-brand-deep);
-    background-color: var(--color-brand-deep);
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      border-color: var(--color-brand-deep);
+      background-color: var(--color-brand-deep);
+    }
+  }
+
+  @variant pressed {
+    border-color: var(--color-press-brand);
+    background-color: var(--color-press-brand);
+    transition-duration: 0s;
   }
 
   &:disabled {
@@ -220,9 +251,19 @@
   color: var(--color-brand);
   font-weight: 500;
   text-align: center;
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
 
-  &:hover:not(:disabled) {
-    background-color: var(--color-brand-soft);
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background-color: var(--color-brand-soft);
+    }
+  }
+
+  @variant pressed {
+    background-color: var(--color-press-soft);
+    transition-duration: 0s;
   }
 
   &:disabled {
@@ -248,6 +289,15 @@
   color: #fff;
   font-weight: 600;
   text-align: center;
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+
+  @variant pressed {
+    border-color: var(--color-press-danger);
+    background-color: var(--color-press-danger);
+    transition-duration: 0s;
+  }
 
   &:disabled {
     opacity: 0.5;
@@ -303,9 +353,82 @@
   color: var(--color-brand);
   text-decoration-line: underline;
   text-underline-offset: 0.2em;
+  /* 押している間は文字の周りに薄い緑の地を敷く。並びを変えないよう、広げる分は影で描く */
+  border-radius: 0.125rem;
+  box-decoration-break: clone;
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
 
-  &:hover {
+  @media (hover: hover) {
+    &:hover {
+      color: var(--color-brand-deep);
+    }
+  }
+
+  @variant pressed {
     color: var(--color-brand-deep);
+    background-color: var(--color-brand-soft);
+    box-shadow: 0 0 0 0.1875rem var(--color-brand-soft);
+    transition-duration: 0s;
+  }
+}
+
+/*
+  D-151：押している間の色。text-link・btn-*・back-button は自分で持つので、それ以外の押せるものに付ける。
+  press は白・生成りの地の上（アイコンのボタン・メニューの行・カード・選択肢）、press-soft は薄い緑の地の上
+  （グループの見出しのボタン・選んだ選択肢）。press-text は文字だけのボタン（文字の周りに地を敷く）
+*/
+@utility press {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+
+  @variant pressed {
+    background-color: var(--color-sand);
+    transition-duration: 0s;
+  }
+}
+
+@utility press-soft {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+
+  @variant pressed {
+    background-color: var(--color-press-soft);
+    transition-duration: 0s;
+  }
+}
+
+/*
+  D-151：SC-05 のカード（リスト・まとめ表示）。中のリンク（data-card-link）を押している間と次の画面を待つ間は、
+  右上の「…」の下も含めてカード全体の地を濃くする。「…」・メニューを押したときは変えない。
+  左スワイプで動かしている間は使う側で外す。スワイプを戻す動き（0.2秒）はそのまま残す
+*/
+@utility press-card {
+  transition-property: transform, background-color;
+  transition-duration: 200ms, 150ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+
+  &:has(> [data-card-link]:active),
+  &:has(> [data-card-link] > [data-link-pending]) {
+    background-color: var(--color-sand);
+    transition-duration: 200ms, 0s;
+  }
+}
+
+@utility press-text {
+  border-radius: 0.125rem;
+  box-decoration-break: clone;
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+
+  @variant pressed {
+    background-color: var(--color-sand);
+    box-shadow: 0 0 0 0.1875rem var(--color-sand);
+    transition-duration: 0s;
   }
 }
 
@@ -389,14 +512,24 @@
   background-color: #fff;
   color: var(--color-brand);
   box-shadow: 0 1px 3px rgb(61 58 51 / 0.08);
-  transition:
-    background-color 150ms,
-    border-color 150ms;
+  transition-property: background-color, border-color, color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
 
-  &:hover {
-    border-color: var(--color-brand-soft);
-    background-color: var(--color-brand-soft);
+  @media (hover: hover) {
+    &:hover {
+      border-color: var(--color-brand-soft);
+      background-color: var(--color-brand-soft);
+      color: var(--color-brand-deep);
+    }
+  }
+
+  /* D-151：押している間と、前の画面を読み込んでいる間（BackLink） */
+  @variant pressed {
+    border-color: var(--color-press-soft);
+    background-color: var(--color-press-soft);
     color: var(--color-brand-deep);
+    transition-duration: 0s;
   }
 
   &:focus-visible {

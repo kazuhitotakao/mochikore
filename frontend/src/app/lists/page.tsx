@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/Icon";
 import { readAsUser } from "@/features/auth/requireUser";
@@ -26,14 +26,14 @@ export default async function ListsPage(props: PageProps<"/lists">) {
       {/* SC-05-2・D-128：件数は出さず、右上に写真（なければ人型）を置いて、アカウント設定（SC-12）への入口にする */}
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-medium">自分のリスト</h1>
-        <Link
+        <AppLink
           href="/account"
           prefetch={false}
           aria-label="アカウント設定"
-          className="tap-target shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          className="tap-target shrink-0 rounded-full transition-[filter] pressed:brightness-90 pressed:duration-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
           <Avatar src={avatar} size="md" />
-        </Link>
+        </AppLink>
       </div>
 
       {/* 02_画面配置 SC-04-6：確認メールのリンクで認証が済んだ後 */}
@@ -61,7 +61,7 @@ export default async function ListsPage(props: PageProps<"/lists">) {
             <p>リストは100件までです。</p>
           </div>
         ) : (
-          <Link
+          <AppLink
             href="/lists/new"
             prefetch={false}
             className="self-start btn-primary"
@@ -70,15 +70,15 @@ export default async function ListsPage(props: PageProps<"/lists">) {
               ＋
             </span>
             新しいリスト
-          </Link>
+          </AppLink>
         )}
 
         {/* SC-05-3（利用者が案から選んだ、D-73）：文字だけのリンクではなく、何ができるかが分かる案内のカードにする。
             自分のリストと見分けられるよう、地球の印（公開と同じ）と右向きの矢印を添え、カード全体を押せるようにする */}
-        <Link
+        <AppLink
           href="/public/lists"
           prefetch={false}
-          className="flex items-center gap-3 card px-4 py-3 hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          className="flex items-center gap-3 card px-4 py-3 press hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
             <Icon name="public" />
@@ -92,7 +92,7 @@ export default async function ListsPage(props: PageProps<"/lists">) {
             </span>
           </span>
           <Icon name="chevron" className="size-5 -rotate-90 text-faint" />
-        </Link>
+        </AppLink>
       </OwnListIndex>
     </main>
   );

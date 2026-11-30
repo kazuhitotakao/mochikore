@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
 import { fromPath, pathWithFrom, withFrom } from "@/lib/backPath";
 
@@ -227,13 +227,13 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
         <div className="flex flex-col gap-3">
           <h3 className="font-bold">退会の方法</h3>
           <p>
-            <Link
+            <AppLink
               href={withFrom("/account", currentPath)}
               prefetch={false}
               className="text-link tap-target"
             >
               アカウント設定
-            </Link>
+            </AppLink>
             の「アカウントを削除」から、現在のパスワードを確認して退会できます。メール認証が済んでいなくても退会できます。
           </p>
         </div>
@@ -288,16 +288,16 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
         aria-label="ページ移動"
         className="flex flex-wrap gap-x-6 gap-y-3 border-t border-line-soft pt-6 text-sm"
       >
-        <Link href="/" prefetch={false} className="text-link tap-target">
+        <AppLink href="/" prefetch={false} className="text-link tap-target">
           トップへ戻る
-        </Link>
-        <Link
+        </AppLink>
+        <AppLink
           href={withFrom("/register", currentPath)}
           prefetch={false}
           className="text-link tap-target"
         >
           新規会員登録
-        </Link>
+        </AppLink>
       </nav>
     </main>
   );

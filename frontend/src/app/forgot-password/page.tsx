@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
 import { ForgotPasswordForm } from "@/features/auth/ForgotPasswordForm";
 import { fromPath } from "@/lib/backPath";
@@ -18,9 +18,9 @@ export default async function ForgotPasswordPage(
 
       <ForgotPasswordForm />
 
-      <Link href="/login" className="self-start text-link tap-target">
+      <AppLink href="/login" className="self-start text-link tap-target">
         ログイン画面へ戻る
-      </Link>
+      </AppLink>
     </main>
   );
 }

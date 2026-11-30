@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { Icon } from "@/components/Icon";
@@ -42,27 +42,27 @@ export default async function AccountPage(props: PageProps<"/account">) {
           action={
             // SC-12-4：入力はSC-17で行い、この画面はほかの設定と同じく入口だけにする（D-108）
             user.email_verified_at && (
-              <Link
+              <AppLink
                 href={withFrom("/account/email/change", currentPath)}
                 prefetch={false}
                 aria-label="メールアドレスを変更"
                 className={SETTING_ACTION}
               >
                 変更
-              </Link>
+              </AppLink>
             )
           }
         >
           {/* 取り消した後の案内を残すため、確認中がなくても置いておく（D-107） */}
           <PendingEmailStatus pendingEmail={user.pending_email} />
           {user.email_verified_at && user.pending_email && (
-            <Link
+            <AppLink
               href="/account/email"
               prefetch={false}
               className="mt-1 self-start text-sm text-link tap-target"
             >
               確認メールの案内を開く
-            </Link>
+            </AppLink>
           )}
         </SettingRow>
 
@@ -79,13 +79,13 @@ export default async function AccountPage(props: PageProps<"/account">) {
         <SettingRow
           title="パスワード"
           action={
-            <Link
+            <AppLink
               href={withFrom("/forgot-password", currentPath)}
               aria-label="パスワードを変更"
               className={SETTING_ACTION}
             >
               変更
-            </Link>
+            </AppLink>
           }
         />
       </div>
@@ -98,10 +98,10 @@ export default async function AccountPage(props: PageProps<"/account">) {
         </div>
       )}
 
-      <Link
+      <AppLink
         href={withFrom("/privacy", currentPath)}
         prefetch={false}
-        className="card flex min-h-13 items-center justify-between gap-2 px-4 py-3 hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        className="card flex min-h-13 items-center justify-between gap-2 px-4 py-3 press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         {/* 幅の狭いスマホで折り返すときも、言葉の途中ではなく「・」の後で分ける */}
         <span>
@@ -111,7 +111,7 @@ export default async function AccountPage(props: PageProps<"/account">) {
         </span>
         {/* 下向きの矢印を右へ回し、別の画面へ進む行だと分かるようにする */}
         <Icon name="chevron" className="size-5 -rotate-90 text-muted" />
-      </Link>
+      </AppLink>
 
       {/* SC-12-9・D-115：iPhone は自動で案内が出ないので、追加の仕方をここに書く。
           どの機種も「ホーム画面に追加」という名前のメニューを選ぶので、機種ごとの手順は書かず、

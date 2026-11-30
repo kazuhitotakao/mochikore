@@ -202,7 +202,7 @@ export function CombinedViewDetail({
               className="group hidden min-h-11 min-w-11 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand can-split:flex"
             >
               <span
-                className={`flex size-9 items-center justify-center rounded-lg transition-colors ${split ? "bg-brand-soft text-brand-deep" : "text-muted group-hover:bg-sunken"}`}
+                className={`flex size-9 items-center justify-center rounded-lg transition-colors ${split ? "bg-brand-soft text-brand-deep group-pressed:bg-press-soft" : "text-muted group-hover:bg-sunken group-pressed:bg-sand"} group-pressed:duration-0`}
               >
                 <Icon name="split" className="size-5" />
               </span>
@@ -217,7 +217,7 @@ export function CombinedViewDetail({
               aria-controls={menuId}
               disabled={deleting}
               onClick={() => setMenuOpen((open) => !open)}
-              className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted hover:bg-sunken disabled:opacity-50"
+              className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted press hover:bg-sunken disabled:opacity-50"
             >
               …
             </button>

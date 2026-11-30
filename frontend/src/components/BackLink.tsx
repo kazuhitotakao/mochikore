@@ -4,6 +4,7 @@ import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import type { MouseEvent } from "react";
 import { goBackTo, isPreviousEntry } from "@/lib/backNavigation";
+import { LinkPendingMark } from "./LinkPendingMark";
 
 type Props = {
   href: string;
@@ -31,7 +32,8 @@ export function BackArrow({ pending = false }: { pending?: boolean }) {
   );
 }
 
-// Link の中に置き、移動の待ち（先読みしないので、行き先を読み込むまで）を矢印に出す
+// Link の中に置き、移動の待ち（先読みしないので、行き先を読み込むまで）を矢印に出す。
+// D-151：同じ間、丸の地も押した色のまま残す（LinkPendingMark）
 function LinkArrow() {
   const { pending } = useLinkStatus();
   return <BackArrow pending={pending} />;
@@ -73,6 +75,7 @@ export function BackLink({ href, label }: Props) {
     >
       <LinkArrow />
       {label}
+      <LinkPendingMark />
     </Link>
   );
 }

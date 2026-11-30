@@ -43,7 +43,7 @@ export function PasswordInput({
         aria-controls={id}
         aria-pressed={visible}
         aria-label={visible ? "パスワードを隠す" : "パスワードを表示"}
-        className="-my-0.5 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
+        className="-my-0.5 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted press hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
       >
         <svg
           aria-hidden="true"

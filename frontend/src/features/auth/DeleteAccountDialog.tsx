@@ -109,7 +109,7 @@ export function DeleteAccountDialog() {
       <button
         type="button"
         onClick={start}
-        className="text-danger underline underline-offset-4 tap-target"
+        className="text-danger underline underline-offset-4 press-text tap-target"
       >
         アカウントを削除
       </button>

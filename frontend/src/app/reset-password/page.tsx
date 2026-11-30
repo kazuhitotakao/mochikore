@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
 import { ResetPasswordForm } from "@/features/auth/ResetPasswordForm";
 
@@ -29,12 +29,12 @@ export default async function ResetPasswordPage(
         <div role="alert" className="flex flex-col gap-2 text-danger">
           <p>再設定用のリンクを開き直してください。</p>
           {/* リンクが使えないときは、エラーの近くでメールの送り直しを案内する（利用者の指示、SC-15-5と同じ文言） */}
-          <Link
+          <AppLink
             href="/forgot-password"
             className="self-start text-link tap-target"
           >
             再設定メールを送り直す
-          </Link>
+          </AppLink>
         </div>
       )}
     </main>

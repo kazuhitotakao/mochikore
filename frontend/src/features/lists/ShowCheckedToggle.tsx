@@ -39,7 +39,7 @@ export function ShowCheckedToggle({
       className={`group flex min-h-11 min-w-11 items-center justify-end rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${className}`}
     >
       <span
-        className={`flex h-7 items-center gap-1 rounded-lg px-1.5 text-sm transition-colors ${on ? "bg-brand-soft text-brand-deep" : "text-muted group-hover:bg-sunken"}`}
+        className={`flex h-7 items-center gap-1 rounded-lg px-1.5 text-sm transition-colors ${on ? "bg-brand-soft text-brand-deep group-pressed:bg-press-soft" : "text-muted group-hover:bg-sunken group-pressed:bg-sand"} group-pressed:duration-0`}
       >
         {/* Noto Sans JP の数字は行の真ん中より少し下に描かれるので、四角を0.5px下げて件数の字面とそろえる */}
         <span

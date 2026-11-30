@@ -112,7 +112,7 @@ export function CategoryPicker<V extends string | number | null>({
         aria-describedby={describedBy}
         onClick={() => setOpen(!open)}
         data-invalid={invalid}
-        className="field flex w-full items-center justify-between gap-3 text-left"
+        className="field flex w-full items-center justify-between gap-3 text-left press"
       >
         <span id={valueId} className="min-w-0 wrap-break-word">
           {current?.label ?? placeholder}
@@ -138,7 +138,7 @@ export function CategoryPicker<V extends string | number | null>({
                   type="button"
                   aria-current={selected ? "true" : undefined}
                   onClick={() => choose(option.value)}
-                  className={`flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left hover:bg-sunken ${selected ? "bg-brand-soft font-bold text-brand-deep" : ""}`}
+                  className={`flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left ${selected ? "bg-brand-soft font-bold text-brand-deep press-soft" : "press hover:bg-sunken"}`}
                 >
                   <span aria-hidden="true" className="w-4 shrink-0">
                     {selected ? "✓" : ""}

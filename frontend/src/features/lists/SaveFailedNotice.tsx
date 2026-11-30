@@ -35,7 +35,7 @@ export function SaveFailedNotice({
         <button
           type="button"
           onClick={onDiscard}
-          className="tap-target text-sm text-muted underline underline-offset-[0.2em]"
+          className="tap-target text-sm text-muted underline underline-offset-[0.2em] press-text"
         >
           取り消す
         </button>
