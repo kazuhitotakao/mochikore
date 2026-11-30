@@ -131,11 +131,13 @@ export function useRemoteListSync<T>({
     if (!busy) void sync();
   }, [busy, retryTick, sync]);
 
+  // 自分の操作の送信が終わったら、待たせていた読み直しを行う。共同編集でないリストでも、使い回した画面を開いたときの
+  // 読み直し（D-148）を送信中に待たせるので、いつも聞く（待たせていなければ何もしない）
+  useEffect(() => onMutationsSettled(() => void sync()), [sync]);
+
   useEffect(() => {
     if (!enabled) return;
 
-    // 自分の操作の送信が終わったら、待たせていた読み直しを行う
-    const stopListening = onMutationsSettled(() => void sync());
     // スマホで別のアプリから戻ったとき・電波が戻ったとき：配信を取りこぼしているかもしれないので読み直す
     const onVisible = () => {
       if (document.visibilityState === "visible") requestSync();
@@ -144,7 +146,6 @@ export function useRemoteListSync<T>({
     window.addEventListener("online", requestSync);
 
     return () => {
-      stopListening();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", requestSync);
       if (retryTimer.current !== null) {
@@ -152,7 +153,7 @@ export function useRemoteListSync<T>({
         retryTimer.current = null;
       }
     };
-  }, [enabled, requestSync, sync]);
+  }, [enabled, requestSync]);
 
   return syncNow;
 }
