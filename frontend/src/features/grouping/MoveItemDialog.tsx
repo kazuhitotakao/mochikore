@@ -62,7 +62,7 @@ export function MoveItemDialog({
                   type="button"
                   disabled={current}
                   onClick={() => onMove(target.key)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border-[1.5px] border-line-strong bg-white px-4 py-3 text-left hover:border-brand disabled:border-dashed disabled:border-line-strong disabled:bg-transparent disabled:text-muted"
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border-[1.5px] border-line-strong bg-white px-4 py-3 text-left press hover:border-brand disabled:border-dashed disabled:border-line-strong disabled:bg-transparent disabled:text-muted"
                 >
                   <span className="min-w-0 wrap-break-word">{target.name}</span>
                   {current && (

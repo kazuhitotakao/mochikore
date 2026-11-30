@@ -925,7 +925,7 @@ export function GroupingEditor({
                   disabled={busy || draggingId !== null}
                   // 重ねるときは、文字とスイッチを下のスイッチ寄せにして2つの間を8pxに詰める。
                   // 押せる範囲（44px）は上へ広げ、下のスイッチと重ねない（D-73）
-                  className={`flex min-h-11 items-center gap-2 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${stackSwitches ? "pt-5 pb-1 sm:py-0" : ""}`}
+                  className={`group flex min-h-11 items-center gap-2 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${stackSwitches ? "pt-5 pb-1 sm:py-0" : ""}`}
                 >
                   <span>すべてたたむ</span>
                   <SwitchIndicator on={allGroupsCollapsed} size="sm" />
@@ -1024,7 +1024,7 @@ export function GroupingEditor({
                 type="button"
                 onClick={() => setNameDialog({ mode: "add" })}
                 disabled={busy || draft.groups.length >= MAX_GROUPS}
-                className="min-h-12 rounded-2xl border-2 border-dashed border-line-strong px-4 py-2 text-brand hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent"
+                className="min-h-12 rounded-2xl border-2 border-dashed border-line-strong px-4 py-2 text-brand press-soft hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 <span aria-hidden="true">＋ </span>グループを追加
               </button>
@@ -1348,7 +1348,7 @@ function GroupCircle({
               disabled={disabled || selecting}
               onClick={() => setMenuOpen((open) => !open)}
               // 指で押しやすいよう、押せる範囲を44px四方以上にする。丸の見出しが高くなりすぎないよう、上と右の余白に重ねる
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-brand-deep disabled:opacity-50"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-brand-deep press disabled:opacity-50"
             >
               …
             </button>
@@ -1361,7 +1361,7 @@ function GroupCircle({
                     type="button"
                     onClick={() => choose(onSaveAsFavorite)}
                     disabled={favoriteDisabled}
-                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left disabled:opacity-50"
+                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press disabled:opacity-50"
                   >
                     <Icon name="save" className="size-5 text-muted" />
                     <span>よく使うグループに保存</span>
@@ -1371,7 +1371,7 @@ function GroupCircle({
                   <button
                     type="button"
                     onClick={() => choose(onDelete)}
-                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-danger"
+                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-danger press"
                   >
                     <Icon name="trash" />
                     <span>削除</span>
@@ -1388,7 +1388,7 @@ function GroupCircle({
             aria-label={collapsed ? `${name}を開く` : `${name}をたたむ`}
             onClick={onToggleCollapsed}
             disabled={disabled || active !== null}
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-brand hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-brand press-soft hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
           >
             <Icon
               name="chevron"

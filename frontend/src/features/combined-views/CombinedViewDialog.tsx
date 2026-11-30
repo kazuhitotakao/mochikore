@@ -274,7 +274,7 @@ export function CombinedViewDialog({
                         aria-label={`${list.title}を上へ`}
                         disabled={sending || index === 0}
                         onClick={() => move(list.id, -1)}
-                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand hover:bg-sunken disabled:text-faint"
+                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken disabled:text-faint"
                       >
                         <Icon name="chevron" className="size-5 rotate-180" />
                       </button>
@@ -283,7 +283,7 @@ export function CombinedViewDialog({
                         aria-label={`${list.title}を下へ`}
                         disabled={sending || index === selectedLists.length - 1}
                         onClick={() => move(list.id, 1)}
-                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand hover:bg-sunken disabled:text-faint"
+                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken disabled:text-faint"
                       >
                         <Icon name="chevron" className="size-5" />
                       </button>

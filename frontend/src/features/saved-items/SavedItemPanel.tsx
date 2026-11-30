@@ -255,7 +255,7 @@ export function SavedItemPanel({
             aria-label="閉じる"
             onClick={onClose}
             disabled={adding}
-            className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-sunken disabled:opacity-50"
+            className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted press hover:bg-sunken disabled:opacity-50"
           >
             <svg
               aria-hidden="true"
@@ -353,7 +353,7 @@ export function SavedItemPanel({
                         setDeleteError(null);
                         setDeleteTarget(savedItem);
                       }}
-                      className="min-h-11 shrink-0 rounded px-3 text-sm text-danger underline underline-offset-4"
+                      className="min-h-11 shrink-0 rounded px-3 text-sm text-danger underline underline-offset-4 press"
                     >
                       削除
                     </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -191,14 +191,15 @@ export function OwnListCard({
               ? { transform: `translateX(${swipe.offset}px)` }
               : undefined
           }
-          className={`relative card hover:border-line-strong ${swipe.swiping ? "" : "transition-transform duration-200"}`}
+          // D-151：押している間はカード全体の地を濃くする。スワイプで動かしている間は付けない
+          className={`relative card hover:border-line-strong ${swipe.swiping ? "" : "press-card"}`}
         >
           {/* D-73：更新日をカードの右下に置くため、リンクを右端まで広げ、「…」は右上に重ねる。
               「…」の下に入る名前と説明文は右を空け、今までと同じ幅で折り返す。
               D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（Laravel への送信・
               ログインの期限の延長、D-36）は押してから行う。押した瞬間に骨組み（一度開いた画面なら前の内容）を出し、
               骨組みの見出しには押したリストの名前とカテゴリーを出す */}
-          <Link
+          <AppLink
             href={`/lists/${list.id}`}
             onClick={() =>
               rememberOpeningTitle(`/lists/${list.id}`, {
@@ -207,6 +208,7 @@ export function OwnListCard({
               })
             }
             data-list-link
+            data-card-link
             className={`flex flex-col gap-1 px-4 py-3 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
             <span className="pr-8 font-medium wrap-break-word">
@@ -234,7 +236,7 @@ export function OwnListCard({
                 更新 {formatDate(list.updated_at)}
               </span>
             </span>
-          </Link>
+          </AppLink>
 
           {/* SC-05-6（D-120）：持ち物の行と同じく、カードの右上に「…」を置く */}
           <div ref={menuContainer} className="absolute top-0 right-0 p-0.5">
@@ -246,7 +248,7 @@ export function OwnListCard({
               disabled={sending}
               onClick={() => setMenuOpen((open) => !open)}
               // 指で押しやすいよう、押せる範囲を44px四方以上にする（D-73）
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted hover:bg-sunken disabled:opacity-50"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50"
             >
               …
             </button>
@@ -262,13 +264,13 @@ export function OwnListCard({
                   {/* D-119：リストそのものの編集は所有者だけ */}
                   {list.is_owner && (
                     <li>
-                      <Link
+                      <AppLink
                         href={editHrefFromIndex(list.id)}
                         prefetch={false}
                         className={MENU_ITEM}
                       >
                         <MenuLabel icon="edit">リストを編集</MenuLabel>
-                      </Link>
+                      </AppLink>
                     </li>
                   )}
                   <li>

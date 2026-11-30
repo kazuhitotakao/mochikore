@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
@@ -79,9 +79,9 @@ export function ResetPasswordForm({ token, email }: Props) {
         // SC-15-5：422 link_invalid のときだけ、メールの送り直しを案内する
         <div role="alert" className="text-danger">
           <p>リンクの有効期限が切れているか、すでに使われています。</p>
-          <Link href="/forgot-password" className="text-link tap-target">
+          <AppLink href="/forgot-password" className="text-link tap-target">
             再設定メールを送り直す
-          </Link>
+          </AppLink>
         </div>
       )}
       {formError?.kind === "message" && (

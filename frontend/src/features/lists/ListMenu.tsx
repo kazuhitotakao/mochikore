@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -330,7 +330,7 @@ export function ListMenu({
         disabled={sending}
         onClick={() => setMenuOpen((open) => !open)}
         // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）
-        className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted hover:bg-sunken disabled:opacity-50"
+        className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted press hover:bg-sunken disabled:opacity-50"
       >
         …
       </button>
@@ -350,9 +350,9 @@ export function ListMenu({
             {/* D-119：リスト名・説明・カテゴリーの編集は所有者だけ */}
             {isOwner && (
               <li>
-                <Link href={editHref} prefetch={false} className={MENU_ITEM}>
+                <AppLink href={editHref} prefetch={false} className={MENU_ITEM}>
                   <MenuLabel icon="edit">リストを編集</MenuLabel>
-                </Link>
+                </AppLink>
               </li>
             )}
             <li>
@@ -439,13 +439,13 @@ export function ListMenu({
                       </button>
                     </li>
                     <li>
-                      <Link
+                      <AppLink
                         href={publicPageHref}
                         prefetch={false}
                         className={MENU_ITEM}
                       >
                         <MenuLabel icon="view">公開ページを見る</MenuLabel>
-                      </Link>
+                      </AppLink>
                     </li>
                   </>
                 )}
@@ -674,9 +674,9 @@ export function ListMenu({
   );
 }
 
-// 「…」の1項目。行全体を押せるようにし、高さは44px以上（D-73）。自分のリスト一覧（SC-05）のカードの「…」も同じ形（D-120）
+// 「…」の1項目。行全体を押せるようにし、高さは44px以上（D-73）。押している間は地を一段濃くする（D-151）。自分のリスト一覧（SC-05）のカードの「…」も同じ形（D-120）
 export const MENU_ITEM =
-  "flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left hover:bg-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
+  "flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press hover:bg-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
 
 // 区切り線で分けたまとまり。線は薄い色で、上下の余白は4pxに詰める（利用者の指示）
 export function MenuSection({

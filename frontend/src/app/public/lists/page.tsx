@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { optionalUser } from "@/features/auth/optionalUser";
@@ -95,10 +95,10 @@ export default async function PublicListsPage(
               <ul aria-label="検索結果" className="flex flex-col gap-3">
                 {result.data.map((list) => (
                   <li key={list.id}>
-                    <Link
+                    <AppLink
                       href={publicListDetailHref(list.id, query)}
                       prefetch={false}
-                      className="card flex flex-col gap-1 px-4 py-3 hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      className="card flex flex-col gap-1 px-4 py-3 press hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       <h2 className="font-medium wrap-break-word">
                         {list.title}
@@ -111,7 +111,7 @@ export default async function PublicListsPage(
                       <p className="mt-1">
                         <span className="tag">{list.category.name}</span>
                       </p>
-                    </Link>
+                    </AppLink>
                   </li>
                 ))}
               </ul>
@@ -121,13 +121,13 @@ export default async function PublicListsPage(
               className="flex items-center justify-between gap-3"
             >
               {result.meta.current_page > 1 ? (
-                <Link
+                <AppLink
                   href={publicListHref(query, result.meta.current_page - 1)}
                   prefetch={false}
                   className="btn-outline px-4"
                 >
                   前へ
-                </Link>
+                </AppLink>
               ) : (
                 <span className="px-4 py-2 text-faint">前へ</span>
               )}
@@ -135,13 +135,13 @@ export default async function PublicListsPage(
                 {result.meta.current_page} / {result.meta.last_page}ページ
               </span>
               {result.meta.current_page < result.meta.last_page ? (
-                <Link
+                <AppLink
                   href={publicListHref(query, result.meta.current_page + 1)}
                   prefetch={false}
                   className="btn-outline px-4"
                 >
                   次へ
-                </Link>
+                </AppLink>
               ) : (
                 <span className="px-4 py-2 text-faint">次へ</span>
               )}

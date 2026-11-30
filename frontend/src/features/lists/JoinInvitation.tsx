@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -110,9 +110,13 @@ export function JoinInvitation({ token, invitation, displayName }: Props) {
             {sending ? "参加中…" : "参加する"}
           </button>
         )}
-        <Link href="/lists" prefetch={false} className="text-link tap-target">
+        <AppLink
+          href="/lists"
+          prefetch={false}
+          className="text-link tap-target"
+        >
           {full ? "自分のリスト一覧へ" : "参加しない"}
-        </Link>
+        </AppLink>
       </div>
     </form>
   );

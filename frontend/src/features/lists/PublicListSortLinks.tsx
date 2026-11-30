@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import {
   PUBLIC_LIST_SORTS,
   publicListSortHref,
@@ -24,7 +24,7 @@ export function PublicListSortLinks({ query, current }: Props) {
       {sorts.map((sort) => {
         const selected = sort === current;
         return (
-          <Link
+          <AppLink
             key={sort}
             href={publicListSortHref(query, sort)}
             prefetch={false}
@@ -35,11 +35,11 @@ export function PublicListSortLinks({ query, current }: Props) {
             className={`flex min-h-11 flex-auto items-center justify-center rounded-lg px-3 text-center text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
               selected
                 ? "bg-brand font-bold text-white"
-                : "text-muted hover:bg-brand-soft hover:text-brand-deep"
+                : "text-muted press-soft hover:bg-brand-soft hover:text-brand-deep"
             }`}
           >
             {PUBLIC_LIST_SORTS[sort]}
-          </Link>
+          </AppLink>
         );
       })}
     </nav>

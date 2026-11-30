@@ -118,7 +118,7 @@ export function AvatarSetting({ avatar }: Props) {
             setDeleteError(null);
             setConfirmingDelete(true);
           }}
-          className="mt-1 self-start text-sm text-danger underline underline-offset-4 tap-target"
+          className="mt-1 self-start text-sm text-danger underline underline-offset-4 press-text tap-target"
         >
           写真を削除
         </button>

@@ -20,7 +20,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { getEventCoordinates } from "@dnd-kit/utilities";
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -1896,7 +1896,7 @@ export function ListDetail({
     <button
       type="button"
       onClick={() => setPanelOpen(true)}
-      className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted transition-colors hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted press hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
     >
       {/* Noto Sans JP の文字は行の中央より少し下に描かれるので、アイコンを0.5px下げて文字と中心をそろえる（利用者の指示） */}
       <Icon
@@ -1943,7 +1943,7 @@ export function ListDetail({
         >
           {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
               骨組みの見出しには、このリストの名前とカテゴリーを出す */}
-          <Link
+          <AppLink
             href={listPagePath(`/lists/${list.id}`, {
               combinedViewId: frame.viewId,
             })}
@@ -1953,10 +1953,10 @@ export function ListDetail({
                 category: meta.category.name,
               })
             }
-            className="min-w-0 rounded wrap-break-word underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            className="min-w-0 wrap-break-word underline-offset-4 press-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             {meta.title}
-          </Link>
+          </AppLink>
           {/* D-110 と同じく、件数はたたんだときだけ薄い色で出す */}
           {frame.collapsed && (
             <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint">
@@ -1983,7 +1983,7 @@ export function ListDetail({
             frame.collapsed ? `${meta.title}を開く` : `${meta.title}をたたむ`
           }
           onClick={frame.onToggleCollapsed}
-          className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9 dense:min-w-9"
+          className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dense:min-h-9 dense:min-w-9"
         >
           <Icon
             name="chevron"
@@ -2354,13 +2354,13 @@ export function ListDetail({
                 ) : (
                   <>
                     {notice.text}
-                    <Link
+                    <AppLink
                       href={notice.href}
                       prefetch={false}
                       className="tap-target ml-2 text-link"
                     >
                       開く
-                    </Link>
+                    </AppLink>
                   </>
                 )}
               </p>

@@ -31,7 +31,7 @@ export function VisibilitySwitch({
       disabled={disabled}
       onClick={onToggle}
       // 押せる範囲は44px四方以上にする（D-73）
-      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+      className="group flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
     >
       <SwitchIndicator on={isPublic} />
     </button>

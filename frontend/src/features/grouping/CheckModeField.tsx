@@ -22,7 +22,7 @@ export function CheckModeField({ name, value, disabled, onChange }: Props) {
         // 指で押しやすいよう、行全体を押せる範囲にする（44px以上、D-73）
         <label
           key={mode.value}
-          className="flex min-h-11 items-center gap-3 rounded-lg px-1"
+          className="flex min-h-11 items-center gap-3 rounded-lg px-1 press"
         >
           <input
             type="radio"

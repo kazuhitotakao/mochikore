@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { redirect } from "next/navigation";
 import { EmailVerificationLink } from "@/features/auth/EmailVerificationLink";
 import { ResendVerificationButton } from "@/features/auth/ResendVerificationButton";
@@ -59,13 +59,13 @@ export default async function VerifyEmailPage(
 
       <ResendVerificationButton />
 
-      <Link
+      <AppLink
         href="/account"
         prefetch={false}
         className="self-start text-link tap-target"
       >
         アカウント設定
-      </Link>
+      </AppLink>
     </main>
   );
 }

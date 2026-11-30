@@ -407,7 +407,7 @@ function Choice({
   return (
     <label
       className={`flex min-h-11 shrink-0 items-center gap-3 border-b border-line-soft px-3 py-2 last:border-b-0 ${
-        checked ? "bg-brand-soft" : "hover:bg-sunken"
+        checked ? "bg-brand-soft press-soft" : "press hover:bg-sunken"
       }`}
     >
       <input

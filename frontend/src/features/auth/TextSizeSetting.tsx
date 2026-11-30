@@ -97,7 +97,7 @@ export function TextSizeSetting() {
                 tabIndex={checked ? 0 : -1}
                 onClick={() => choose(option)}
                 // 押せる範囲は、外枠の余白と合わせて高さ44px・幅44px
-                className={`flex min-h-10 min-w-11 items-center justify-center rounded-full px-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${SAMPLE_TEXT[option]} ${checked ? "bg-brand font-bold text-background" : "text-muted hover:text-brand"}`}
+                className={`flex min-h-10 min-w-11 items-center justify-center rounded-full px-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${SAMPLE_TEXT[option]} ${checked ? "bg-brand font-bold text-background" : "text-muted press hover:text-brand"}`}
               >
                 {LABELS[option]}
               </button>

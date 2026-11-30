@@ -223,7 +223,7 @@ export function ShareLinkDialog({
               onClick={() => void send("DELETE")}
               disabled={sending}
               // 送ったリンクが開けなくなる操作なので、よく使う項目の「削除」と同じ赤い文字のボタンにする
-              className="tap-target text-danger underline underline-offset-4 disabled:opacity-50"
+              className="tap-target text-danger underline underline-offset-4 press-text disabled:opacity-50"
             >
               リンクを止める
             </button>

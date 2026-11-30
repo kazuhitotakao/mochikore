@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
@@ -135,11 +135,12 @@ export function CombinedViewCard({
               ? { transform: `translateX(${swipe.offset}px)` }
               : undefined
           }
-          className={`relative flex items-start card hover:border-line-strong ${swipe.swiping ? "" : "transition-transform duration-200"}`}
+          // D-151：押している間はカード全体の地を濃くする。スワイプで動かしている間は付けない
+          className={`relative flex items-start card hover:border-line-strong ${swipe.swiping ? "" : "press-card"}`}
         >
           {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
               骨組みの見出しには、押したまとめ表示の名前を出す */}
-          <Link
+          <AppLink
             href={combinedViewPath(view.id)}
             onClick={() =>
               rememberOpeningTitle(combinedViewPath(view.id), {
@@ -148,6 +149,7 @@ export function CombinedViewCard({
               })
             }
             data-combined-view-link
+            data-card-link
             className={`flex min-w-0 flex-1 items-start gap-3 py-3 pl-4 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
             {/* 縦に並んだ2枚のカードの印で、1つのリストではないことを形でも示す */}
@@ -163,7 +165,7 @@ export function CombinedViewCard({
                   : "表示できるリストがありません"}
               </span>
             </span>
-          </Link>
+          </AppLink>
 
           {/* リストのカードと同じく、右上に「…」を置く */}
           <div ref={menuContainer} className="relative shrink-0 p-0.5">
@@ -174,7 +176,7 @@ export function CombinedViewCard({
               aria-controls={menuId}
               disabled={sending}
               onClick={() => setMenuOpen((open) => !open)}
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted hover:bg-sunken disabled:opacity-50"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50"
             >
               …
             </button>

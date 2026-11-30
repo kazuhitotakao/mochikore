@@ -27,7 +27,7 @@ export function SwipeDeleteLayer({ visible, open, label, onDelete }: Props) {
         aria-hidden={!open}
         aria-label={label}
         onClick={onDelete}
-        className="w-20 shrink-0 font-medium text-white"
+        className="w-20 shrink-0 font-medium text-white transition-colors pressed:bg-press-danger pressed:duration-0"
       >
         削除
       </button>

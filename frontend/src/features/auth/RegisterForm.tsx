@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
 import { DisplayNameField } from "@/features/lists/DisplayNameField";
@@ -171,15 +171,15 @@ function RegisterError({
           このメールアドレスはすでに登録されています。ログインするか、パスワードを再設定してください。
         </p>
         <div className="flex gap-4">
-          <Link href={loginHref} className="text-link tap-target">
+          <AppLink href={loginHref} className="text-link tap-target">
             ログイン
-          </Link>
-          <Link
+          </AppLink>
+          <AppLink
             href={withFrom("/forgot-password", currentPath)}
             className="text-link tap-target"
           >
             パスワードを再設定
-          </Link>
+          </AppLink>
         </div>
       </div>
     );

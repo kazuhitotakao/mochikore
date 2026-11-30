@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { redirect } from "next/navigation";
 import { optionalUser } from "@/features/auth/optionalUser";
 
@@ -15,27 +15,27 @@ export default async function Home() {
       </p>
       {/* 画面の絵と同じく、2つのボタンは近づけて並べる */}
       <div className="flex flex-col gap-3">
-        <Link href="/register" prefetch={false} className="btn-primary">
+        <AppLink href="/register" prefetch={false} className="btn-primary">
           新規会員登録
-        </Link>
-        <Link href="/login" prefetch={false} className="btn-outline">
+        </AppLink>
+        <AppLink href="/login" prefetch={false} className="btn-outline">
           ログイン
-        </Link>
+        </AppLink>
       </div>
-      <Link
+      <AppLink
         href="/public/lists"
         prefetch={false}
         className="self-start text-link tap-target"
       >
         公開リストを見る
-      </Link>
-      <Link
+      </AppLink>
+      <AppLink
         href="/privacy"
         prefetch={false}
         className="self-start text-link tap-target"
       >
         プライバシーポリシー・お問い合わせ
-      </Link>
+      </AppLink>
     </main>
   );
 }

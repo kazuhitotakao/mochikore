@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/AppLink";
 import { Icon } from "@/components/Icon";
 import { optionalUser } from "@/features/auth/optionalUser";
 
@@ -24,17 +24,17 @@ export default async function NotFound() {
       </div>
       <div className="flex w-full max-w-xs flex-col gap-3">
         {user ? (
-          <Link href="/lists" prefetch={false} className="btn-primary">
+          <AppLink href="/lists" prefetch={false} className="btn-primary">
             自分のリストへ
-          </Link>
+          </AppLink>
         ) : (
-          <Link href="/" prefetch={false} className="btn-primary">
+          <AppLink href="/" prefetch={false} className="btn-primary">
             トップへ
-          </Link>
+          </AppLink>
         )}
-        <Link href="/public/lists" prefetch={false} className="btn-outline">
+        <AppLink href="/public/lists" prefetch={false} className="btn-outline">
           公開リストを見る
-        </Link>
+        </AppLink>
       </div>
     </main>
   );
