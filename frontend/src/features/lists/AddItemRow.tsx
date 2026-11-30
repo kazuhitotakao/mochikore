@@ -16,12 +16,18 @@ import {
 import { flushSync } from "react-dom";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
-import { clientApi } from "@/lib/api/client";
 import type { PackingListItem } from "@/types/api";
-import { isNotFound, itemErrorField, itemErrorMessage } from "./itemErrors";
+import { isNotFound } from "./itemErrors";
 import { ItemNameField } from "./ItemNameField";
 import { FIRST_LINE, ITEM_NAME_FIELD } from "./ItemRow";
 import { MemoField } from "./MemoField";
+import {
+  addUnsavedItem,
+  discardUnsavedItem,
+  retryUnsavedItem,
+  useUnsavedItems,
+} from "./unsavedItems";
+import { UnsavedItemRow } from "./UnsavedItemRow";
 import {
   ITEM_NAME_MAX_LENGTH,
   validateItemName,
@@ -71,6 +77,7 @@ function somethingIsOpen(): boolean {
 // API-10・D-34・D-92、09_バリデーション13行Jメモ（V-08）と38〜45行Jメモ（C-01〜08）を確認。
 // D-141：名前の欄の下に「メモを追加」の欄を出し、名前とメモを一緒に登録する（56行Jメモ V-33 を確認）。
 // 2つの欄の間を移っても登録・閉じず、2つの欄の外へ移ったときだけ欄外の操作として扱う。
+// D-149：確定したら保存を待たずに行を出し（UnsavedItemRow）、保存は確定した順に裏で送る（unsavedItems）。保存できたら onAdded で一覧へ移す。
 export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -89,17 +96,24 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   const openAtPointerDown = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const draftRef = useRef("");
-  const inFlight = useRef(false);
   const composing = useRef(false);
   const blurredWhileComposing = useRef(false);
-  const pendingBlur = useRef<string | null>(null);
   const failedDraft = useRef<string | null>(null);
   const [name, setName] = useState("");
   const [memo, setMemo] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // エラーを出す欄。null は欄に関係しないエラー（通信の失敗・件数の上限など）で、追加欄の下に出す
-  const [errorField, setErrorField] = useState<"name" | "memo" | null>(null);
+  // D-149：確定して、まだ保存できていない持ち物（保存中・失敗した）。保存は unsavedItems が確定した順に裏で送り、
+  // 保存できたら onAdded で一覧へ移す。画面を離れて戻っても残る
+  const unsaved = useUnsavedItems(listId, {
+    onSaved: onAdded,
+    onFailed: (failure) => {
+      if (redirectIfAuthError(failure)) return;
+      // リストが消えた・メンバーから外された。読み直すと「ページが見つかりません」になる
+      if (isNotFound(failure)) router.refresh();
+    },
+  });
+  // 入力エラーを出す欄。通信の失敗・件数の上限など欄に関係しないエラーは、確定した行の下に出す（D-149、UnsavedItemRow）
+  const [errorField, setErrorField] = useState<"name" | "memo">("name");
   // SC-07-13：入力している間だけ、名前を直すときと同じ入力欄の見た目にする
   const [focused, setFocused] = useState(false);
   const [memoFocused, setMemoFocused] = useState(false);
@@ -213,14 +227,9 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
     zoneRef.current?.focus();
   }
 
-  async function save(reason: "enter" | "blur") {
+  function save(reason: "enter" | "blur") {
     if (composing.current) {
       if (reason === "blur") blurredWhileComposing.current = true;
-      return;
-    }
-    if (inFlight.current) {
-      if (reason === "blur")
-        pendingBlur.current = `${draftRef.current}\u0000${memoDraftRef.current}`;
       return;
     }
 
@@ -238,7 +247,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
       closeEditor(false);
       return;
     }
-    // 通信失敗では保存済みか分からない場合もあるため、欄外へ移っただけで送り直さない（C-04）。
+    // 入力エラーを出したままの同じ入力は、欄外へ移っただけで確かめ直さない（C-04）
     if (reason === "blur" && failedDraft.current === submittedKey) return;
 
     const invalidName = validateItemName(submitted);
@@ -251,85 +260,41 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
       return;
     }
 
-    // stateの反映前にEnterとblurが続いても、同じ入力を二重に送らない。
-    inFlight.current = true;
-    pendingBlur.current = null;
-    setSubmitting(true);
+    // D-149（利用者の指示）：iPhone のリマインダーのように、保存を待たずに行を出して欄を空にし、すぐ次を書けるようにする。
+    // 入力は先に空にするので、Enter と blur が続いても同じ入力を二重に送らない
+    draftRef.current = "";
+    memoDraftRef.current = "";
+    failedDraft.current = null;
+    setName("");
+    setMemo("");
     setError(null);
-    let saved = false;
+    addUnsavedItem(listId, submitted, submittedMemo);
 
-    try {
-      const item = await clientApi<PackingListItem>(`/lists/${listId}/items`, {
-        method: "POST",
-        // 前後空白の削除・空欄→null・改行のそろえはLaravelに任せる（V-08・V-33・C-01・D-92）。
-        // メモを書いていなければ送らない（API-10 は省略でメモなし）
-        body: {
-          name: submitted,
-          ...(trimLikeLaravel(submittedMemo) !== "" && { memo: submittedMemo }),
-        },
-      });
-      // 送信中に書き換えた次の入力は消さない。
-      if (draftRef.current === submitted) {
-        draftRef.current = "";
-        setName("");
-      }
-      if (memoDraftRef.current === submittedMemo) {
-        memoDraftRef.current = "";
-        setMemo("");
-      }
-      failedDraft.current = null;
-      onAdded(item);
-      saved = true;
-    } catch (failure) {
-      failedDraft.current = submittedKey;
-      if (redirectIfAuthError(failure)) return;
-      if (isNotFound(failure)) {
-        router.refresh();
-        return;
-      }
-      setErrorField(itemErrorField(failure));
-      setError(itemErrorMessage(failure));
-    } finally {
-      inFlight.current = false;
-      setSubmitting(false);
-    }
-
-    const blurredDraft = pendingBlur.current;
-    pendingBlur.current = null;
-    if (!saved) return;
-
-    if (document.activeElement === inputRef.current) {
-      // 同じinputを残すのでキーボードを閉じず、増えた行の下でも入力位置が見えるようにする。
-      requestAnimationFrame(() => {
-        if (document.activeElement === inputRef.current) {
-          inputRef.current?.scrollIntoView({ block: "nearest" });
-        }
-      });
-    } else if (
-      blurredDraft !== null &&
-      `${draftRef.current}\u0000${memoDraftRef.current}` === blurredDraft
-    ) {
-      // 前の保存中に次の名前を書いて欄外へ移った場合も、失敗時は自動再送せず、成功後だけ保存する。
-      void save("blur");
-    } else if (draftRef.current === "" && memoDraftRef.current === "") {
-      // D-134：入力して欄外を押したときは、保存できてから閉じる（失敗したら入力とエラーを残して開いたまま）
+    if (reason === "blur") {
+      // D-134：入力して欄外を押したときは、行を出して閉じる（保存は裏で続ける）
       closeEditor(false);
+      return;
     }
+    // 同じ入力欄を残すのでキーボードを閉じず、増えた行の下でも入力位置が見えるようにする
+    requestAnimationFrame(() => {
+      if (document.activeElement === inputRef.current) {
+        inputRef.current?.scrollIntoView({ block: "nearest" });
+      }
+    });
   }
 
   // Enter（スマホの「改行」）で確定する。keydown で受け取れなかった改行（ItemNameField が止める）も同じ
   function handleEnter() {
-    // D-134：空のままのEnterは、送らずに閉じる（V-08 の必須エラーは出さない）。保存中は閉じない。
+    // D-134：空のままのEnterは、送らずに閉じる（V-08 の必須エラーは出さない）。保存中の行があっても閉じる（D-149）。
     // D-141：メモを書いているときの空のEnterは閉じずに、名前の必須エラーを出す（save で確かめる）
     if (
       trimLikeLaravel(draftRef.current) === "" &&
-      trimLikeLaravel(memoDraftRef.current) === "" &&
-      !inFlight.current
+      trimLikeLaravel(memoDraftRef.current) === ""
     ) {
       closeEditor(true);
       return;
     }
-    void save("enter");
+    save("enter");
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -343,9 +308,9 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
       return;
     }
     event.preventDefault();
-    // D-134：Escは送らずに閉じる（入力中の文字を捨てる）。保存中は閉じない
+    // D-134：Escは送らずに閉じる（入力中の文字を捨てる）。確定した分は保存中でも裏で送り続ける（D-149）
     if (event.key === "Escape") {
-      if (!inFlight.current) closeEditor(true);
+      closeEditor(true);
       return;
     }
     handleEnter();
@@ -356,7 +321,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
     if (event.key !== "Escape") return;
     if (composing.current || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    if (!inFlight.current) closeEditor(true);
+    closeEditor(true);
   }
 
   // D-141：2つの欄の間を移ったときは、登録も閉じもしない
@@ -375,7 +340,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
       queueMicrotask(() => {
         const active = document.activeElement;
         if (!(active instanceof Node && groupRef.current?.contains(active)))
-          void save("blur");
+          save("blur");
       });
     }
   }
@@ -387,9 +352,27 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
     <div className="flex justify-end pt-1.5 pb-1">{trailing}</div>
   );
 
+  // D-149：確定して保存を待っている行・失敗した行。保存できた持ち物（全体の末尾＝未分類の最後に入る）のすぐ下、追加欄の上に出す。
+  // 保存できるまでは一覧（items）に入れないので、件数・ドラッグ・選ぶ表示・共同編集の読み直しの対象にならない
+  // 未分類の入れ物（GroupSection の UngroupedSection）は一覧と追加欄の間を gap-1（4px）空けるので、上を詰めて下を空け、
+  // 保存できて一覧へ移ったときと、行も追加欄も同じ位置にする
+  const unsavedRows = unsaved.length > 0 && (
+    <ul className="-mt-1 mb-1 flex flex-col">
+      {unsaved.map((row) => (
+        <UnsavedItemRow
+          key={row.key}
+          item={row}
+          onRetry={() => retryUnsavedItem(listId, row.key)}
+          onDiscard={() => discardUnsavedItem(listId, row.key)}
+        />
+      ))}
+    </ul>
+  );
+
   if (!shown) {
     return (
       <div className="flex flex-col">
+        {unsavedRows}
         {/* D-134（利用者の指示）：最後の持ち物の下に、何も描かない1行分の空きを必ず残し、押すと追加欄を開く。
             キーボード・読み上げでは「持ち物を追加」のボタンとして使え、カーソルが来たときだけ枠を出す */}
         <button
@@ -406,6 +389,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
 
   return (
     <div className="flex flex-col">
+      {unsavedRows}
       <div
         ref={groupRef}
         className="flex flex-col gap-1 border-b border-line-soft"
@@ -439,7 +423,6 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             placeholder="持ち物を追加…"
             enterKeyHint="enter"
             aria-invalid={Boolean(error) && errorField === "name"}
-            aria-busy={submitting}
             aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
             maxChars={ITEM_NAME_MAX_LENGTH}
             onChange={(event) => {
@@ -458,7 +441,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             }}
             onBlur={(event) => {
               setFocused(false);
-              if (!movedWithinEditor(event)) void save("blur");
+              if (!movedWithinEditor(event)) save("blur");
             }}
             onCompositionStart={() => {
               composing.current = true;
@@ -513,7 +496,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             }}
             onBlur={(event) => {
               setMemoFocused(false);
-              if (!movedWithinEditor(event)) void save("blur");
+              if (!movedWithinEditor(event)) save("blur");
             }}
             onCompositionStart={() => {
               composing.current = true;
@@ -531,12 +514,6 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             </p>
           )}
         </div>
-        {/* 欄に関係しないエラー（通信の失敗・件数の上限など）は追加欄の下に出す */}
-        {error && !errorField && (
-          <p id={errorId} role="alert" className="pl-7 text-sm text-danger">
-            {error}
-          </p>
-        )}
       </div>
       {bottomRow}
     </div>

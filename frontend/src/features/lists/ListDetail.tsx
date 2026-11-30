@@ -770,8 +770,12 @@ export function ListDetail({
   }
 
   function handleAdded(item: PackingListItem) {
-    // API-10：新しい持ち物は全体の末尾に入る
-    setItems((current) => [...current, item]);
+    // API-10：新しい持ち物は全体の末尾に入る。D-149：保存は裏で送るので、読み直し（共同編集・使い回した画面、D-148）で先に届いていたら足さない
+    setItems((current) =>
+      current.some((existing) => existing.id === item.id)
+        ? current
+        : [...current, item],
+    );
   }
 
   // API-11 の成功後に呼ばれる。保存できた値で更新するので、隠す・戻すのも保存できてから（D-94）
