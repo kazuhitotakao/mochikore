@@ -6,7 +6,7 @@
 // 数字にする（英字は iPhone の自動修正で別の語に直されることがある）
 export const KEYBOARD_DEBUG_WORD = "112233";
 // 写してもらった記録が、どのコードのものかを見分ける印
-const VERSION = "dbg1";
+const VERSION = "dbg2";
 const STORAGE_KEY = "mochikore:kbdebug";
 const MAX_LINES = 600;
 // 画面をふさがないよう、出すのは最後の2行だけにする（全部は「コピー」で渡す）
