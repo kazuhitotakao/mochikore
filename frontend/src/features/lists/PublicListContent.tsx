@@ -13,6 +13,8 @@ export type PublicListSelection = {
 
 type Props = {
   list: PublicPackingListDetail;
+  // D-154：SC-11 では、上に残した「←」の行がリスト名の隠れたことを調べるので、見出しに付ける
+  headingId?: string;
   // 選んでいる間だけ渡す
   selection?: PublicListSelection;
 };
@@ -21,7 +23,7 @@ type Props = {
  * 公開リスト詳細（SC-11-2〜4）と限定公開のリスト（SC-18-2〜4、D-114）で共通の、見出しと持ち物。
  * 作成者名・チェック状態は出さない（D-32）。
  */
-export function PublicListContent({ list, selection }: Props) {
+export function PublicListContent({ list, selection, headingId }: Props) {
   const sections = list.groups.map((group) => ({
     id: group.id,
     name: group.name,
@@ -34,7 +36,9 @@ export function PublicListContent({ list, selection }: Props) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-medium wrap-break-word">{list.title}</h1>
+        <h1 id={headingId} className="text-2xl font-medium wrap-break-word">
+          {list.title}
+        </h1>
         <p>
           <span className="tag">{list.category.name}</span>
         </p>

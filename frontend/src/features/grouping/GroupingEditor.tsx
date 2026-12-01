@@ -37,6 +37,7 @@ import {
   useState,
 } from "react";
 import { BackArrow } from "@/components/BackLink";
+import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { goBackTo } from "@/lib/backNavigation";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useDragSensors } from "@/components/dragSensors";
@@ -900,54 +901,66 @@ export function GroupingEditor({
       >
         {/* SC-09-2・14（D-73、利用者の指示）：「←」と同じ行の右に、表示のスイッチをまとめる。
             行の高さは「←」の丸に固定し、スイッチのまとまりの中央を「←」の中央にそろえる（はみ出す分は上下へ均等に出す）。
-            見出しの位置は「←」だけのときと変えない */}
-        <div className="mb-1 flex h-9 items-center justify-between gap-3">
-          <button
-            type="button"
-            aria-label="戻る"
-            onClick={handleBack}
-            // 共通2の「←」（BackLink）と同じ白い丸にする。押せる範囲は44px四方（D-73）
-            className="group shrink-0 back-button tap-target"
-          >
-            <BackArrow />
-          </button>
-          {(hasCollapseSwitch || hasCheckedSwitch) && (
-            // 640px未満は2つを上下に重ねる。幅がある画面は横に並べる。
-            // 下のスイッチの押せる範囲は見出しの上の余白まで届くので、見出しより前面に出す
-            <div className="relative z-10 flex min-w-0 flex-col items-end sm:flex-row sm:items-center sm:gap-x-4">
-              {hasCollapseSwitch && (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={allGroupsCollapsed}
-                  aria-controls={groupGridId}
-                  onClick={toggleAllCollapsed}
-                  disabled={busy || draggingId !== null}
-                  // 重ねるときは、文字とスイッチを下のスイッチ寄せにして2つの間を8pxに詰める。
-                  // 押せる範囲（44px）は上へ広げ、下のスイッチと重ねない（D-73）
-                  className={`group flex min-h-11 items-center gap-2 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${stackSwitches ? "pt-5 pb-1 sm:py-0" : ""}`}
-                >
-                  <span>すべてたたむ</span>
-                  <SwitchIndicator on={allGroupsCollapsed} size="sm" />
-                </button>
-              )}
-              {/* D-112：持ち物を選んでいる間は、選ぶ対象が変わらないよう押せなくする。
+            見出しの位置は「←」だけのときと変えない。
+            D-154（利用者の指示）：この行はスクロールしても画面の上に残す。上に残ったときに、上下に重ねた2つのスイッチの
+            押せる範囲（44px ずつ、「←」の中央から上下へ）が行の外の一覧にかからないよう、行の上下の余白をその分（26px）とる。
+            今までの位置は負の余白で変えない。見出しの文字は、スイッチで幅がないので行に出さない */}
+        <PinnedTopRow
+          className={
+            stackSwitches
+              ? "-mt-[26px] -mb-[22px] h-[88px] items-center py-[26px] sm:-mt-2 sm:-mb-1 sm:h-[52px] sm:py-2"
+              : "-mt-2 -mb-1 h-[52px] items-center py-2"
+          }
+          back={
+            <button
+              type="button"
+              aria-label="戻る"
+              onClick={handleBack}
+              // 共通2の「←」（BackLink）と同じ白い丸にする。押せる範囲は44px四方（D-73）
+              className="group shrink-0 back-button tap-target"
+            >
+              <BackArrow />
+            </button>
+          }
+          end={
+            (hasCollapseSwitch || hasCheckedSwitch) && (
+              // 640px未満は2つを上下に重ねる。幅がある画面は横に並べる。
+              // 下のスイッチの押せる範囲は見出しの上の余白まで届くので、見出しより前面に出す
+              <div className="relative z-10 flex min-w-0 flex-col items-end sm:flex-row sm:items-center sm:gap-x-4">
+                {hasCollapseSwitch && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={allGroupsCollapsed}
+                    aria-controls={groupGridId}
+                    onClick={toggleAllCollapsed}
+                    disabled={busy || draggingId !== null}
+                    // 重ねるときは、文字とスイッチを下のスイッチ寄せにして2つの間を8pxに詰める。
+                    // 押せる範囲（44px）は上へ広げ、下のスイッチと重ねない（D-73）
+                    className={`group flex min-h-11 items-center gap-2 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${stackSwitches ? "pt-5 pb-1 sm:py-0" : ""}`}
+                  >
+                    <span>すべてたたむ</span>
+                    <SwitchIndicator on={allGroupsCollapsed} size="sm" />
+                  </button>
+                )}
+                {/* D-112：持ち物を選んでいる間は、選ぶ対象が変わらないよう押せなくする。
                   隠すと「すべてたたむ」の位置が動くので、出したままにする */}
-              {hasCheckedSwitch && (
-                <ShowCheckedSwitch
-                  on={showChecked}
-                  count={checkedCount}
-                  disabled={busy || draggingId !== null || hasSelection}
-                  size="sm"
-                  align="end"
-                  // 重ねるときは上のスイッチ寄せにし、押せる範囲（44px）は下へ広げる（D-73）
-                  className={stackSwitches ? "pt-1 pb-5 sm:py-0" : ""}
-                  onToggle={() => setShowChecked((current) => !current)}
-                />
-              )}
-            </div>
-          )}
-        </div>
+                {hasCheckedSwitch && (
+                  <ShowCheckedSwitch
+                    on={showChecked}
+                    count={checkedCount}
+                    disabled={busy || draggingId !== null || hasSelection}
+                    size="sm"
+                    align="end"
+                    // 重ねるときは上のスイッチ寄せにし、押せる範囲（44px）は下へ広げる（D-73）
+                    className={stackSwitches ? "pt-1 pb-5 sm:py-0" : ""}
+                    onToggle={() => setShowChecked((current) => !current)}
+                  />
+                )}
+              </div>
+            )
+          }
+        />
         {/* SC-07と同じく、戻るボタンの下に見出しを左寄せで置く（D-73、利用者の指示）。 */}
         <h1 className="text-2xl font-medium">グループを整理</h1>
         {conflict && (

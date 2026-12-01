@@ -39,9 +39,11 @@ import {
   validateMemo,
 } from "./validation";
 
-// D-134：SC-07 の画面の下の空き（一覧の外）を押したときも、ここから追加欄を開く
+// D-134：SC-07 の画面の下の空き（一覧の外）を押したときも、ここから追加欄を開く。
+// D-154：SC-07 の右下の「＋」と、まとめ表示（SC-20）のリストの見出しの「＋」からも開く
 export type AddItemRowHandle = {
   openFromTap: (event: MouseEvent<HTMLElement>) => void;
+  openFromButton: (event: MouseEvent<HTMLElement>) => void;
 };
 
 type Props = {
@@ -69,6 +71,10 @@ function somethingIsOpen(): boolean {
   ) {
     return true;
   }
+  return menuOrSwipeIsOpen();
+}
+
+function menuOrSwipeIsOpen(): boolean {
   return (
     document.querySelector(
       '[data-swipe-layer], [data-menu-trigger][aria-expanded="true"]',
@@ -99,6 +105,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   const memoDraftRef = useRef("");
   const zoneRef = useRef<HTMLButtonElement>(null);
   const openAtPointerDown = useRef(false);
+  const menuOpenAtPointerDown = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const draftRef = useRef("");
   const composing = useRef(false);
@@ -171,6 +178,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   useEffect(() => {
     function remember() {
       openAtPointerDown.current = somethingIsOpen();
+      menuOpenAtPointerDown.current = menuOrSwipeIsOpen();
     }
     window.addEventListener("pointerdown", remember, true);
     return () => window.removeEventListener("pointerdown", remember, true);
@@ -182,6 +190,8 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   function openEditor() {
     flushSync(() => setOpen(true));
     focusWithoutReveal(inputRef.current);
+    // パソコンでは、開いた欄を下の帯と右下の「＋」に隠れない所まで出す（D-154）
+    if (!window.matchMedia("(pointer: coarse)").matches) revealOnDesktop();
   }
 
   // D-134：指・マウスで押したときは、ほかに開いていたものがあれば閉じるだけにする。
@@ -191,7 +201,29 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
     openEditor();
   }
 
-  useImperativeHandle(ref, () => ({ openFromTap }));
+  // D-154：「＋」は追加するためのボタンなので、入力中の欄があっても開く（その欄は欄外を押したときと同じく、
+  // 離したときに確定して閉じる）。メニュー・スワイプで開いた行があるときは、空きと同じく閉じるだけにする
+  function openFromButton(event: MouseEvent<HTMLElement>) {
+    if (event.detail !== 0 && menuOpenAtPointerDown.current) return;
+    openEditor();
+  }
+
+  useImperativeHandle(ref, () => ({ openFromTap, openFromButton }));
+
+  // パソコンで、追加欄（名前とメモ）を、下の帯と SC-07 の右下の「＋」に隠れない所まで出す（下を176px空ける、
+  // まとまりの scroll-mb-44。D-154）。足りないときだけ、まとまりの下端を空けた分の上にそろえる。
+  // - 空ける幅は入力欄（textarea）ではなくまとまり（div）に付ける。Chrome は textarea に付けた scroll-margin を
+  //   scrollIntoView で使わず、欄を画面の下端ぴったりに置く。
+  // - block: "nearest" は使わない。Chrome は欄がもう全部見えていると、空ける幅が足りなくても動かさない。
+  //   この2つで、Enter で続けて足すと欄が下の帯の下へ沈んでいた
+  function revealOnDesktop() {
+    const group = groupRef.current;
+    if (!group) return;
+    const margin = parseFloat(getComputedStyle(group).scrollMarginBottom) || 0;
+    if (group.getBoundingClientRect().bottom + margin > window.innerHeight) {
+      group.scrollIntoView({ block: "end" });
+    }
+  }
 
   // D-134：入力欄を閉じて空きに戻す。キーボード（Enter・Esc）で閉じたときだけ空きの押す所へカーソルを戻し、
   // 欄外を押して閉じたときは、押した先へ移ったフォーカスを奪わない
@@ -283,12 +315,10 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
     }
     // 同じ入力欄を残すのでキーボードを閉じず、増えた行の下でも入力位置が見えるようにする。
     // 指で操作する端末では、追加欄（名前とメモ）をキーボードのすぐ上に置く（keepAboveKeyboard）。
-    // パソコンは今までどおり欄が見える所までスクロールする（2つを続けて動かすと、2段階に動いて見えるため分ける）
+    // パソコンは欄が見える所までスクロールする（2つを続けて動かすと、2段階に動いて見えるため分ける）
     requestAnimationFrame(() => {
       if (document.activeElement !== inputRef.current) return;
-      if (!keepAboveKeyboard(groupRef.current, true)) {
-        inputRef.current?.scrollIntoView({ block: "nearest" });
-      }
+      if (!keepAboveKeyboard(groupRef.current, true)) revealOnDesktop();
     });
   }
 
@@ -401,7 +431,9 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
       {unsavedRows}
       <div
         ref={groupRef}
-        className="flex flex-col gap-1 border-b border-line-soft"
+        // パソコンで下の帯と右下の「＋」に隠れないよう、出すときは下を空ける（revealOnDesktop）。指で操作する端末は
+        // 入力中に帯と「＋」を隠し、位置は keepAboveKeyboard が決める
+        className="flex scroll-mb-44 flex-col gap-1 border-b border-line-soft pointer-coarse:scroll-mb-2"
         role="group"
         aria-label="持ち物の追加"
       >
@@ -468,9 +500,9 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             // 入力前は行の高さいっぱい（小は44px、中は52px、大は60px）を押せるようにし、文字は上下の中央に置く。
             // 枠（小は36px、中・大は40px）は上下の余白を足して同じ高さにするので、押しても行の高さは変わらない。
             // D-142：長い名前は折り返して、書いた分だけ縦に伸びる。
-            // 画面に出すときは、パソコンでは下の帯に隠れないよう下を96px空ける。指で操作する端末は入力中に帯を隠すので、
+            // パソコンで下を空ける幅は、名前とメモのまとまりに付ける（revealOnDesktop）。指で操作する端末は入力中に帯を隠すので、
             // ほとんど空けない（空けるとキーボードの上に隙間ができて上がりすぎる。位置は keepAboveKeyboard が直す）
-            className={`scroll-mb-24 pointer-coarse:scroll-mb-2 ${focused ? `${ITEM_NAME_FIELD} my-1 large:my-1.5 xlarge:my-2.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint large:py-3 xlarge:py-4"}`}
+            className={`pointer-coarse:scroll-mb-2 ${focused ? `${ITEM_NAME_FIELD} my-1 large:my-1.5 xlarge:my-2.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint large:py-3 xlarge:py-4"}`}
           />
         </div>
         {/* D-145：文字数は欄の中の右端に出すので、欄の下には行を使わない（ItemNameField・MemoField）。
@@ -522,7 +554,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
               setMemo(event.currentTarget.value);
               handleCompositionEnd();
             }}
-            className={`scroll-mb-24 pointer-coarse:scroll-mb-2 ${memoFocused ? "field min-h-9 px-2 py-1 large:min-h-10" : "min-h-8 bg-transparent py-1 pr-2 outline-none placeholder:text-sm placeholder:text-faint"}`}
+            className={`pointer-coarse:scroll-mb-2 ${memoFocused ? "field min-h-9 px-2 py-1 large:min-h-10" : "min-h-8 bg-transparent py-1 pr-2 outline-none placeholder:text-sm placeholder:text-faint"}`}
           />
           {error && errorField === "memo" && (
             <p id={errorId} role="alert" className="mt-1 text-sm text-danger">
