@@ -1,6 +1,9 @@
+import { UNGROUPED_NAME } from "./pasteText";
+
 // D-160（利用者の指示）：リストの中身を文字にして、LINE・メモ帳・メールなどへ貼れるようにする。
 // 形は3つ。箇条書き（初め）はリスト名・グループ名・項目名・メモ、チェック欄つきは箇条書きにチェックの状態を足したもの、
-// 名前だけは項目名を1行ずつ。並びは画面と同じ（グループの順、その中の項目の順、グループに入っていない項目は最後）。
+// 名前だけは項目名を1行ずつ。並びは画面と同じ（グループの順、その中の項目の順、グループに入っていない項目は最後。
+// グループの見出しがあるときは、グループに入っていない項目の前に「【未分類】」を付ける）。
 export type TextFormat = "bullets" | "checkboxes" | "names";
 
 export const TEXT_FORMATS: readonly TextFormat[] = [
@@ -89,7 +92,14 @@ export function listToText(
   }
   const ungrouped = items.filter((item) => item.group_id === null);
   if (ungrouped.length > 0) {
-    sections.push(ungrouped.map((item) => itemLine(item, options)).join("\n"));
+    const lines = ungrouped.map((item) => itemLine(item, options));
+    // 利用者の指示：グループの見出しがあるときは「【未分類】」を付ける。見出しがないと、この文を別のリストに貼ったとき
+    // （D-161）に直前のグループへ入ってしまうため。グループの見出しが1つもないときは付けない
+    sections.push(
+      (sections.length > 0 ? [`【${UNGROUPED_NAME}】`, ...lines] : lines).join(
+        "\n",
+      ),
+    );
   }
   return [source.title, ...sections].join("\n\n");
 }
