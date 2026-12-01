@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { rectsFollowVisibleAreaHere } from "@/lib/screenKeyboard";
 
 type Props = {
   // 左端の「←」
@@ -15,8 +14,6 @@ type Props = {
   heading?: { id: string; title: string };
   // 並べ方と上下の余白。上に残る前の位置を今までと変えないよう、余白（padding）と負の余白（margin）を組にする
   className: string;
-  // D-155：スマホで入力している間。キーボードが出ていても、見えている範囲の上に行を出す（右端の「入力を完了」を押せるように）
-  followVisibleArea?: boolean;
 };
 
 /**
@@ -25,14 +22,7 @@ type Props = {
  * 地の色と下の線は、上に残っている間だけ付ける（残る前は、上下の余白に重ねたボタンの押せる範囲が見出しに
  * かかっているので、地で見出しを隠さないため）
  */
-export function PinnedTopRow({
-  back,
-  middle,
-  end,
-  heading,
-  className,
-  followVisibleArea = false,
-}: Props) {
+export function PinnedTopRow({ back, middle, end, heading, className }: Props) {
   const rowRef = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
   const [titleShown, setTitleShown] = useState(false);
@@ -42,33 +32,14 @@ export function PinnedTopRow({
     const row = rowRef.current;
     if (!row) return;
     const target = row;
-    const viewport = window.visualViewport;
     let frame = 0;
-    // 見えている範囲に合わせて下へずらした量（キーボードが出ていないときは0）
-    let shift = 0;
     // 位置は同じ数え方（getBoundingClientRect）どうしで比べる。iPhone でキーボードが出ている間は、数え方の基準が
     // 画面全体から見えている範囲に変わるが、比べる2つが同じ基準なので結果は変わらない
     function measure() {
       frame = 0;
-      let rowRect = target.getBoundingClientRect();
-      const top = rowRect.top - shift;
-      // D-155：iPhone はキーボードが出ている間に画面が動くと、見えている範囲だけが画面全体の中で下へずれる（offsetTop）。
-      // sticky は画面全体の上端に残るので、そのままでは行が見えている範囲の上に隠れる。ずれた分だけ下げて見せる。
-      // 見えている範囲の上端は、端末の座標の決まりに合わせる（getBoundingClientRect と同じ基準、D-134）
-      const visibleTop =
-        followVisibleArea && viewport
-          ? rectsFollowVisibleAreaHere(viewport)
-            ? 0
-            : viewport.offsetTop
-          : 0;
-      const nextShift = followVisibleArea ? Math.max(0, visibleTop - top) : 0;
-      if (Math.abs(nextShift - shift) >= 0.5) {
-        shift = nextShift;
-        target.style.transform = shift ? `translateY(${shift}px)` : "";
-        rowRect = target.getBoundingClientRect();
-      }
+      const rowRect = target.getBoundingClientRect();
       // 元の位置は画面の上端より下にあるので、上端に着いていれば上に残っている
-      setStuck(window.scrollY > 0 && top < 1);
+      setStuck(window.scrollY > 0 && rowRect.top < 1);
       const headingElement = headingId
         ? document.getElementById(headingId)
         : null;
@@ -83,19 +54,12 @@ export function PinnedTopRow({
     measure();
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
-    if (followVisibleArea) {
-      viewport?.addEventListener("scroll", schedule);
-      viewport?.addEventListener("resize", schedule);
-    }
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
-      viewport?.removeEventListener("scroll", schedule);
-      viewport?.removeEventListener("resize", schedule);
-      target.style.transform = "";
     };
-  }, [headingId, followVisibleArea]);
+  }, [headingId]);
 
   return (
     <div
@@ -105,11 +69,12 @@ export function PinnedTopRow({
       } ${className}`}
     >
       {back}
-      {/* 印と見出しの文字を同じ場所に重ね、入れ替わっても行の高さを変えない */}
+      {/* 印と見出しの文字を同じ場所に重ね、入れ替わっても行の高さを変えない。
+          入れ替えはすぐに行う（少しずつ入れ替えると、半分透けた2つが重なって、実機ではにじんで見える。利用者の報告） */}
       <div className="grid min-h-9 min-w-0 flex-1 items-center">
         {middle && (
           <div
-            className={`[grid-area:1/1] min-w-0 transition-opacity duration-150 motion-reduce:transition-none ${
+            className={`[grid-area:1/1] min-w-0 ${
               titleShown ? "pointer-events-none opacity-0" : ""
             }`}
           >
@@ -120,7 +85,7 @@ export function PinnedTopRow({
           // 見出し（h1）と同じ文字なので、読み上げでは読まない
           <p
             aria-hidden="true"
-            className={`pointer-events-none [grid-area:1/1] min-w-0 truncate font-medium transition-opacity duration-150 motion-reduce:transition-none ${
+            className={`pointer-events-none [grid-area:1/1] min-w-0 truncate font-medium ${
               titleShown ? "" : "opacity-0"
             }`}
           >
