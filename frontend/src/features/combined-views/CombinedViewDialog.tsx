@@ -12,6 +12,11 @@ import { useFieldErrors } from "@/features/auth/useFieldErrors";
 import { firstErrors, type FieldErrors } from "@/features/auth/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import {
+  CollaborativeBadge,
+  InvitingBadge,
+} from "@/features/lists/CollaborativeBadge";
+import { PublicBadge } from "@/features/lists/PublicBadge";
 import type { CombinedView, PackingListSummary } from "@/types/api";
 import {
   COMBINED_LISTS_INVALID_MESSAGE,
@@ -366,6 +371,8 @@ function ListChoice({
 }) {
   // D-119：共同編集のリスト（参加している・メンバーがいる）は、個人用と見分けられるよう印を付ける
   const collaborative = !list.is_owner || list.member_count > 0;
+  // D-158（利用者の指示）：同じ名前のリストでも見分けられるよう、自分のリスト一覧（SC-05）のカードと同じ印
+  // （公開中・共同編集・招待中）を名前の横に付ける。入らないときは名前の下に回る
 
   return (
     <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2">
@@ -376,13 +383,15 @@ function ListChoice({
         onChange={onToggle}
         className="size-5 shrink-0"
       />
-      <span className="min-w-0 wrap-break-word">{list.title}</span>
-      {collaborative && (
-        <span className="flex shrink-0 items-center text-muted">
-          <Icon name="people" className="size-4" />
-          <span className="sr-only">（共同編集）</span>
-        </span>
-      )}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 wrap-break-word">{list.title}</span>
+        {list.is_public && <PublicBadge />}
+        {collaborative ? (
+          <CollaborativeBadge />
+        ) : (
+          list.is_inviting && <InvitingBadge />
+        )}
+      </span>
     </label>
   );
 }
