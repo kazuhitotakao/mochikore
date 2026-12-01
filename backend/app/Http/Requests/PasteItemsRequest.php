@@ -11,7 +11,7 @@ use Illuminate\Validation\Validator;
 
 /**
  * API-74 貼り付けた文から、グループと項目をまとめて追加する（F-40、D-161、V-34）。
- * 文の読み取り（行の頭の印・見出し）は画面が行い、ここではグループ名と項目名だけを受け取る。
+ * 文の読み取り（行の頭の印・見出し）は画面が行い、ここではグループ名と項目（名前とチェック状態、D-163）だけを受け取る。
  */
 class PasteItemsRequest extends FormRequest
 {
@@ -20,6 +20,8 @@ class PasteItemsRequest extends FormRequest
     private const FIELDS = ['items', 'groups'];
 
     private const GROUP_FIELDS = ['name', 'items'];
+
+    private const ITEM_FIELDS = ['name', 'is_checked'];
 
     public function authorize(): bool
     {
@@ -36,11 +38,16 @@ class PasteItemsRequest extends FormRequest
     {
         // V-08：項目名は追加（API-10）と同じ。同じ名前も別の項目として足す（D-29）
         $itemName = ['bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB];
+        // D-163：チェック状態を引き継ぐときだけ true。引き継がないときは画面が全部 false で送る
+        $checked = ['bail', 'required', 'boolean:strict'];
 
         return [
             // 空なら []。省略・null・配列でないものは拒否する（C-02）
             'items' => ['bail', 'present', 'array', 'list'],
-            'items.*' => $itemName,
+            // D-163：項目は {name, is_checked}。is_checked は JSON の true/false だけ（C-02）
+            'items.*' => ['bail', 'required', 'array'],
+            'items.*.name' => $itemName,
+            'items.*.is_checked' => $checked,
             // 1回で今あるものを含めて20個を超えることはできないので、送る数も20個まで
             'groups' => ['bail', 'present', 'array', 'list', 'max:'.PackingListGroup::MAX_PER_LIST],
             'groups.*' => ['bail', 'required', 'array'],
@@ -51,7 +58,9 @@ class PasteItemsRequest extends FormRequest
             ],
             // [] なら空のグループを作る
             'groups.*.items' => ['bail', 'present', 'array', 'list'],
-            'groups.*.items.*' => $itemName,
+            'groups.*.items.*' => ['bail', 'required', 'array'],
+            'groups.*.items.*.name' => $itemName,
+            'groups.*.items.*.is_checked' => $checked,
         ];
     }
 
@@ -79,10 +88,19 @@ class PasteItemsRequest extends FormRequest
             'groups.*.items.present' => $invalid,
             'groups.*.items.array' => $invalid,
             'groups.*.items.list' => $invalid,
+            'items.*.required' => $invalid,
+            'items.*.array' => $invalid,
+            'groups.*.items.*.required' => $invalid,
+            'groups.*.items.*.array' => $invalid,
         ];
+        // lang の custom の groups.*.name（グループ名の文）は groups.0.items.0.name にも当たるので、項目名の文を先に決める
         foreach ($itemName as $rule => $message) {
-            $messages["items.*.{$rule}"] = $message;
-            $messages["groups.*.items.*.{$rule}"] = $message;
+            $messages["items.*.name.{$rule}"] = $message;
+            $messages["groups.*.items.*.name.{$rule}"] = $message;
+        }
+        foreach (['required', 'boolean'] as $rule) {
+            $messages["items.*.is_checked.{$rule}"] = __('validation.custom.is_checked.boolean');
+            $messages["groups.*.items.*.is_checked.{$rule}"] = __('validation.custom.is_checked.boolean');
         }
 
         return $messages;
@@ -106,6 +124,7 @@ class PasteItemsRequest extends FormRequest
             }
 
             $count = count($items);
+            $this->rejectUndefinedItemFields($validator, 'items', $items);
             foreach ($groups as $index => $group) {
                 if (! is_array($group)) {
                     continue;
@@ -115,6 +134,7 @@ class PasteItemsRequest extends FormRequest
                 }
                 if (is_array($group['items'] ?? null)) {
                     $count += count($group['items']);
+                    $this->rejectUndefinedItemFields($validator, "groups.{$index}.items", $group['items']);
                 }
             }
 
@@ -125,6 +145,23 @@ class PasteItemsRequest extends FormRequest
                 $validator->errors()->add('items', __('validation.paste_items.max'));
             }
         }];
+    }
+
+    /**
+     * C-03：項目の中の定義していない項目（memo など）は受け付けない。
+     *
+     * @param  array<mixed>  $items
+     */
+    private function rejectUndefinedItemFields(Validator $validator, string $path, array $items): void
+    {
+        foreach ($items as $index => $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            foreach (array_diff(array_keys($item), self::ITEM_FIELDS) as $field) {
+                $validator->errors()->add("{$path}.{$index}.{$field}", __('validation.undefined_field'));
+            }
+        }
     }
 
     /**

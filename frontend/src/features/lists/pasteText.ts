@@ -9,12 +9,17 @@ export const UNGROUPED_NAME = "未分類";
 // V-34：一度に追加できる項目の数（Laravel の PackingListItem::MAX_PASTED と同じ）
 export const MAX_PASTED_ITEMS = 200;
 
+// API-74 で送る項目1件（D-163）
+export type PasteItemInput = { name: string; is_checked: boolean };
+
 export type PasteRow = {
   key: string;
   kind: "group" | "item";
   name: string;
   // 100文字で切ったか（D-143）。切った行には印を出す
   truncated: boolean;
+  // D-163：行の頭にチェック済みの印（☑・☒・✓・✔・✅・「- [x]」）があったか。見出しの行はいつも false
+  checked: boolean;
 };
 
 // 見出しとはっきり言える形だけ（利用者の指示）。「衣類:」のような行は項目にする
@@ -31,6 +36,10 @@ const HEADINGS = [
 // 「1.」は後ろに空白があるときだけ（「1.5Lの水」を崩さない）。□ は項目の印で、■ は見出し
 const BULLET =
   /^(?:[-*+]\s+\[[ xX]\]|[・･•●○◦‐\-−–—*＊+＋□☐☑☒✓✔✅]|\d{1,3}[.．](?=\s)|\d{1,3}[)）])\s*/u;
+
+// D-163（利用者の指示）：チェック済みの印。行の頭で外した印の中にあればチェック済みとみなす。
+// □・☐・「- [ ]」・・・印なしは未チェック。名前の途中の記号は見ない（外さない）
+const CHECKED_MARK = /^(?:[-*+]\s+\[[xX]\]|[☑☒✓✔✅])/u;
 
 // 名前に入れられない文字（V-08）。タブなどは空白にする
 const TABS = /[\t\x0b\x0c\x85\u2028\u2029]+/gu;
@@ -55,20 +64,27 @@ export function parsePastedText(text: string): PasteRow[] {
       const match = heading.exec(line);
       const name = match?.[1]?.trim();
       if (name) {
-        rows.push({ key: `r${index}`, kind: "group", ...cut(name) });
+        rows.push({
+          key: `r${index}`,
+          kind: "group",
+          checked: false,
+          ...cut(name),
+        });
         return;
       }
     }
 
     // 「・□ 牛乳」のように印が重なっていても外す
     let name = line;
+    let checked = false;
     for (let i = 0; i < 3; i += 1) {
+      if (CHECKED_MARK.test(name)) checked = true;
       const stripped = name.replace(BULLET, "").trim();
       if (stripped === name) break;
       name = stripped;
     }
     if (name === "") return;
-    rows.push({ key: `r${index}`, kind: "item", ...cut(name) });
+    rows.push({ key: `r${index}`, kind: "item", checked, ...cut(name) });
   });
   return rows;
 }
@@ -83,22 +99,20 @@ export function asOneLine(text: string): string {
   return text.replace(/[\t\n\x0b\x0c\r\x85\u2028\u2029]+/gu, " ").trim();
 }
 
-export type PasteSection = {
-  // null はグループに入れない
-  group: string | null;
-  items: string[];
-};
-
 /**
  * 行を API-74 の形にまとめる。最初の見出しより前と「未分類」の見出しの後の項目はグループに入れない。
  * 同じ見出しが2回出たら1つのグループにまとめる（送る中の同名は V-34 で断られるため）。
+ * D-163：keepChecks のときだけ、行の頭のチェック済みの印をチェック状態として送る。引き継がないときは全部 false
  */
-export function toPastePayload(rows: readonly PasteRow[]): {
-  items: string[];
-  groups: { name: string; items: string[] }[];
+export function toPastePayload(
+  rows: readonly PasteRow[],
+  keepChecks: boolean,
+): {
+  items: PasteItemInput[];
+  groups: { name: string; items: PasteItemInput[] }[];
 } {
-  const items: string[] = [];
-  const groups = new Map<string, string[]>();
+  const items: PasteItemInput[] = [];
+  const groups = new Map<string, PasteItemInput[]>();
   let current: string | null = null;
   for (const row of rows) {
     if (row.kind === "group") {
@@ -106,8 +120,9 @@ export function toPastePayload(rows: readonly PasteRow[]): {
       if (current !== null && !groups.has(current)) groups.set(current, []);
       continue;
     }
-    if (current === null) items.push(row.name);
-    else groups.get(current)?.push(row.name);
+    const item = { name: row.name, is_checked: keepChecks && row.checked };
+    if (current === null) items.push(item);
+    else groups.get(current)?.push(item);
   }
   return {
     items,

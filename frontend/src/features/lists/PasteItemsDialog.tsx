@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { LimitedInput } from "@/components/LimitedInput";
+import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -58,12 +59,15 @@ export function PasteItemsDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const summaryId = useId();
+  const keepHintId = useId();
   const [rows, setRows] = useState<PasteRow[]>(() => parsePastedText(text));
   // 操作を出している行（「…」を押した行）と、名前を変えている行
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // D-163（利用者の指示）：行の頭のチェック済みの印（☑ など）をチェック状態として引き継ぐか。初めはオフ（全部チェックなし）
+  const [keepChecks, setKeepChecks] = useState(false);
   const backdrop = useBackdropDismiss(() => {
     if (!sending) onCancel();
   });
@@ -72,7 +76,12 @@ export function PasteItemsDialog({
     openModal(ref.current);
   }, []);
 
-  const payload = toPastePayload(rows);
+  // チェック済みの印のある項目があるときだけ、引き継ぐかを選べる。外して印がなくなったら、引き継がないのと同じ
+  const hasCheckedMarks = rows.some(
+    (row) => row.kind === "item" && row.checked,
+  );
+  const keep = hasCheckedMarks && keepChecks;
+  const payload = toPastePayload(rows, keep);
   const groupsOfRows = rowGroups(rows);
   const adding =
     payload.items.length +
@@ -80,6 +89,14 @@ export function PasteItemsDialog({
   const newGroups = payload.groups.filter(
     (group) => !groupNames.includes(group.name),
   ).length;
+  const checkedCount = [
+    ...payload.items,
+    ...payload.groups.flatMap((group) => group.items),
+  ].filter((item) => item.is_checked).length;
+  const details = [
+    checkedCount > 0 && `チェック済み${checkedCount}件`,
+    newGroups > 0 && `新しいグループ${newGroups}つ`,
+  ].filter(Boolean);
 
   // V-34：サーバーと同じ条件を先に確かめ、超えるときは理由を出して「追加」を押せなくする（利用者の指示）
   const problem =
@@ -158,20 +175,44 @@ export function PasteItemsDialog({
             "追加する項目がありません。"
           ) : adding > 0 ? (
             <>
-              {adding}件を追加します
-              {/* 狭い画面でも「（新しいグループ2つ）」の途中で折り返さない */}
-              {newGroups > 0 && (
-                <span className="whitespace-nowrap">
-                  （新しいグループ{newGroups}つ）
+              {adding}件を追加します。
+              {/* 内訳は次の行に小さく出す（狭い画面で途中で折り返したり、はみ出したりしないように） */}
+              {details.length > 0 && (
+                <span className="block text-sm text-muted">
+                  {details.join("・")}
                 </span>
               )}
-              。
             </>
           ) : (
             `新しいグループを${newGroups}つ作ります。`
           )}
         </p>
         {problem && <p className="text-sm text-danger">{problem}</p>}
+
+        {/* D-163（利用者の指示）：チェック済みの印のある行があるときだけ出す。押すとすぐプレビューの四角と件数が変わる */}
+        {hasCheckedMarks && (
+          <div className="flex flex-col">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={keepChecks}
+              aria-describedby={keepHintId}
+              disabled={sending}
+              onClick={() => {
+                setError(null);
+                setKeepChecks((current) => !current);
+              }}
+              className="group flex min-h-11 items-center justify-between gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+            >
+              <span>チェック状態を引き継ぐ</span>
+              <SwitchIndicator on={keepChecks} />
+            </button>
+            <p id={keepHintId} className="text-sm text-muted">
+              行の頭が「☑」「✓」「-
+              [x]」などの項目を、チェック済みで追加します。
+            </p>
+          </div>
+        )}
 
         {/* 読み取った構成。SC-07 と同じく見出しは薄い緑の地、グループの中の項目は1段右（D-73） */}
         {rows.length > 0 && (
@@ -192,6 +233,13 @@ export function PasteItemsDialog({
                         : `${inGroup ? "pl-7" : "pl-3"} border-b border-line-soft`
                     }`}
                   >
+                    {/* D-163：チェック済みの印のある行があるときだけ、項目の行に四角を出す。引き継ぐときだけ印の行にチェックを付ける */}
+                    {!isGroup && hasCheckedMarks && (
+                      <span
+                        aria-hidden="true"
+                        className={`check-square ${keep && row.checked ? "check-square-on" : ""}`}
+                      />
+                    )}
                     {editingKey === row.key ? (
                       <LimitedInput
                         aria-label={isGroup ? "グループ名" : "項目名"}
@@ -217,6 +265,9 @@ export function PasteItemsDialog({
                           className={`wrap-break-word ${isGroup ? "font-bold" : ""}`}
                         >
                           {row.name}
+                          {!isGroup && keep && row.checked && (
+                            <span className="sr-only">（チェック済み）</span>
+                          )}
                         </span>
                         {isGroup && (
                           <span className="text-xs text-muted">
