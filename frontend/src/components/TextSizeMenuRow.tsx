@@ -19,11 +19,11 @@ const LABELS: Record<TextSize, string> = {
   large: "大",
 };
 // 選ぶ前に違いが分かるよう、選択肢の文字を大きさの順に1段ずつ変えて見せる。
-// メニューの中なので、実際の大きさ（16・18・20px）より1段小さくする（利用者の指示：大きすぎる）
+// メニューの中なので、実際の大きさ（16・18・20px）より少し小さくする（利用者の指示：大きすぎる→もう少しだけ大きく）
 const SAMPLE_TEXT: Record<TextSize, string> = {
-  small: "text-sm",
-  medium: "text-base",
-  large: "text-lg",
+  small: "text-[15px]",
+  medium: "text-[17px]",
+  large: "text-[19px]",
 };
 
 /**
@@ -85,8 +85,8 @@ export function TextSizeMenuRow({ target }: { target: TextSizeTarget }) {
         role="radiogroup"
         aria-labelledby={titleId}
         onKeyDown={handleKeyDown}
-        // 見た目は高さ32pxの丸い枠に収め、押せる範囲（44px四方）は枠の上下へはみ出させる（利用者の指示：大きすぎる）
-        className="flex h-8 shrink-0 items-center rounded-full border border-line bg-sunken px-0.5"
+        // 見た目は高さ36pxの丸い枠に収め、押せる範囲（44px四方）は枠の上下へはみ出させる（利用者の指示：大きすぎる→もう少しだけ大きく）
+        className="flex h-9 shrink-0 items-center rounded-full border border-line bg-sunken px-0.5"
       >
         {TEXT_SIZES.map((option) => {
           const checked = option === size;
@@ -101,11 +101,11 @@ export function TextSizeMenuRow({ target }: { target: TextSizeTarget }) {
               aria-checked={checked}
               tabIndex={checked ? 0 : -1}
               onClick={() => choose(option)}
-              // 押せる範囲は高さ44px・幅44px。選んでいる印（深い緑の丸）は内側の28pxにだけ描く
+              // 押せる範囲は高さ44px・幅44px。選んでいる印（深い緑の丸）は内側の32pxにだけ描く
               className="group flex min-h-11 min-w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
             >
               <span
-                className={`flex h-7 min-w-9 items-center justify-center rounded-full px-2 transition-colors ${SAMPLE_TEXT[option]} ${checked ? "bg-brand font-bold text-background" : "text-muted group-pressed:bg-sand group-pressed:duration-0 group-hover:text-brand"}`}
+                className={`flex h-8 min-w-10 items-center justify-center rounded-full px-2 transition-colors ${SAMPLE_TEXT[option]} ${checked ? "bg-brand font-bold text-background" : "text-muted group-pressed:bg-sand group-pressed:duration-0 group-hover:text-brand"}`}
               >
                 {LABELS[option]}
               </span>
