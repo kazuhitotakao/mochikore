@@ -20,8 +20,6 @@ export type PasteRow = {
   truncated: boolean;
   // D-163：行の頭にチェック済みの印（☑・☒・✓・✔・✅・「- [x]」）があったか。見出しの行はいつも false
   checked: boolean;
-  // D-164：プレビューの「グループから外す」で、見出しの下にあってもグループに入れない項目。行の位置は変えない
-  outside?: boolean;
 };
 
 // 見出しとはっきり言える形だけ（利用者の指示）。「衣類:」のような行は項目にする
@@ -99,96 +97,4 @@ export function hasSeveralRows(text: string): boolean {
 /** 「分けずに1件として貼る」。今までどおり改行・タブを空白にした1行（V-08） */
 export function asOneLine(text: string): string {
   return text.replace(/[\t\n\x0b\x0c\r\x85\u2028\u2029]+/gu, " ").trim();
-}
-
-/**
- * 行を API-74 の形にまとめる。最初の見出しより前と「未分類」の見出しの後の項目はグループに入れない。
- * 同じ見出しが2回出たら1つのグループにまとめる（送る中の同名は V-34 で断られるため）。
- * D-163：keepChecks のときだけ、行の頭のチェック済みの印をチェック状態として送る。引き継がないときは全部 false
- */
-export function toPastePayload(
-  rows: readonly PasteRow[],
-  keepChecks: boolean,
-): {
-  items: PasteItemInput[];
-  groups: { name: string; items: PasteItemInput[] }[];
-} {
-  const items: PasteItemInput[] = [];
-  const groups = new Map<string, PasteItemInput[]>();
-  let current: string | null = null;
-  for (const row of rows) {
-    if (row.kind === "group") {
-      current = row.name === UNGROUPED_NAME ? null : row.name;
-      if (current !== null && !groups.has(current)) groups.set(current, []);
-      continue;
-    }
-    const item = { name: row.name, is_checked: keepChecks && row.checked };
-    if (current === null || row.outside) items.push(item);
-    else groups.get(current)?.push(item);
-  }
-  return {
-    items,
-    groups: [...groups].map(([name, groupItems]) => ({
-      name,
-      items: groupItems,
-    })),
-  };
-}
-
-/**
- * 行ごとに、上の見出しのグループ（位置で決まる。null は見出しがない・「未分類」の見出し）。
- * プレビューで、中の項目を1段右に出す・「グループから外す」を出すかを決めるのに使う。
- * 実際に入るグループは、outside の項目なら null（`toPastePayload` と同じ）
- */
-export function rowGroups(rows: readonly PasteRow[]): (string | null)[] {
-  let current: string | null = null;
-  return rows.map((row) => {
-    if (row.kind === "group") {
-      current = row.name === UNGROUPED_NAME ? null : row.name;
-      return null;
-    }
-    return current;
-  });
-}
-
-// 見出しのグループに入る項目の行（次の見出しの手前まで）の番号。グループの外へ出した項目は入れない
-function itemsUnder(rows: readonly PasteRow[], index: number): number[] {
-  const under: number[] = [];
-  for (let i = index + 1; i < rows.length && rows[i].kind === "item"; i += 1) {
-    if (!rows[i].outside) under.push(i);
-  }
-  return under;
-}
-
-/** 見出しの下に続く項目の数（「項目ごと外す」を出すか・件数に使う） */
-export function countItemsUnder(
-  rows: readonly PasteRow[],
-  key: string,
-): number {
-  const index = rows.findIndex((row) => row.key === key);
-  return index < 0 ? 0 : itemsUnder(rows, index).length;
-}
-
-/**
- * D-164（利用者の指示）：見出しをやめるとき、中の項目を一つ上のグループに入れず、グループの外へ出す。
- * mode が "item" なら見出しを項目にし（その項目もグループの外）、"remove" なら見出しだけ外し、
- * "removeAll" なら見出しと中の項目を全部外す
- */
-export function dropHeading(
-  rows: readonly PasteRow[],
-  key: string,
-  mode: "item" | "remove" | "removeAll",
-): PasteRow[] {
-  const index = rows.findIndex((row) => row.key === key);
-  if (index < 0 || rows[index].kind !== "group") return [...rows];
-  const under = new Set(itemsUnder(rows, index));
-  return rows.flatMap((row, i) => {
-    if (i === index) {
-      return mode === "item"
-        ? [{ ...row, kind: "item" as const, checked: false, outside: true }]
-        : [];
-    }
-    if (!under.has(i)) return [row];
-    return mode === "removeAll" ? [] : [{ ...row, outside: true }];
-  });
 }

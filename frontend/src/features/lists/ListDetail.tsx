@@ -4,10 +4,7 @@ import {
   DndContext,
   DragOverlay,
   MeasuringStrategy,
-  closestCenter,
-  pointerWithin,
   type Active,
-  type CollisionDetection,
   type DragEndEvent,
   type DragMoveEvent,
   type DragOverEvent,
@@ -85,7 +82,7 @@ import { useDelayedHide } from "./useDelayedHide";
 import { applyItemDragPreview, type ItemDragPreview } from "./itemDragPreview";
 import {
   combineTargetOf,
-  detectUngroupedTarget,
+  detectSortTarget,
   groupIdOfSection,
   isSectionId,
   itemSortAnnouncements,
@@ -94,6 +91,7 @@ import {
   screenReaderInstructions,
   sectionId,
   useItemSortSensors,
+  type ItemSortData,
 } from "./itemSorting";
 import { ListMenu } from "./ListMenu";
 import { SelectionList } from "./SelectionList";
@@ -127,55 +125,8 @@ type OwnTransferMode = Exclude<TransferMode, "import">;
 // SC-07-7：チェックで最後の行が隠れたときに、カーソルを移す先（隠れた持ち物を出し直せるスイッチ）
 const SHOW_CHECKED_SWITCH_ID = "show-checked-switch";
 
-// ItemRow が持ち物のドラッグに持たせる、どのグループの持ち物か
-type ItemSortData = { groupId: number | null };
-
 // D-152（利用者の指示）：持ち物を未分類の持ち物の真ん中に重ねてから、グループにする相手にするまで待つ長さ
 const COMBINE_DWELL_MS = 500;
-
-/**
- * D-98：グループの見出しを動かしているときは、ほかのグループの区切りと入れ替える（未分類は最後のまま）。
- * 持ち物を動かしているときは、指やマウスがあるグループの中でいちばん近い持ち物を相手にする。
- * 未分類の欄では、持ち物の行の真ん中に重ねるとグループにする相手にもなる（D-111、detectUngroupedTarget）。
- * そのグループに見えている持ち物がなければ（空のグループ・全部チェック済みで隠している未分類）、グループそのものを相手にする。
- * キーボードは指の位置がないので、いちばん近い持ち物を相手にする（重ねる操作はしない）。
- */
-const detectSortTarget: CollisionDetection = (args) => {
-  const sections = args.droppableContainers.filter((container) =>
-    isSectionId(container.id),
-  );
-  if (isSectionId(args.active.id)) {
-    return closestCenter({
-      ...args,
-      droppableContainers: sections.filter(
-        (container) => container.id !== sectionId(null),
-      ),
-    });
-  }
-
-  const itemTargets = args.droppableContainers.filter(
-    (container) => !isSectionId(container.id),
-  );
-  if (args.pointerCoordinates) {
-    const [section] = pointerWithin({ ...args, droppableContainers: sections });
-    if (section && isSectionId(section.id)) {
-      const groupId = groupIdOfSection(section.id);
-      const inSection = itemTargets.filter(
-        (container) =>
-          (container.data.current as ItemSortData | undefined)?.groupId ===
-          groupId,
-      );
-      if (inSection.length === 0) return [section];
-      // 未分類では行の端まで入ってから入れ替えるので、元のグループが縮んでも先頭を狙った位置を2番目として扱わない
-      return groupId === null
-        ? detectUngroupedTarget(args, inSection)
-        : closestCenter({ ...args, droppableContainers: inSection });
-    }
-  }
-  // 指がリストの外に出たときは、仮表示の位置へ勝手に保存しない。
-  if (args.pointerCoordinates) return [];
-  return closestCenter({ ...args, droppableContainers: itemTargets });
-};
 
 // 離した相手がどのグループか（未分類は null）。分からなければ undefined
 function targetGroupOf(over: Over): number | null | undefined {
