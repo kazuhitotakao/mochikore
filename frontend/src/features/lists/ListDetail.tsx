@@ -2150,7 +2150,7 @@ export function ListDetail({
         ) : (
           <>
             {/* SC-07-4・D-73：「…」は「←」と同じ行の右端に置き、リスト名に横幅をすべて使う。
-            「…」の押せる範囲（44px）は上下の余白に重ね、見出しの位置は「←」だけのときと変えない。
+            「…」は「←」の丸と同じ44pxの高さで、中央をそろえる（D-162）。
             D-154（利用者の指示）：この行はスクロールしても画面の上に残し、リスト名が隠れたら印の場所にリスト名を出す。
             上に残ったときの上下の余白（8px）は、今までの位置を変えないよう負の余白と組にする */}
             <PinnedTopRow
@@ -2160,8 +2160,8 @@ export function ListDetail({
               middle={
                 // SC-07-2（利用者の指示）：カテゴリーと公開中の印は「←」の横の空きに置き、リスト名の下の行をなくして
                 // 一覧を上げる。非公開はふつうの状態なので出さず、ほかの人に見えている「公開中」だけを出す。
-                // 高さは「←」の丸（36px）にそろえ、中央を合わせる
-                <p className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+                // 高さは「←」の丸（44px、D-162）にそろえ、中央を合わせる
+                <p className="flex min-h-11 min-w-0 flex-wrap items-center gap-2">
                   <span className="tag">{meta.category.name}</span>
                   {isPublic && <PublicBadge />}
                   {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける（公開中とは両立しない）。
@@ -2176,7 +2176,7 @@ export function ListDetail({
               // 選ぶ表示の間は、ほかの操作をしない（D-100）
               end={
                 !selecting && (
-                  <div className="-mt-1 -mb-2">
+                  <div>
                     <ListMenu
                       listId={list.id}
                       listTitle={meta.title}

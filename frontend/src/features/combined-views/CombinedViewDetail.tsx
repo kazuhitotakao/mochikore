@@ -190,7 +190,7 @@ export function CombinedViewDetail({
         <h1 className="order-last basis-full text-2xl font-medium wrap-break-word split:order-none split:line-clamp-2 split:min-w-0 split:flex-1 split:basis-auto split:text-base split:leading-snug">
           {view.name}
         </h1>
-        <div className="-mt-1 -mb-2 ml-auto flex shrink-0 items-center split:my-0">
+        <div className="ml-auto flex shrink-0 items-center">
           {splittable && (
             // D-125：文字を出さずアイコンだけにし、分割表示の間は薄い緑の地で示す（利用者の指示）。
             // 分割表示を使える画面の大きさのときだけ出す

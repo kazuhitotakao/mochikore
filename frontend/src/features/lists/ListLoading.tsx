@@ -37,7 +37,7 @@ export function ListLoading() {
                 : combinedViewPath(combinedViewId)
             }
           />
-          <p className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-2">
+          <p className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-2">
             {opening?.category && (
               <span className="tag">{opening.category}</span>
             )}

@@ -20,7 +20,7 @@ export function BackArrow({ pending = false }: { pending?: boolean }) {
       aria-hidden="true"
       viewBox="0 0 24 24"
       // マウスを乗せると矢印だけ少し左へ動かし、戻る向きを示す。動きを減らす設定では動かさない
-      className={`size-4.5 shrink-0 transition-transform motion-safe:group-hover:-translate-x-0.5 ${pending ? "opacity-50 motion-safe:animate-pulse" : ""}`}
+      className={`size-5.5 shrink-0 transition-transform motion-safe:group-hover:-translate-x-0.5 ${pending ? "opacity-50 motion-safe:animate-pulse" : ""}`}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -67,7 +67,7 @@ export function BackLink({ href, label }: Props) {
       prefetch={false}
       onClick={handleClick}
       aria-label={label ? undefined : "戻る"}
-      // 見た目は globals.css の back-button（白い丸）。押せる範囲は tap-target で44px四方にする（D-73）
+      // 見た目は globals.css の back-button（白い丸、44px）。押せる範囲も44px四方（tap-target、D-73・D-162）
       // 丸の左端を本文の左端にそろえ、下の見出しに少し近づける（画面の絵と同じ並び）
       className={`group -mb-1 self-start back-button tap-target ${
         label ? "pr-4 pl-3 text-sm font-medium" : ""
