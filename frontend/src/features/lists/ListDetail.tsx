@@ -829,9 +829,14 @@ export function ListDetail({
         (item) => !current.some((existing) => existing.id === item.id),
       ),
     ]);
+    // D-163：チェック済みで足した項目は、チェック済みを隠している間はすぐ隠れるので、足りなく見えないよう件数を添える
+    const hidden = showChecked
+      ? 0
+      : result.items.filter((item) => item.is_checked && hidesWhenChecked(item))
+          .length;
     setNotice(
       result.items.length > 0
-        ? `${result.items.length}件を追加しました。`
+        ? `${result.items.length}件を追加しました。${hidden > 0 ? `チェック済みの${hidden}件は隠れています。` : ""}`
         : `グループを${result.groups.length}つ作りました。`,
     );
     addItemRow.current?.finishPaste();

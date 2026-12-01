@@ -350,10 +350,11 @@ class PackingListItemService
     /**
      * API-74 貼り付けた文から、グループと項目をまとめて追加する（F-40、D-161、V-34）。
      * 同じ名前（完全一致）のグループがあればその最後へ入れ、なければ名前付きグループの最後に送った順で作る。
-     * $items はグループに入れずに末尾へ。すべて未チェック・メモなしで、全部を確かめてから1回で入れる（部分追加しない）。
+     * $items はグループに入れずに末尾へ。メモなしで、全部を確かめてから1回で入れる（部分追加しない）。
+     * D-163：is_checked が true の項目はチェック済みで入れ、手でチェックしたときと同じく、付けた日時と付けた人を記録する。
      *
-     * @param  list<string>  $items
-     * @param  list<array{name: string, items: list<string>}>  $groups
+     * @param  list<array{name: string, is_checked: bool}>  $items
+     * @param  list<array{name: string, items: list<array{name: string, is_checked: bool}>}>  $groups
      * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>}
      */
     public function addPasted(User $user, PackingList $list, array $items, array $groups): array
@@ -361,7 +362,7 @@ class PackingListItemService
         $count = count($items) + array_sum(array_map(fn (array $group) => count($group['items']), $groups));
 
         // D-97：足す項目の件数を、足した本人の1時間の件数に数える。超えるときは1件も足さない
-        return $this->additionLimiter->attempt($user->id, $count, fn () => DB::transaction(function () use ($list, $items, $groups, $count) {
+        return $this->additionLimiter->attempt($user->id, $count, fn () => DB::transaction(function () use ($user, $list, $items, $groups, $count) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // V-14：同名は照合順序に頼らず、PHP で完全一致を比べる（API-30・44・45 と同じ）
@@ -396,23 +397,27 @@ class PackingListItemService
             $now = now();
             $nextSortOrder = (int) $locked->items()->max('sort_order') + 1;
             $rows = [];
-            $add = function (string $name, ?int $groupId) use (&$rows, &$nextSortOrder, $locked, $now) {
+            $add = function (array $item, ?int $groupId) use (&$rows, &$nextSortOrder, $locked, $now, $user) {
+                $checked = $item['is_checked'];
                 $rows[] = [
                     'packing_list_id' => $locked->id,
                     'group_id' => $groupId,
-                    'name' => $name,
+                    'name' => $item['name'],
                     'sort_order' => $nextSortOrder++,
-                    'is_checked' => false,
+                    'is_checked' => $checked,
+                    // D-122・D-130：チェック済みで入れる項目は、今チェックしたものとして日時と人を記録する（前回の値はない）
+                    'last_checked_at' => $checked ? $now : null,
+                    'checked_by' => $checked ? $user->id : null,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
             };
-            foreach ($items as $name) {
-                $add($name, null);
+            foreach ($items as $item) {
+                $add($item, null);
             }
             foreach ($groups as $index => $group) {
-                foreach ($group['items'] as $name) {
-                    $add($name, $groupIds[$index]);
+                foreach ($group['items'] as $item) {
+                    $add($item, $groupIds[$index]);
                 }
             }
             $firstSortOrder = $nextSortOrder - count($rows);

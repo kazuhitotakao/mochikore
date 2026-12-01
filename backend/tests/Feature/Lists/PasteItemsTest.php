@@ -29,6 +29,16 @@ class PasteItemsTest extends ListApiTestCase
         ]);
     }
 
+    /**
+     * チェックしていない項目（D-163 の形 {name, is_checked}）を並べる。
+     *
+     * @return list<array{name: string, is_checked: bool}>
+     */
+    private static function names(string ...$names): array
+    {
+        return array_map(fn (string $name) => ['name' => $name, 'is_checked' => false], array_values($names));
+    }
+
     protected function actingAsUser(User $user): static
     {
         $this->app['auth']->forgetGuards();
@@ -54,10 +64,10 @@ class PasteItemsTest extends ListApiTestCase
         PackingListItem::factory()->for($this->list)->create(['name' => '財布', 'sort_order' => 4]);
 
         $response = $this->paste([
-            'items' => ['1泊の旅行', 'スマホの充電器（タイプC）'],
+            'items' => self::names('1泊の旅行', 'スマホの充電器（タイプC）'),
             'groups' => [
-                ['name' => '衣類', 'items' => ['靴下', 'パジャマ']],
-                ['name' => '薬', 'items' => ['胃薬']],
+                ['name' => '衣類', 'items' => self::names('靴下', 'パジャマ')],
+                ['name' => '薬', 'items' => self::names('胃薬')],
                 ['name' => '書類', 'items' => []],
             ],
         ]);
@@ -100,11 +110,39 @@ class PasteItemsTest extends ListApiTestCase
         $this->assertSame(5, $this->itemAdditions($this->user));
     }
 
+    public function test_チェック状態を引き継ぐ項目はチェック済みで入れ、付けた日時と人を記録する(): void
+    {
+        // D-163：引き継ぐときだけ画面が is_checked: true を送る。手でチェックしたときと同じく日時と人を残す（D-122・D-130）
+        $clothes = PackingListGroup::factory()->for($this->list)->create(['name' => '衣類', 'sort_order' => 0, 'is_checked' => true]);
+
+        $response = $this->paste([
+            'items' => [['name' => '財布', 'is_checked' => true], ['name' => '鍵', 'is_checked' => false]],
+            'groups' => [['name' => '衣類', 'items' => [['name' => '靴下', 'is_checked' => true]]]],
+        ])->assertCreated();
+
+        $this->assertSame([true, false, true], array_column($response->json('data.items'), 'is_checked'));
+        $this->assertNotNull($response->json('data.items.0.last_checked_at'));
+        $this->assertNull($response->json('data.items.1.last_checked_at'));
+
+        $wallet = $this->list->items()->where('name', '財布')->first();
+        $this->assertTrue($wallet->is_checked);
+        $this->assertTrue($wallet->last_checked_at->isAfter(now()->subMinute()));
+        $this->assertSame($this->user->id, $wallet->checked_by);
+        $this->assertNull($wallet->previous_checked_at);
+        $key = $this->list->items()->where('name', '鍵')->first();
+        $this->assertFalse($key->is_checked);
+        $this->assertNull($key->checked_by);
+        // D-106：項目が入ったグループの、空のときのチェックの記録は外れる（入れた項目がチェック済みでも同じ）
+        $this->assertFalse($clothes->fresh()->is_checked);
+        // D-97：チェック済みでも1件として数える
+        $this->assertSame(3, $this->itemAdditions($this->user));
+    }
+
     public function test_同じ名前かは完全一致で比べ、大文字・小文字が違えば別のグループにする(): void
     {
         $upper = PackingListGroup::factory()->for($this->list)->create(['name' => 'ABC', 'sort_order' => 0]);
 
-        $this->paste(['items' => [], 'groups' => [['name' => 'abc', 'items' => ['ペン']]]])->assertCreated();
+        $this->paste(['items' => [], 'groups' => [['name' => 'abc', 'items' => self::names('ペン')]]])->assertCreated();
 
         $this->assertSame(['ABC', 'abc'], $this->list->groups()->orderBy('sort_order')->pluck('name')->all());
         $this->assertSame(0, PackingListItem::where('group_id', $upper->id)->count());
@@ -117,7 +155,7 @@ class PasteItemsTest extends ListApiTestCase
         $stillEmpty = PackingListGroup::factory()->for($this->list)->create(['name' => '洗面', 'sort_order' => 1, 'is_checked' => true]);
 
         $this->paste(['items' => [], 'groups' => [
-            ['name' => '衣類', 'items' => ['靴下']],
+            ['name' => '衣類', 'items' => self::names('靴下')],
             ['name' => '洗面', 'items' => []],
         ]])->assertCreated()->assertJsonPath('data.groups', []);
 
@@ -133,11 +171,11 @@ class PasteItemsTest extends ListApiTestCase
 
         // 同じ名前の今あるグループは数えない（19個＋新しい1個で20個）
         $this->paste(['items' => [], 'groups' => [
-            ['name' => 'グループ0', 'items' => ['A']],
-            ['name' => '新しいグループ', 'items' => ['B']],
+            ['name' => 'グループ0', 'items' => self::names('A')],
+            ['name' => '新しいグループ', 'items' => self::names('B')],
         ]])->assertCreated();
 
-        $this->paste(['items' => ['C'], 'groups' => [['name' => 'もう1つ', 'items' => ['D']]]])
+        $this->paste(['items' => self::names('C'), 'groups' => [['name' => 'もう1つ', 'items' => self::names('D')]]])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'validation_error')
             ->assertJsonPath('errors._form', ['グループは20個までです。']);
@@ -153,7 +191,7 @@ class PasteItemsTest extends ListApiTestCase
         // D-97・C-05
         $this->fillItems($this->list, 1999);
 
-        $this->paste(['items' => ['A'], 'groups' => [['name' => '新しいグループ', 'items' => ['B']]]])
+        $this->paste(['items' => self::names('A'), 'groups' => [['name' => '新しいグループ', 'items' => self::names('B')]]])
             ->assertUnprocessable()
             ->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
 
@@ -162,7 +200,7 @@ class PasteItemsTest extends ListApiTestCase
         $this->assertSame(3, $this->list->fresh()->grouping_revision);
         $this->assertSame(0, $this->itemAdditions($this->user));
 
-        $this->paste(['items' => ['A'], 'groups' => []])->assertCreated();
+        $this->paste(['items' => self::names('A'), 'groups' => []])->assertCreated();
         $this->assertSame(2000, $this->list->items()->count());
     }
 
@@ -171,7 +209,7 @@ class PasteItemsTest extends ListApiTestCase
         // D-97・C-05
         $this->useItemAdditions($this->user, 999);
 
-        $this->paste(['items' => ['A'], 'groups' => [['name' => '新しいグループ', 'items' => ['B']]]])
+        $this->paste(['items' => self::names('A'), 'groups' => [['name' => '新しいグループ', 'items' => self::names('B')]]])
             ->assertTooManyRequests()
             ->assertJsonPath('code', 'too_many_requests');
 
@@ -179,13 +217,13 @@ class PasteItemsTest extends ListApiTestCase
         $this->assertSame(0, $this->list->groups()->count());
         $this->assertSame(999, $this->itemAdditions($this->user));
 
-        $this->paste(['items' => ['A'], 'groups' => []])->assertCreated();
+        $this->paste(['items' => self::names('A'), 'groups' => []])->assertCreated();
         $this->assertSame(1000, $this->itemAdditions($this->user));
     }
 
     public function test_項目は合わせて200件まで追加できる(): void
     {
-        $names = array_map(fn (int $number) => '項目'.$number, range(1, 100));
+        $names = self::names(...array_map(fn (int $number) => '項目'.$number, range(1, 100)));
 
         $this->paste(['items' => $names, 'groups' => [['name' => '新しいグループ', 'items' => $names]]])
             ->assertCreated()
@@ -201,7 +239,9 @@ class PasteItemsTest extends ListApiTestCase
     {
         $invalid = '追加する項目の情報が正しくありません。もう一度貼り付けてください。';
         $undefined = 'この項目は送信できません。';
-        $group = fn (array $overrides = []) => [...['name' => '衣類', 'items' => ['靴下']], ...$overrides];
+        $check = 'チェック状態が正しくありません。もう一度操作してください。';
+        $item = fn (mixed $name, mixed $checked = false) => ['name' => $name, 'is_checked' => $checked];
+        $group = fn (array $overrides = []) => [...['name' => '衣類', 'items' => self::names('靴下')], ...$overrides];
 
         return [
             '何も送らない' => [[], 'items', $invalid],
@@ -209,17 +249,17 @@ class PasteItemsTest extends ListApiTestCase
             'itemsがnull' => [['items' => null, 'groups' => []], 'items', $invalid],
             'itemsが文字列' => [['items' => '牛乳', 'groups' => []], 'items', $invalid],
             'itemsがオブジェクト' => [['items' => ['a' => '牛乳'], 'groups' => []], 'items', $invalid],
-            'groupsの省略' => [['items' => ['牛乳']], 'groups', $invalid],
+            'groupsの省略' => [['items' => self::names('牛乳')], 'groups', $invalid],
             '項目もグループもない' => [['items' => [], 'groups' => []], 'items', '追加する項目がありません。'],
-            '項目が合わせて201件' => [['items' => array_fill(0, 101, '牛乳'), 'groups' => [$group(['items' => array_fill(0, 100, '卵')])]], 'items', '一度に追加できるのは200件までです。'],
-            '項目名が空' => [['items' => [''], 'groups' => []], 'items.0', '項目名を入力してください。'],
-            '項目名が空白だけ' => [['items' => ['   '], 'groups' => []], 'items.0', '項目名を入力してください。'],
-            '項目名が数値' => [['items' => [1], 'groups' => []], 'items.0', '項目名を文字で入力してください。'],
-            '項目名が101文字' => [['items' => [str_repeat('あ', 101)], 'groups' => []], 'items.0', '項目名は100文字以内で入力してください。'],
-            '項目名に改行' => [['items' => ["牛\n乳"], 'groups' => []], 'items.0', '項目名は改行せずに入力してください。'],
-            '項目名にタブ' => [['items' => ["牛\t乳"], 'groups' => []], 'items.0', '項目名は改行せずに入力してください。'],
-            'グループの中の項目名が空' => [['items' => [], 'groups' => [$group(['items' => ['']])]], 'groups.0.items.0', '項目名を入力してください。'],
-            'グループの中の項目名が101文字' => [['items' => [], 'groups' => [$group(['items' => [str_repeat('あ', 101)]])]], 'groups.0.items.0', '項目名は100文字以内で入力してください。'],
+            '項目が合わせて201件' => [['items' => array_fill(0, 101, $item('牛乳')), 'groups' => [$group(['items' => array_fill(0, 100, $item('卵'))])]], 'items', '一度に追加できるのは200件までです。'],
+            '項目名が空' => [['items' => self::names(''), 'groups' => []], 'items.0.name', '項目名を入力してください。'],
+            '項目名が空白だけ' => [['items' => self::names('   '), 'groups' => []], 'items.0.name', '項目名を入力してください。'],
+            '項目名が数値' => [['items' => [$item(1)], 'groups' => []], 'items.0.name', '項目名を文字で入力してください。'],
+            '項目名が101文字' => [['items' => [$item(str_repeat('あ', 101))], 'groups' => []], 'items.0.name', '項目名は100文字以内で入力してください。'],
+            '項目名に改行' => [['items' => [$item("牛\n乳")], 'groups' => []], 'items.0.name', '項目名は改行せずに入力してください。'],
+            '項目名にタブ' => [['items' => [$item("牛\t乳")], 'groups' => []], 'items.0.name', '項目名は改行せずに入力してください。'],
+            'グループの中の項目名が空' => [['items' => [], 'groups' => [$group(['items' => self::names('')])]], 'groups.0.items.0.name', '項目名を入力してください。'],
+            'グループの中の項目名が101文字' => [['items' => [], 'groups' => [$group(['items' => [$item(str_repeat('あ', 101))]])]], 'groups.0.items.0.name', '項目名は100文字以内で入力してください。'],
             'グループがオブジェクトでない' => [['items' => [], 'groups' => ['衣類']], 'groups.0', $invalid],
             'グループの中のitemsの省略' => [['items' => [], 'groups' => [['name' => '衣類']]], 'groups.0.items', $invalid],
             'グループの中のitemsが文字列' => [['items' => [], 'groups' => [$group(['items' => '靴下'])]], 'groups.0.items', $invalid],
@@ -229,8 +269,16 @@ class PasteItemsTest extends ListApiTestCase
             'グループ名が「未分類」' => [['items' => [], 'groups' => [$group(['name' => '未分類'])]], 'groups.0.name', 'このグループ名は使用できません。'],
             '送る中のグループ名が同じ' => [['items' => [], 'groups' => [$group(), $group()]], 'groups.1.name', '同じ名前のグループがあります。'],
             'グループが21個' => [['items' => [], 'groups' => array_map(fn (int $n) => ['name' => 'G'.$n, 'items' => []], range(1, 21))], 'groups', 'グループは20個までです。'],
-            '定義していない項目' => [['items' => ['牛乳'], 'groups' => [], 'base_revision' => 3], 'base_revision', $undefined],
+            '定義していない項目' => [['items' => self::names('牛乳'), 'groups' => [], 'base_revision' => 3], 'base_revision', $undefined],
             'グループの中の定義していない項目' => [['items' => [], 'groups' => [$group(['check_mode' => 'repeat'])]], 'groups.0.check_mode', $undefined],
+            // D-163：項目は {name, is_checked}。名前だけの文字列（以前の形）・チェック状態の型違いは断る
+            '項目が名前だけの文字列' => [['items' => ['牛乳'], 'groups' => []], 'items.0', $invalid],
+            'チェック状態の省略' => [['items' => [['name' => '牛乳']], 'groups' => []], 'items.0.is_checked', $check],
+            'チェック状態がnull' => [['items' => [$item('牛乳', null)], 'groups' => []], 'items.0.is_checked', $check],
+            'チェック状態が文字列' => [['items' => [$item('牛乳', 'true')], 'groups' => []], 'items.0.is_checked', $check],
+            'チェック状態が1' => [['items' => [$item('牛乳', 1)], 'groups' => []], 'items.0.is_checked', $check],
+            'グループの中のチェック状態が0' => [['items' => [], 'groups' => [$group(['items' => [$item('靴下', 0)]])]], 'groups.0.items.0.is_checked', $check],
+            '項目の中の定義していない項目' => [['items' => [[...$item('牛乳'), 'memo' => '低脂肪']], 'groups' => []], 'items.0.memo', $undefined],
         ];
     }
 
@@ -257,7 +305,7 @@ class PasteItemsTest extends ListApiTestCase
         // D-119：中身の操作なので、メンバーは所有者と同じように使える
         $member = User::factory()->create();
         $this->list->members()->create(['user_id' => $member->id]);
-        $this->paste(['items' => ['牛乳'], 'groups' => [['name' => '冷蔵', 'items' => ['卵']]]], user: $member)->assertCreated();
+        $this->paste(['items' => self::names('牛乳'), 'groups' => [['name' => '冷蔵', 'items' => self::names('卵')]]], user: $member)->assertCreated();
         $this->assertSame(2, $this->list->items()->count());
         // D-97：足した本人で数える
         $this->assertSame(2, $this->itemAdditions($member));
@@ -265,7 +313,7 @@ class PasteItemsTest extends ListApiTestCase
         $othersList = PackingList::factory()->create();
         foreach (["/api/lists/{$othersList->id}/items/paste", '/api/lists/999999/items/paste'] as $url) {
             $this->actingAsUser($this->user)
-                ->postJson($url, ['items' => ['牛乳'], 'groups' => []])
+                ->postJson($url, ['items' => self::names('牛乳'), 'groups' => []])
                 ->assertNotFound()
                 ->assertExactJson(['message' => 'ページが見つかりません。', 'code' => 'not_found']);
         }
@@ -278,13 +326,13 @@ class PasteItemsTest extends ListApiTestCase
         $list = PackingList::factory()->for($unverified)->create();
 
         $this->actingAsUser($unverified)
-            ->postJson("/api/lists/{$list->id}/items/paste", ['items' => ['牛乳'], 'groups' => []])
+            ->postJson("/api/lists/{$list->id}/items/paste", ['items' => self::names('牛乳'), 'groups' => []])
             ->assertForbidden()
             ->assertJsonPath('code', 'email_not_verified');
 
         $this->app['auth']->forgetGuards();
         $this->withoutToken()
-            ->postJson("/api/lists/{$this->list->id}/items/paste", ['items' => ['牛乳'], 'groups' => []])
+            ->postJson("/api/lists/{$this->list->id}/items/paste", ['items' => self::names('牛乳'), 'groups' => []])
             ->assertUnauthorized()
             ->assertJsonPath('code', 'unauthenticated');
         $this->assertSame(0, $this->list->items()->count());

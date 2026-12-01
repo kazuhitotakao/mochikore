@@ -77,7 +77,7 @@ class NotifyListChangeTest extends ListApiTestCase
         $calls = [
             fn () => $this->postJson("/api/lists/{$id}/items", ['name' => '牛乳'])->assertCreated(),
             // API-74・D-161：貼り付けてまとめて追加
-            fn () => $this->postJson("/api/lists/{$id}/items/paste", ['items' => ['パン'], 'groups' => []])->assertCreated(),
+            fn () => $this->postJson("/api/lists/{$id}/items/paste", ['items' => [['name' => 'パン', 'is_checked' => false]], 'groups' => []])->assertCreated(),
             // チェックだけでも配信する（一覧の順番は変えないが、ほかの人の画面には出す）
             fn () => $this->patchJson("/api/items/{$item->id}", ['is_checked' => true])->assertOk(),
             fn () => $this->patchJson("/api/lists/{$id}/items/checks", ['item_ids' => [$item->id], 'is_checked' => false])->assertOk(),
