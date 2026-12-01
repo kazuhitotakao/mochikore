@@ -31,6 +31,11 @@ class PackingListItem extends Model
     public const MAX_ADDED_PER_HOUR = 1000;
 
     /**
+     * D-161：貼り付けた文から一度に追加できる項目の数（API-74、V-34）。
+     */
+    public const MAX_PASTED = 200;
+
+    /**
      * D-122：チェックを付けてからこの秒数のうちに1件ずつ外したら、押し間違いとして付ける前の日時へ戻す。
      */
     public const CHECK_CORRECTION_SECONDS = 60;

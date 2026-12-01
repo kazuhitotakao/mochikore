@@ -168,6 +168,13 @@ export type BulkAddResult = {
   items: PackingListItem[];
 };
 
+// API-74 貼り付けた文からまとめて追加した結果（D-161）。groups は新しく作ったグループだけ、items は足した順
+export type PasteItemsResult = {
+  grouping_revision: number;
+  groups: PackingListGroup[];
+  items: PackingListItem[];
+};
+
 // API-45 持ち物を重ねてグループにした結果（D-111）。重ねた持ち物は group に入り、重ねられた持ち物は見出しに変わった
 export type GroupFromItemResult = {
   group: PackingListGroup;
