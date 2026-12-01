@@ -14,7 +14,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class BulkCheckItemsTest extends ListApiTestCase
 {
-    private const MESSAGE = 'チェックする持ち物の情報が正しくありません。リストを読み直してください。';
+    private const MESSAGE = 'チェックする項目の情報が正しくありません。リストを読み直してください。';
 
     private const CHECK_MESSAGE = 'チェック状態が正しくありません。もう一度操作してください。';
 

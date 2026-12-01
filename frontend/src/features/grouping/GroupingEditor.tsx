@@ -109,7 +109,7 @@ function isItemDrag(active: Active | null): boolean {
 // 画面読み上げで伝える文。dnd-kit の既定は英語なので、日本語にする
 const screenReaderInstructions: ScreenReaderInstructions = {
   draggable:
-    "持ち物でEnterキーを押すと、その持ち物を選びます（もう一度押すと外します）。選んだ持ち物は、画面下の「移し先を選ぶ」から移せます。持ち物をグループへ移すときは、スペースキーで持ち上げ、矢印キーで移す先の丸を選び、スペースキーで置くこともできます。選んだ持ち物を持ち上げて置くと、選んだ持ち物をまとめて移します。丸を動かすときは、丸でスペースキーを押して持ち上げ、矢印キーで動かします。Escキーでやめます。",
+    "項目でEnterキーを押すと、その項目を選びます（もう一度押すと外します）。選んだ項目は、画面下の「移し先を選ぶ」から移せます。項目をグループへ移すときは、スペースキーで持ち上げ、矢印キーで移す先の丸を選び、スペースキーで置くこともできます。選んだ項目を持ち上げて置くと、選んだ項目をまとめて移します。丸を動かすときは、丸でスペースキーを押して持ち上げ、矢印キーで動かします。Escキーでやめます。",
 };
 
 // SC-09-7（利用者の指示）：持ち物の Enter キーは選ぶのに使うので、キーボードで持ち上げるのはスペースキーだけにする（D-112）
@@ -1173,7 +1173,7 @@ export function GroupingEditor({
           title={
             selectedItems.length === 1
               ? `「${selectedItems[0].name}」の移し先`
-              : `選んだ持ち物（${selectedItems.length}件）の移し先`
+              : `選んだ項目（${selectedItems.length}件）の移し先`
           }
           currentKey={sharedKeyOf(selectedItems, draft.assignment)}
           targets={[
@@ -1525,7 +1525,7 @@ function ItemChip({
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: item.id,
     disabled,
-    attributes: { roleDescription: "グループへ移動できる持ち物" },
+    attributes: { roleDescription: "グループへ移動できる項目" },
   });
 
   return (

@@ -89,7 +89,7 @@ export function JoinInvitation({ token, invitation, displayName }: Props) {
       ) : (
         <>
           <p>
-            参加すると、このリストの持ち物をメンバーと一緒に追加・チェックできます。変更は全員のリストに反映されます。
+            参加すると、このリストの項目をメンバーと一緒に追加・チェックできます。変更は全員のリストに反映されます。
           </p>
           <p className="text-sm text-muted wrap-break-word">
             メンバーには「{displayName}

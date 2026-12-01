@@ -38,7 +38,7 @@ type Props = {
   // 非表示・たたんだグループの中も含む、チェック済みの持ち物（SC-07、利用者の指示）
   checkedItemIds: number[];
   onCheckedItemsDeleted: (itemIds: number[], result: ItemDeleteResult) => void;
-  // D-142：「持ち物を全部削除」で消すもの。隠れたチェック済み・たたんだグループの中も含む全部の持ち物とグループ
+  // D-142：「項目を全部削除」で消すもの。隠れたチェック済み・たたんだグループの中も含む全部の持ち物とグループ
   allItemIds: number[];
   allGroupIds: number[];
   onAllDeleted: (
@@ -133,7 +133,7 @@ export function ListMenu({
   const [error, setError] = useState<string | null>(null);
   // 確認を開いた後に別の通信が完了しても、確認した対象を勝手に増やさない（D-100、利用者の指示）。
   const [checkedDeleteIds, setCheckedDeleteIds] = useState<number[]>([]);
-  // D-142：「持ち物を全部削除」も、確認を開いたときの持ち物とグループだけを消す
+  // D-142：「項目を全部削除」も、確認を開いたときの持ち物とグループだけを消す
   const [allDeleteTarget, setAllDeleteTarget] = useState<{
     itemIds: number[];
     groupIds: number[];
@@ -314,7 +314,7 @@ export function ListMenu({
   // D-142：消すものを件数で伝える。0件の側は書かない
   const allDeleteParts = [
     allDeleteTarget.itemIds.length > 0 &&
-      `持ち物（${allDeleteTarget.itemIds.length}件）`,
+      `項目（${allDeleteTarget.itemIds.length}件）`,
     allDeleteTarget.groupIds.length > 0 &&
       `グループ（${allDeleteTarget.groupIds.length}件）`,
   ].filter(Boolean);
@@ -511,7 +511,7 @@ export function ListMenu({
             )}
           </MenuSection>
           {/* D-157（利用者の指示）：文字の大きさ。この端末の全部のリスト（まとめ表示は別、D-153）に効き、押した瞬間に変わる。
-              「持ち物を全部削除」をいちばん下に保つ（D-142）ため、削除のまとまりの上に置く */}
+              「項目を全部削除」をいちばん下に保つ（D-142）ため、削除のまとまりの上に置く */}
           <MenuSection divided>
             <TextSizeMenuRow target="list" />
           </MenuSection>
@@ -579,7 +579,7 @@ export function ListMenu({
                   className={`${MENU_ITEM} text-danger`}
                 >
                   <MenuLabel icon="trash" danger>
-                    持ち物を全部削除
+                    項目を全部削除
                   </MenuLabel>
                 </button>
               </li>
@@ -605,7 +605,7 @@ export function ListMenu({
       {/* SC-07（利用者の指示）：非表示も含むチェック済みの件数と、元に戻せないことを伝える（D-95・D-100）。 */}
       <ConfirmDialog
         open={confirming === "delete-checked"}
-        message={`チェック済みの持ち物（${checkedDeleteIds.length}件）を削除しますか？元に戻せません。`}
+        message={`チェック済みの項目（${checkedDeleteIds.length}件）を削除しますか？元に戻せません。`}
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={sending}

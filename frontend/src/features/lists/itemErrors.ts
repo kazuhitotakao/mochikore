@@ -2,7 +2,7 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 
 // D-97：1つのリストの安全上限に届いたとき（追加・まとめて追加・戻す・コピー）
 export const ITEM_LIMIT_MESSAGE =
-  "1つのリストに入れられる持ち物は2,000件までです。";
+  "1つのリストに入れられる項目は2,000件までです。";
 
 /**
  * D-97：1時間に増やせる持ち物の数を超えたときの文言。待つ時間は1時間近くになることがあるので、
@@ -48,7 +48,7 @@ export function itemErrorMessage(error: unknown): string {
 // V-20：ほかの画面で持ち物やグループが変わった場合は、どの一括削除からでも読み直しを案内する。
 export function bulkDeleteErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
-    return "削除する持ち物の情報が正しくありません。リストを読み直してください。";
+    return "削除する項目の情報が正しくありません。リストを読み直してください。";
   }
 
   return NETWORK_ERROR_MESSAGE;

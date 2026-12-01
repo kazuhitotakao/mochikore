@@ -348,7 +348,7 @@ export function OwnListCard({
       <ConfirmDialog
         open={confirming !== null}
         // D-119：共同編集のメンバーがいるときは、メンバーも使えなくなることを伝える
-        message={`「${list.title}」を削除しますか？中の持ち物も削除されます。${list.member_count > 0 ? "共同編集のメンバーも使えなくなります。" : ""}`}
+        message={`「${list.title}」を削除しますか？中の項目も削除されます。${list.member_count > 0 ? "共同編集のメンバーも使えなくなります。" : ""}`}
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={sending}
@@ -365,7 +365,7 @@ export function OwnListCard({
       {/* D-119：抜けた後に戻るには新しい招待が要るので、確認してから抜ける */}
       <ConfirmDialog
         open={confirmingLeave}
-        message={`「${list.title}」から抜けますか？あなたが足した持ち物はリストに残ります。もう一度参加するには、招待リンクが必要です。`}
+        message={`「${list.title}」から抜けますか？あなたが足した項目はリストに残ります。もう一度参加するには、招待リンクが必要です。`}
         confirmLabel="リストから抜ける"
         cancelLabel="キャンセル"
         busy={sending}

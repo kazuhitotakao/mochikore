@@ -133,7 +133,7 @@ export const restrictToScrollArea: Modifier = ({
 // 画面読み上げで伝える文。dnd-kit の既定は英語なので、日本語にする
 export const screenReaderInstructions: ScreenReaderInstructions = {
   draggable:
-    "並べ替えるときは、持ち物の行（またはグループの見出し）でスペースキーを押して持ち上げ、上下の矢印キーで動かし、スペースキーで置きます。Escキーでやめます。",
+    "並べ替えるときは、項目の行（またはグループの見出し）でスペースキーを押して持ち上げ、上下の矢印キーで動かし、スペースキーで置きます。Escキーでやめます。",
 };
 
 export function itemSortAnnouncements(

@@ -104,7 +104,7 @@ export function SelectionList({
       {/* グループに入っていない持ち物は、見出しを置かず1件ずつ選ぶ */}
       {ungrouped.length > 0 && (
         <section
-          aria-label="グループに入っていない持ち物"
+          aria-label="グループに入っていない項目"
           className="flex flex-col gap-1"
         >
           {renderRows(ungrouped, false)}

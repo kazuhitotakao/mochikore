@@ -285,7 +285,7 @@ class CopyPublicPackingListTest extends ListApiTestCase
 
         $this->actingAsUser($user)->postJson("/api/public/lists/{$source->id}/copy")
             ->assertUnprocessable()
-            ->assertExactJson(['message' => '1つのリストに入れられる持ち物は2,000件までです。', 'code' => 'item_limit_reached']);
+            ->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
         $this->assertSame(0, $user->packingLists()->count());
     }
 

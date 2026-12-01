@@ -229,7 +229,7 @@ function SortableGroupSection({
         <SwipeDeleteLayer
           visible={swipe.offset < 0}
           open={swipe.isOpen}
-          label={`${title}と中の持ち物を削除`}
+          label={`${title}と中の項目を削除`}
           // 確認を出す前に閉じる。確認で「キャンセル」を押したときに、開いたまま残さない
           onDelete={() => {
             onSwipeOpenChange(false);
@@ -361,7 +361,7 @@ function UngroupedSection({ children }: Pick<Props, "children">) {
   return (
     <section
       ref={setNodeRef}
-      aria-label="グループに入っていない持ち物"
+      aria-label="グループに入っていない項目"
       className="-mt-3 flex flex-col gap-1 rounded pt-3"
     >
       {children}
@@ -385,7 +385,7 @@ function GroupCheckbox({
       type="checkbox"
       checked={checked}
       disabled={disabled}
-      aria-label={`${title}の持ち物をまとめてチェック`}
+      aria-label={`${title}の項目をまとめてチェック`}
       onChange={onToggle}
       // D-135・D-153：文字の大きさが「中」「大」のときは、持ち物の行と同じくチェック欄も大きくする
       className="size-5 shrink-0 large:size-6 xlarge:size-7"

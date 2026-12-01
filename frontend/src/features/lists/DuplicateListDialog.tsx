@@ -152,7 +152,7 @@ export function DuplicateListDialog({
 
         {/* D-116：何が写り、何が写らないかを短く伝える */}
         <p className="text-sm text-muted">
-          持ち物・グループを写します。チェックは外れます。
+          項目・グループを写します。チェックは外れます。
         </p>
 
         <div className="mt-2 flex justify-end gap-3">

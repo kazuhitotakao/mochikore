@@ -184,7 +184,7 @@ class CreateGroupFromItemTest extends ListApiTestCase
         $this->combine($itemId)
             ->assertUnprocessable()
             ->assertJsonPath('code', 'validation_error')
-            ->assertJsonPath('errors.item_id.0', 'グループにする持ち物の情報が正しくありません。リストを読み直してください。');
+            ->assertJsonPath('errors.item_id.0', 'グループにする項目の情報が正しくありません。リストを読み直してください。');
 
         $this->assertUnchanged();
     }
@@ -198,7 +198,7 @@ class CreateGroupFromItemTest extends ListApiTestCase
         foreach ([$this->base->id, $otherList->id, $deleted->id] as $itemId) {
             $this->combine($itemId)
                 ->assertUnprocessable()
-                ->assertJsonPath('errors.item_id.0', 'グループにする持ち物の情報が正しくありません。リストを読み直してください。');
+                ->assertJsonPath('errors.item_id.0', 'グループにする項目の情報が正しくありません。リストを読み直してください。');
         }
 
         $this->assertUnchanged();

@@ -164,7 +164,7 @@ class ItemTransferService
 
             // D-97：移し先も安全上限を超えないようにする
             if ($to->items()->count() + $items->count() > PackingListItem::MAX_PER_LIST) {
-                throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる持ち物は2,000件までです。');
+                throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');
             }
 
             // 元の並び順のまま、移し先の末尾（削除していない持ち物の最大値＋1から）に入れる

@@ -203,7 +203,7 @@ class DuplicatePackingListTest extends ListApiTestCase
         $count = PackingList::count();
         $this->postJson("/api/lists/{$source->id}/duplicate", ['title' => '2,001件'])
             ->assertUnprocessable()
-            ->assertExactJson(['message' => '1つのリストに入れられる持ち物は2,000件までです。', 'code' => 'item_limit_reached']);
+            ->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
         $this->assertSame($count, PackingList::count());
     }
 

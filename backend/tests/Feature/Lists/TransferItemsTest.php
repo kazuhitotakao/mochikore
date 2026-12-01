@@ -183,7 +183,7 @@ class TransferItemsTest extends ListApiTestCase
             $this->send($action, [
                 'item_ids' => $items->modelKeys(),
                 'destination_list_id' => $this->target->id,
-            ])->assertUnprocessable()->assertExactJson(['message' => '1つのリストに入れられる持ち物は2,000件までです。', 'code' => 'item_limit_reached']);
+            ])->assertUnprocessable()->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
         }
         $this->assertSame(2, $this->source->items()->count());
         $this->assertSame(PackingListItem::MAX_PER_LIST - 1, $this->target->items()->count());
@@ -279,14 +279,14 @@ class TransferItemsTest extends ListApiTestCase
             'undefined' => [...$base, 'is_checked' => true],
         };
         $message = match ($case) {
-            'empty' => 'コピー・移動する持ち物を選んでください。',
-            'too-many' => '一度に選べる持ち物は2,000件までです。',
+            'empty' => 'コピー・移動する項目を選んでください。',
+            'too-many' => '一度に選べる項目は2,000件までです。',
             'no-destination', 'same-list', 'others-list', 'missing-list', 'both' => '移し先のリストを選び直してください。',
             'other-group', 'new-with-group' => '入れるグループを選び直してください。',
             'empty-title' => 'リスト名を入力してください。',
             'long-title' => 'リスト名は100文字以内で入力してください。',
             'undefined' => 'この項目は送信できません。',
-            default => '選んだ持ち物の情報が正しくありません。リストを読み直してください。',
+            default => '選んだ項目の情報が正しくありません。リストを読み直してください。',
         };
         $counts = [PackingList::count(), $this->source->items()->count(), $this->target->items()->count()];
 

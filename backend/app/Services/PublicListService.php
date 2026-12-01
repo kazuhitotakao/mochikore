@@ -116,7 +116,7 @@ class PublicListService
         }
 
         if (! $locked->items()->exists()) {
-            throw new ApiException(ApiErrorCode::ListHasNoItems, '公開するには持ち物が1件以上必要です。');
+            throw new ApiException(ApiErrorCode::ListHasNoItems, '公開するには項目が1件以上必要です。');
         }
 
         // D-119：共同編集中のリストは非公開だけ。招待と同時に押されても、同じ親のロックで片方を断る

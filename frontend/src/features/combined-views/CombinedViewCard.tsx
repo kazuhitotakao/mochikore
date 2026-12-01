@@ -222,7 +222,7 @@ export function CombinedViewCard({
 
       <ConfirmDialog
         open={confirming !== null}
-        message={`「${view.name}」を削除しますか？リストと持ち物は消えません。`}
+        message={`「${view.name}」を削除しますか？リストと項目は消えません。`}
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={sending}

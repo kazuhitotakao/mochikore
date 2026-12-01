@@ -241,7 +241,7 @@ class ImportItemsTest extends ListApiTestCase
         $this->send($this->sharedPath(), [
             'item_ids' => [PackingListItem::factory()->for($this->shared)->create()->id, PackingListItem::factory()->for($this->shared)->create()->id],
             'destination_list_id' => $this->target->id,
-        ])->assertUnprocessable()->assertExactJson(['message' => '1つのリストに入れられる持ち物は2,000件までです。', 'code' => 'item_limit_reached']);
+        ])->assertUnprocessable()->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
         $this->assertSame(PackingListItem::MAX_PER_LIST - 1, $this->target->items()->count());
         $this->assertSame(0, $this->itemAdditions($this->user));
     }
@@ -285,14 +285,14 @@ class ImportItemsTest extends ListApiTestCase
         $othersList = PackingList::factory()->for($this->owner)->create();
         $otherGroup = PackingListGroup::factory()->for($this->public)->create();
         $message = match ($case) {
-            'empty' => '取り込む持ち物を選んでください。',
-            'too-many' => '一度に選べる持ち物は2,000件までです。',
+            'empty' => '取り込む項目を選んでください。',
+            'too-many' => '一度に選べる項目は2,000件までです。',
             'no-destination', 'others-list', 'missing-list', 'both' => '取り込み先のリストを選び直してください。',
             'other-group', 'new-with-group' => '入れるグループを選び直してください。',
             'empty-title' => 'リスト名を入力してください。',
             'long-title' => 'リスト名は100文字以内で入力してください。',
             'undefined' => 'この項目は送信できません。',
-            default => '選んだ持ち物の情報が正しくありません。リストを読み直してください。',
+            default => '選んだ項目の情報が正しくありません。リストを読み直してください。',
         };
         $counts = [PackingList::count(), PackingListItem::count()];
 
