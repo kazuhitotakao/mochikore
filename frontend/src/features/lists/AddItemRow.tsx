@@ -26,6 +26,7 @@ import { isNotFound } from "./itemErrors";
 import { ItemNameField } from "./ItemNameField";
 import { FIRST_LINE, ITEM_NAME_FIELD } from "./ItemRow";
 import { MemoField } from "./MemoField";
+import { hasSeveralRows } from "./pasteText";
 import {
   addUnsavedItem,
   discardUnsavedItem,
@@ -44,6 +45,8 @@ import {
 export type AddItemRowHandle = {
   openFromTap: (event: MouseEvent<HTMLElement>) => void;
   openFromButton: (event: MouseEvent<HTMLElement>) => void;
+  // D-161：「まとめて追加」のダイアログを閉じた後。insert を渡したら（「分けずに1件として貼る」）追加欄に貼る
+  finishPaste: (insert?: string) => void;
 };
 
 type Props = {
@@ -56,6 +59,8 @@ type Props = {
   // D-134：まとめ表示（SC-20）だけ、一覧の下の右端に置くもの（「よく使う項目から追加」、SC-07-5）。
   // SC-07 では画面の下の帯に置くので渡さない
   trailing?: ReactNode;
+  // D-161：名前の欄に2行以上を貼り付けたとき。貼り付けは止め、呼び出し側が「まとめて追加」のダイアログを開く
+  onPasteLines?: (text: string) => void;
 };
 
 // D-134：欄外を押して離したときに、指がこれ以上動いていたらタップではなくスクロールなどと見なす
@@ -89,7 +94,14 @@ function menuOrSwipeIsOpen(): boolean {
 // D-141：名前の欄の下に「メモを追加」の欄を出し、名前とメモを一緒に登録する（56行Jメモ V-33 を確認）。
 // 2つの欄の間を移っても登録・閉じず、2つの欄の外へ移ったときだけ欄外の操作として扱う。
 // D-149：確定したら保存を待たずに行を出し（UnsavedItemRow）、保存は確定した順に裏で送る（unsavedItems）。保存できたら onAdded で一覧へ移す。
-export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
+export function AddItemRow({
+  ref,
+  listId,
+  onAdded,
+  pinned,
+  trailing,
+  onPasteLines,
+}: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   // D-124：まとめ表示（SC-20）では同じ画面に追加欄が複数並ぶので、ラベル・説明のIDを部品ごとに分ける
@@ -129,6 +141,8 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
   // SC-07-13：入力している間だけ、名前を直すときと同じ入力欄の見た目にする
   const [focused, setFocused] = useState(false);
   const [memoFocused, setMemoFocused] = useState(false);
+  // D-161：「まとめて追加」のダイアログを開いている間。ダイアログへカーソルが移っても、欄外へ移ったとして登録・閉じない
+  const pasting = useRef(false);
 
   useEffect(() => {
     // 欄外のタップをブラウザの標準フォーカス移動だけに任せず、onBlurでの保存につなぐ（iPhone はほかを押しても
@@ -208,7 +222,41 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
     openEditor();
   }
 
-  useImperativeHandle(ref, () => ({ openFromTap, openFromButton }));
+  // D-161：ダイアログを閉じた後。「分けずに1件として貼る」は、今までどおり書いている名前の後ろに貼る（改行は空白、V-08）。
+  // 押した操作の続きなので、欄を出してカーソルを置く（スマホでキーボードを出すため、描いてから同じ処理でフォーカスする）。
+  // それ以外（追加した・キャンセル）は、何も書いていなければ欄外を押したときと同じく閉じる
+  function finishPaste(insert?: string) {
+    pasting.current = false;
+    if (insert !== undefined) {
+      const next = Array.from(`${draftRef.current}${insert}`)
+        .slice(0, ITEM_NAME_MAX_LENGTH)
+        .join("");
+      draftRef.current = next;
+      flushSync(() => {
+        setOpen(true);
+        setName(next);
+      });
+      const field = inputRef.current;
+      focusWithoutReveal(field);
+      field?.setSelectionRange(field.value.length, field.value.length);
+      return;
+    }
+    if (
+      trimLikeLaravel(draftRef.current) === "" &&
+      trimLikeLaravel(memoDraftRef.current) === ""
+    ) {
+      closeEditor(false);
+      return;
+    }
+    // 貼る前に書いていた名前は残す。続きを書く・Enter・欄外で確定できるよう、欄にカーソルを戻す
+    focusWithoutReveal(inputRef.current);
+  }
+
+  useImperativeHandle(ref, () => ({
+    openFromTap,
+    openFromButton,
+    finishPaste,
+  }));
 
   // パソコンで、追加欄（名前とメモ）を、下の帯と SC-07 の右下の「＋」に隠れない所まで出す（下を176px空ける、
   // まとまりの scroll-mb-44。D-154）。足りないときだけ、まとまりの下端を空けた分の上にそろえる。
@@ -475,6 +523,15 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             }}
             onKeyDown={handleKeyDown}
             onEnterKey={handleEnter}
+            // D-161（利用者の指示）：2行以上を貼り付けたら、貼らずに「まとめて追加」のダイアログを開く。
+            // 読み取れる行が1つだけなら、今までどおり貼る（改行・タブは空白になる、V-08）
+            onPaste={(event) => {
+              const text = event.clipboardData.getData("text/plain");
+              if (!onPasteLines || !hasSeveralRows(text)) return;
+              event.preventDefault();
+              pasting.current = true;
+              onPasteLines(text);
+            }}
             onFocus={() => {
               setFocused(true);
               // iPhone で上がりすぎないよう、追加欄をキーボードのすぐ上に置く
@@ -485,6 +542,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             }}
             onBlur={(event) => {
               setFocused(false);
+              if (pasting.current) return;
               if (!movedWithinEditor(event)) save("blur");
             }}
             onCompositionStart={() => {
@@ -544,6 +602,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             }}
             onBlur={(event) => {
               setMemoFocused(false);
+              if (pasting.current) return;
               if (!movedWithinEditor(event)) save("blur");
             }}
             onCompositionStart={() => {

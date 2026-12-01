@@ -22,6 +22,7 @@ use App\Http\Controllers\LogoutController;
 use App\Http\Controllers\PackingListController;
 use App\Http\Controllers\PackingListGroupingController;
 use App\Http\Controllers\PackingListItemController;
+use App\Http\Controllers\PasteItemsController;
 use App\Http\Controllers\PublicPackingListController;
 use App\Http\Controllers\RealtimeAuthController;
 use App\Http\Controllers\RefreshPublicContentController;
@@ -127,6 +128,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/lists/{list}/items/order', ReorderPackingListItemsController::class)->middleware(NotifyListChange::class);
         Route::patch('/lists/{list}/items/checks', BulkCheckItemsController::class)->middleware(NotifyListChange::class);
         Route::post('/lists/{list}/items/bulk', BulkAddItemsController::class)->middleware(NotifyListChange::class);
+        // API-74・D-161：貼り付けた文から、グループと項目をまとめて追加する
+        Route::post('/lists/{list}/items/paste', PasteItemsController::class)->middleware(NotifyListChange::class);
         Route::post('/lists/{list}/items/bulk-delete', BulkDeleteItemsController::class)->middleware(NotifyListChange::class);
         // API-51・52・D-118：選んだ持ち物を自分の別のリストへコピー・移動する
         Route::post('/lists/{list}/items/copy', [TransferItemsController::class, 'copy'])->middleware(NotifyListChange::class);

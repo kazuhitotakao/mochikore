@@ -30,7 +30,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
@@ -54,7 +54,10 @@ import type {
   ItemTransferResult,
   PackingListDetail,
   PackingListItem,
+  PasteItemsResult,
 } from "@/types/api";
+import { PasteItemsDialog } from "./PasteItemsDialog";
+import { asOneLine } from "./pasteText";
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { isScreenKeyboardOpen } from "@/lib/screenKeyboard";
 import { useReusedRender } from "@/lib/pageReuse";
@@ -422,6 +425,8 @@ export function ListDetail({
   // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、
   // チェック済みの表示（SC-07-20）は、開け閉めしても消えない（D-94）
   const [panelOpen, setPanelOpen] = useState(false);
+  // D-161：追加欄に貼り付けた2行以上の文。「まとめて追加」のダイアログを開いている間だけ持つ
+  const [pastedText, setPastedText] = useState<string | null>(null);
   // D-134：画面の下の空きを押したときに、一覧の下の追加欄を開く
   const addItemRow = useRef<AddItemRowHandle>(null);
   // D-134：スマホで入力している間（キーボードが出ている間）は、画面の下の帯を隠す。
@@ -801,6 +806,35 @@ export function ListDetail({
         ? current
         : [...current, item],
     );
+  }
+
+  // API-74・D-161：貼り付けた文からまとめて追加できた。新しいグループは名前付きグループの最後に、項目は全体の末尾に入った。
+  // D-106：空だったグループに項目が入ったら、空のときのチェックの記録は外れる。読み直しで先に届いていた分は二重に足さない
+  function handlePasted(result: PasteItemsResult) {
+    flushSync(() => setPastedText(null));
+    const filled = new Set(result.items.map((item) => item.group_id));
+    setGroups((current) => [
+      ...current.map((group) =>
+        filled.has(group.id) ? { ...group, is_checked: false } : group,
+      ),
+      ...result.groups
+        .filter(
+          (group) => !current.some((existing) => existing.id === group.id),
+        )
+        .map((group) => ({ ...group, is_checked: false })),
+    ]);
+    setItems((current) => [
+      ...current,
+      ...result.items.filter(
+        (item) => !current.some((existing) => existing.id === item.id),
+      ),
+    ]);
+    setNotice(
+      result.items.length > 0
+        ? `${result.items.length}件を追加しました。`
+        : `グループを${result.groups.length}つ作りました。`,
+    );
+    addItemRow.current?.finishPaste();
   }
 
   // API-11 の成功後に呼ばれる。保存できた値で更新するので、隠す・戻すのも保存できてから（D-94）
@@ -1915,6 +1949,7 @@ export function ListDetail({
             listId={list.id}
             onAdded={handleAdded}
             pinned={visibleItems.length === 0}
+            onPasteLines={setPastedText}
             // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く
             trailing={combined ? savedItemsButton : undefined}
           />
@@ -2355,6 +2390,27 @@ export function ListDetail({
               aria-hidden="true"
               onClick={(event) => addItemRow.current?.openFromTap(event)}
               className="min-h-24 flex-1 cursor-text"
+            />
+          )}
+
+          {/* SC-07-26・D-161：追加欄に2行以上を貼り付けたときの「まとめて追加」。保存できてから一覧に出す（API-74） */}
+          {pastedText !== null && (
+            <PasteItemsDialog
+              listId={list.id}
+              text={pastedText}
+              groupNames={groups.map((group) => group.name)}
+              itemCount={items.length}
+              onAdded={handlePasted}
+              onPasteAsOne={() => {
+                const text = asOneLine(pastedText);
+                // ダイアログを先に閉じてから追加欄へカーソルを移す（開いている間はほかへカーソルを移せない）
+                flushSync(() => setPastedText(null));
+                addItemRow.current?.finishPaste(text);
+              }}
+              onCancel={() => {
+                flushSync(() => setPastedText(null));
+                addItemRow.current?.finishPaste();
+              }}
             />
           )}
 

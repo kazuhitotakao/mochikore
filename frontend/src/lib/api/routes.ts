@@ -78,6 +78,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "PUT", path: /^\/lists\/\d+\/grouping$/ },
   // API-34
   { method: "POST", path: /^\/lists\/\d+\/items\/bulk$/ },
+  // API-74・D-161：貼り付けた文からまとめて追加
+  { method: "POST", path: /^\/lists\/\d+\/items\/paste$/ },
   // API-19
   { method: "PATCH", path: /^\/lists\/\d+\/items\/order$/ },
   // API-36

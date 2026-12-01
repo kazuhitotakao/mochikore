@@ -1,0 +1,341 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { LimitedInput } from "@/components/LimitedInput";
+import { openModal } from "@/components/openModal";
+import { useBackdropDismiss } from "@/components/useBackdropDismiss";
+import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
+import { clientApi } from "@/lib/api/client";
+import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import type { PasteItemsResult } from "@/types/api";
+import { ITEM_LIMIT_MESSAGE, itemAdditionLimitMessage } from "./itemErrors";
+import {
+  MAX_PASTED_ITEMS,
+  UNGROUPED_NAME,
+  parsePastedText,
+  rowGroups,
+  toPastePayload,
+  type PasteRow,
+} from "./pasteText";
+import { trimLikeLaravel } from "@/features/auth/validation";
+import { ITEM_NAME_MAX_LENGTH } from "./validation";
+
+// 1つのリストのグループ（D-57・V-14）と、削除していない項目（D-97）の上限。Laravel と同じ
+const MAX_GROUPS = 20;
+const MAX_ITEMS_PER_LIST = 2000;
+
+type Props = {
+  listId: number;
+  // 貼り付けた文（まだどこにも入れていない）
+  text: string;
+  // 今あるグループの名前。同じ名前（完全一致）の見出しはそのグループの最後に入る
+  groupNames: readonly string[];
+  // 今の削除していない項目の数（安全上限を先に確かめる）
+  itemCount: number;
+  onAdded: (result: PasteItemsResult) => void;
+  // 「分けずに1件として貼る」。今までどおり追加欄に貼る
+  onPasteAsOne: () => void;
+  onCancel: () => void;
+};
+
+/**
+ * SC-07-26・D-161（利用者の指示）：追加欄に2行以上を貼り付けたときの「まとめて追加」。
+ * 読み取ったグループと項目を SC-07 と同じ見た目で並べ、行ごとに「グループにする／項目にする」「名前を変える」「外す」で直してから、
+ * API-74 で1回で追加する。保存できてから一覧に出す（グループも作るので待たずには出さない）。
+ */
+export function PasteItemsDialog({
+  listId,
+  text,
+  groupNames,
+  itemCount,
+  onAdded,
+  onPasteAsOne,
+  onCancel,
+}: Props) {
+  const router = useRouter();
+  const redirectIfAuthError = useAuthErrorRedirect();
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const summaryId = useId();
+  const [rows, setRows] = useState<PasteRow[]>(() => parsePastedText(text));
+  // 操作を出している行（「…」を押した行）と、名前を変えている行
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const backdrop = useBackdropDismiss(() => {
+    if (!sending) onCancel();
+  });
+
+  useEffect(() => {
+    openModal(ref.current);
+  }, []);
+
+  const payload = toPastePayload(rows);
+  const groupsOfRows = rowGroups(rows);
+  const adding =
+    payload.items.length +
+    payload.groups.reduce((sum, group) => sum + group.items.length, 0);
+  const newGroups = payload.groups.filter(
+    (group) => !groupNames.includes(group.name),
+  ).length;
+
+  // V-34：サーバーと同じ条件を先に確かめ、超えるときは理由を出して「追加」を押せなくする（利用者の指示）
+  const problem =
+    adding > MAX_PASTED_ITEMS
+      ? `一度に追加できるのは${MAX_PASTED_ITEMS}件までです（今は${adding}件）。要らない行を外してください。`
+      : groupNames.length + newGroups > MAX_GROUPS
+        ? `グループは${MAX_GROUPS}個までです。新しいグループを${groupNames.length + newGroups - MAX_GROUPS}つ減らしてください（「項目にする」か「外す」）。`
+        : itemCount + adding > MAX_ITEMS_PER_LIST
+          ? ITEM_LIMIT_MESSAGE
+          : null;
+  const empty = adding === 0 && payload.groups.length === 0;
+
+  function update(key: string, change: Partial<PasteRow> | null) {
+    setError(null);
+    setRows((current) =>
+      change === null
+        ? current.filter((row) => row.key !== key)
+        : current.map((row) => (row.key === key ? { ...row, ...change } : row)),
+    );
+  }
+
+  function commitRename(key: string, value: string) {
+    const name = trimLikeLaravel(value);
+    setEditingKey(null);
+    // 空にして確定したら、その行を外す
+    update(key, name === "" ? null : { name, truncated: false });
+  }
+
+  async function submit() {
+    if (sending || problem || empty) return;
+    setSending(true);
+    setError(null);
+    try {
+      const result = await clientApi<PasteItemsResult>(
+        `/lists/${listId}/items/paste`,
+        { method: "POST", body: payload },
+      );
+      onAdded(result);
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return;
+      if (failure instanceof ApiError && failure.status === 404) {
+        // リストが消えた・メンバーから外された。読み直すと「ページが見つかりません」になる
+        router.refresh();
+        onCancel();
+        return;
+      }
+      setError(errorMessage(failure));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      aria-describedby={summaryId}
+      onCancel={(event) => {
+        event.preventDefault();
+        // 名前を変えている間の Esc は、名前の変更だけを取りやめる
+        if (editingKey !== null) {
+          setEditingKey(null);
+          return;
+        }
+        if (!sending) onCancel();
+      }}
+      {...backdrop}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+    >
+      <div className="flex flex-col gap-3">
+        <h2 id={titleId} className="text-lg font-bold">
+          まとめて追加
+        </h2>
+        <p id={summaryId} role="status">
+          {empty ? (
+            "追加する項目がありません。"
+          ) : adding > 0 ? (
+            <>
+              {adding}件を追加します
+              {/* 狭い画面でも「（新しいグループ2つ）」の途中で折り返さない */}
+              {newGroups > 0 && (
+                <span className="whitespace-nowrap">
+                  （新しいグループ{newGroups}つ）
+                </span>
+              )}
+              。
+            </>
+          ) : (
+            `新しいグループを${newGroups}つ作ります。`
+          )}
+        </p>
+        {problem && <p className="text-sm text-danger">{problem}</p>}
+
+        {/* 読み取った構成。SC-07 と同じく見出しは薄い緑の地、グループの中の項目は1段右（D-73） */}
+        {rows.length > 0 && (
+          <ul className="flex max-h-[45dvh] flex-col overflow-y-auto overscroll-contain rounded-xl border border-line p-1">
+            {rows.map((row, index) => {
+              const isGroup = row.kind === "group";
+              const inGroup = !isGroup && groupsOfRows[index] !== null;
+              const menuOpen = openKey === row.key;
+              return (
+                <li
+                  key={row.key}
+                  className={`flex flex-col ${isGroup ? "mt-1 first:mt-0" : ""}`}
+                >
+                  <div
+                    className={`flex min-h-11 items-center gap-2 ${
+                      isGroup
+                        ? "rounded-lg bg-brand-soft pl-3"
+                        : `${inGroup ? "pl-7" : "pl-3"} border-b border-line-soft`
+                    }`}
+                  >
+                    {editingKey === row.key ? (
+                      <LimitedInput
+                        aria-label={isGroup ? "グループ名" : "項目名"}
+                        defaultValue={row.name}
+                        maxChars={ITEM_NAME_MAX_LENGTH}
+                        // 「名前を変える」を押した操作の続きなので、欄にカーソルを置く
+                        ref={(node) => node?.focus()}
+                        onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+                          if (event.nativeEvent.isComposing) return;
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitRename(row.key, event.currentTarget.value);
+                          }
+                        }}
+                        onBlur={(event) =>
+                          commitRename(row.key, event.currentTarget.value)
+                        }
+                        className="field my-1 min-w-0 flex-1"
+                      />
+                    ) : (
+                      <span className="flex min-w-0 flex-1 flex-col py-2">
+                        <span
+                          className={`wrap-break-word ${isGroup ? "font-bold" : ""}`}
+                        >
+                          {row.name}
+                        </span>
+                        {isGroup && (
+                          <span className="text-xs text-muted">
+                            {row.name === UNGROUPED_NAME
+                              ? "グループに入れない"
+                              : groupNames.includes(row.name)
+                                ? "今あるグループに追加"
+                                : "新しいグループ"}
+                          </span>
+                        )}
+                        {row.truncated && (
+                          <span className="text-xs text-muted">
+                            {ITEM_NAME_MAX_LENGTH}文字までにしました
+                          </span>
+                        )}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`${row.name}の操作`}
+                      aria-expanded={menuOpen}
+                      disabled={sending}
+                      onClick={() => setOpenKey(menuOpen ? null : row.key)}
+                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-xl text-muted press hover:bg-sunken"
+                    >
+                      …
+                    </button>
+                  </div>
+                  {/* 一覧の中で動かすので、重ねるメニューではなく行のすぐ下に出す（ダイアログの端で切れないように） */}
+                  {menuOpen && (
+                    <div className="flex flex-wrap gap-2 py-2 pl-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenKey(null);
+                          update(row.key, {
+                            kind: isGroup ? "item" : "group",
+                          });
+                        }}
+                        className="tap-target rounded-full border border-line px-3 py-1 text-sm press"
+                      >
+                        {isGroup ? "項目にする" : "グループにする"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenKey(null);
+                          setEditingKey(row.key);
+                        }}
+                        className="tap-target rounded-full border border-line px-3 py-1 text-sm press"
+                      >
+                        名前を変える
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenKey(null);
+                          update(row.key, null);
+                        }}
+                        className="tap-target rounded-full border border-line px-3 py-1 text-sm text-danger press"
+                      >
+                        外す
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <button
+          type="button"
+          onClick={onPasteAsOne}
+          disabled={sending}
+          className="tap-target self-start text-link text-sm"
+        >
+          分けずに1件として貼る
+        </button>
+
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+
+        <div className="mt-1 flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={sending}
+            className="btn-outline"
+          >
+            キャンセル
+          </button>
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={sending || Boolean(problem) || empty}
+            className="btn-primary"
+          >
+            {sending
+              ? "追加中…"
+              : adding > 0
+                ? `${adding}件を追加`
+                : "グループを作る"}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+// C-04・C-06：サーバーの理由をダイアログの上に1文で出す。構成は残し、自動では送り直さない
+function errorMessage(failure: unknown): string {
+  if (!(failure instanceof ApiError)) return NETWORK_ERROR_MESSAGE;
+  if (failure.code === "validation_error") {
+    const first = Object.values(failure.errors)[0]?.[0];
+    return first ?? failure.message;
+  }
+  return itemAdditionLimitMessage(failure) ?? NETWORK_ERROR_MESSAGE;
+}
