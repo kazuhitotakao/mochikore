@@ -13,7 +13,6 @@ import {
 import { createPortal } from "react-dom";
 import { BackLink } from "@/components/BackLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { DoneTypingButton } from "@/components/DoneTypingButton";
 import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -23,7 +22,6 @@ import { useCollapsedLists } from "@/features/lists/useCollapsedGroups";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { RealtimeConfig } from "@/lib/realtime/types";
-import { useTypingInside } from "@/lib/useTypingInside";
 import type { Category, CombinedView, PackingListDetail } from "@/types/api";
 import { CombinedViewDialog } from "./CombinedViewDialog";
 import { SplitDivider } from "./SplitDivider";
@@ -94,9 +92,6 @@ export function CombinedViewDetail({
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const expandedPane = useKeyboardFit(splitActive, rootRef, areaRef);
-  // D-155：スマホでリストの欄に入力している間は、「…」の場所に「入力を完了」を出す（SC-07 と同じ）。
-  // 分割表示では画面全体が見えている範囲に合わせて動くので（useKeyboardFit）、キーボードが出ていても見える
-  const typingInView = useTypingInside(rootRef);
   const topPaneId = useId();
   // D-125：分割表示でたたんだリストは見出しだけにし、空いた分をもう一方が使う（境界線は残し、引けば開く。両方たたんだら隠す）
   const collapsedPanes = lists.map((list) =>
@@ -213,12 +208,7 @@ export function CombinedViewDetail({
               </span>
             </button>
           )}
-          {typingInView && <DoneTypingButton className="-mr-1" />}
-          {/* 「…」は消さずに隠し、開いていたダイアログなどの状態を残す */}
-          <div
-            ref={menuContainer}
-            className={typingInView ? "hidden" : "relative"}
-          >
+          <div ref={menuContainer} className="relative">
             <button
               ref={menuButton}
               type="button"
