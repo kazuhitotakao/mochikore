@@ -297,10 +297,15 @@ export function keepAboveKeyboard(
     // キーボードがもう出ているとき（Enter で続けて足した・欄を行き来した）は、待たずに合わせる。
     // 合っていて動かさなかったときも、行が増えるのが遅れたときに直せるよう、後で確かめる
     const behavior = now ? "instant" : "smooth";
-    afterLayout(() => {
+    const run = () => {
       adjust(behavior);
       confirmLater(behavior);
-    });
+    };
+    // Enter で続けて足したとき（now）は、キーボードも入れ物の高さも変わらないので、分割表示でも同じコマで合わせる。
+    // 2コマ待つと、増えた行に押されて追加欄が隠れた画面が出てから動くので、パパッと見える（利用者の報告。
+    // Safari には、カーソルのある欄をその場に保つ仕組み（scroll anchoring）がない）
+    if (now) run();
+    else afterLayout(run);
   } else if (now) {
     target.scrollIntoView({ block: "nearest" });
   } else {
