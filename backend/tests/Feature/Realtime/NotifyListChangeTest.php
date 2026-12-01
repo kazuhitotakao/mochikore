@@ -86,6 +86,9 @@ class NotifyListChangeTest extends ListApiTestCase
             fn () => $this->postJson("/api/lists/{$id}/reset-checks")->assertNoContent(),
             fn () => $this->deleteJson("/api/items/{$item->id}")->assertOk(),
             fn () => $this->postJson("/api/items/{$item->id}/restore")->assertOk(),
+            // API-75・76・D-166：項目をグループにする・グループを項目にする
+            fn () => $this->postJson("/api/groups/{$group->id}/convert-to-item")->assertCreated(),
+            fn () => $this->postJson("/api/items/{$item->id}/convert-to-group")->assertCreated(),
         ];
         foreach ($calls as $call) {
             $this->recordNotifications();

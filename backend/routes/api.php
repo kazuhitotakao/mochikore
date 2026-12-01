@@ -6,6 +6,8 @@ use App\Http\Controllers\BulkCheckItemsController;
 use App\Http\Controllers\BulkDeleteItemsController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CombinedViewController;
+use App\Http\Controllers\ConvertGroupToItemController;
+use App\Http\Controllers\ConvertItemToGroupController;
 use App\Http\Controllers\CopyPublicPackingListController;
 use App\Http\Controllers\CreateGroupFromItemController;
 use App\Http\Controllers\DuplicatePackingListController;
@@ -139,6 +141,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/lists/{list}/groups/order', ReorderGroupsController::class)->middleware(NotifyListChange::class);
         Route::patch('/groups/{group}/check', UpdateEmptyGroupCheckController::class)->middleware(NotifyListChange::class);
         Route::patch('/groups/{group}', UpdateGroupController::class)->middleware(NotifyListChange::class);
+        // API-76・D-166：グループを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
+        Route::post('/groups/{group}/convert-to-item', ConvertGroupToItemController::class)->middleware(NotifyListChange::class);
         // 削除済み（SoftDeletes）の持ち物は見つからず、404 になる
         Route::patch('/items/{item}', [PackingListItemController::class, 'update'])->middleware(NotifyListChange::class);
         Route::delete('/items/{item}', [PackingListItemController::class, 'destroy'])->middleware(NotifyListChange::class);
@@ -148,6 +152,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/items/{item}/group', CreateGroupFromItemController::class)->middleware(NotifyListChange::class);
         // API-64：URL の持ち物は見出しに変わって一時削除中なので、削除済みも読む（D-123）
         Route::delete('/items/{item}/group', UndoGroupFromItemController::class)->withTrashed()->middleware(NotifyListChange::class);
+        // API-75・D-166：項目の名前で空のグループを作り、項目は見出しに変わる
+        Route::post('/items/{item}/convert-to-group', ConvertItemToGroupController::class)->middleware(NotifyListChange::class);
 
         // F-21・F-22：よく使う項目も、メール認証が済んでから使える
         Route::get('/saved-items', [SavedItemController::class, 'index']);

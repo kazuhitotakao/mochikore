@@ -17,7 +17,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class GroupCheckModeTest extends ListApiTestCase
 {
-    private const MESSAGE = 'チェックの動きを選び直してください。';
+    private const MESSAGE = 'グループの種類を選び直してください。';
 
     private User $user;
 

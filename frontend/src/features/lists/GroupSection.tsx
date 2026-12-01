@@ -5,6 +5,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useRouter } from "next/navigation";
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -14,6 +15,8 @@ import {
 } from "react";
 import { Icon } from "@/components/Icon";
 import { LimitedInput } from "@/components/LimitedInput";
+import { useDismiss } from "@/components/useDismiss";
+import { useMenuPlacement } from "@/components/useMenuPlacement";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import {
@@ -49,10 +52,12 @@ type Props = {
   // D-109：見出しの名前を押して変える。同じリストのほかのグループ名は、同名の確認（V-14）に使う
   otherGroupNames?: readonly string[];
   onRenamed?: (group: PackingListGroup) => void;
-  // D-122：チェックの動き。たたむ矢印の左のボタン（通常は「…」、繰り返し利用はくり返しの矢印）から、
-  // 「チェックの動き」のダイアログ（SC-07-25）を開く
+  // D-122：チェックの動き。たたむ矢印の左のボタン（通常は「…」、繰り返し利用はくり返しの矢印）のメニュー
+  // （D-166）の「チェックの動き」から、ダイアログ（SC-07-25）を開く
   checkMode?: GroupCheckMode;
   onOpenCheckMode?: () => void;
+  // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
+  onConvertToItem?: () => void;
   // D-110：見出しの右端の矢印でたたむ・開く。たたんだときに出さない持ち物は、親が children から外す
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
@@ -92,6 +97,7 @@ function SortableGroupSection({
   onRenamed = () => {},
   checkMode = "normal",
   onOpenCheckMode = () => {},
+  onConvertToItem = () => {},
   collapsed = false,
   onToggleCollapsed = () => {},
   headingLevel = 2,
@@ -112,6 +118,15 @@ function SortableGroupSection({
   const renameInFlight = useRef(false);
   // Enter・Esc で入力を終えたときだけ名前のボタンへカーソルを戻す。欄外を押したときは移った先を保つ
   const focusNameAfterEdit = useRef(false);
+  // D-166（利用者が案から選んだ）：たたむ矢印の左のボタンは、「チェックの動き」「項目にする」のメニューを開く。
+  // 外を押す・Esc で閉じ、下に入りきらないときは上に開く（持ち物の行の「…」と同じ、SC-07-10）
+  const menuId = useId();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuContainer = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLUListElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismiss(menuContainer, menuOpen, closeMenu);
+  useMenuPlacement(menuOpen, menu, menuContainer);
 
   useEffect(() => {
     if (editing || !focusNameAfterEdit.current) return;
@@ -206,7 +221,8 @@ function SortableGroupSection({
   const swipeContainer = useRef<HTMLDivElement>(null);
   const swipe = useSwipeToDelete({
     container: swipeContainer,
-    disabled: swipeDisabled || sortDisabled || editing || active !== null,
+    disabled:
+      swipeDisabled || sortDisabled || editing || menuOpen || active !== null,
     open: swipeOpen,
     onOpenChange: onSwipeOpenChange,
     onDelete: onSwipeDelete,
@@ -305,23 +321,69 @@ function SortableGroupSection({
               </span>
             )}
           </Heading>
-          {/* D-122（利用者の指示）：たたむ矢印の左に、チェックの動きを変えるボタンを置く。
-              通常のグループは「…」、繰り返し利用のグループは、くり返しの矢印を白い丸に入れた印にする
-              （色だけでなく形でも見分けられる）。押すと「チェックの動き」のダイアログ（SC-07-25）を開く */}
-          <button
-            type="button"
-            aria-label={`${title}のチェックの動きを変える（今は${checkMode === "repeat" ? "繰り返し利用" : "通常"}）`}
-            onClick={onOpenCheckMode}
-            className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
+              くり返しの矢印を白い丸に入れた印にする（色だけでなく形でも見分けられる）。
+              D-166：押すと「グループの種類」（SC-07-25 を開く）と「項目にする」のメニューを出す */}
+          <div
+            ref={menuContainer}
+            data-no-drag
+            className="relative -mr-2 shrink-0"
           >
-            {checkMode === "repeat" ? (
-              <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft">
-                <Icon name="repeat" className="size-4.5" />
-              </span>
-            ) : (
-              "…"
+            <button
+              type="button"
+              aria-label={`${title}の操作（グループの種類は${checkMode === "repeat" ? "繰り返し利用" : "通常"}）`}
+              // D-134：開いている間に一覧の下の空きを押しても、メニューを閉じるだけにする（AddItemRow）
+              data-menu-trigger
+              aria-expanded={menuOpen}
+              aria-controls={menuId}
+              onClick={() => setMenuOpen((open) => !open)}
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              {checkMode === "repeat" ? (
+                <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft">
+                  <Icon name="repeat" className="size-4.5" />
+                </span>
+              ) : (
+                "…"
+              )}
+            </button>
+            {menuOpen && (
+              <ul
+                ref={menu}
+                id={menuId}
+                className="absolute right-0 z-10 mt-1 w-60 menu py-1 font-normal data-up:bottom-full data-up:mt-0 data-up:mb-1"
+              >
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenCheckMode();
+                    }}
+                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press"
+                  >
+                    <Icon name="repeat" className="size-5 text-muted" />
+                    <span>グループの種類</span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
+                    disabled={sortDisabled}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onConvertToItem();
+                    }}
+                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press disabled:opacity-50"
+                  >
+                    <Icon name="item" className="size-5 text-muted" />
+                    <span>項目にする</span>
+                  </button>
+                </li>
+              </ul>
             )}
-          </button>
+          </div>
           {/* D-110（利用者の指示）：名前を押すと名前の編集になるので、たたむ操作は右端の矢印に分ける。
               持ち物の行の「…」と同じ列・大きさ（44px）。開いているときは下向き、たたんだときは右向き */}
           <button

@@ -8,6 +8,7 @@ use Illuminate\Validation\Validator;
 /**
  * API-56・57・59・60・62 招待リンクを作る・止める・メンバーを外す・自分で抜ける・参加する（F-34、D-119）。
  * 本文は受け取らない（表示名は会員登録で入れてある、D-127）。
+ * API-75・76 項目をグループにする・グループを項目にする（D-166）も、対象は URL だけで決まる。
  */
 class NoBodyRequest extends FormRequest
 {

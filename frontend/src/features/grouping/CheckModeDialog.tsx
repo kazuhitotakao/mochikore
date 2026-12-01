@@ -24,7 +24,7 @@ type Props = {
 };
 
 /**
- * SC-07-25・D-122：グループの見出しのボタンから開く「チェックの動き」。
+ * SC-07-25・D-122：グループの見出しのメニューから開く「グループの種類」（D-166 で「チェックの動き」から言葉を変えた）。
  * 「通常」「繰り返し利用」を選び、「保存」を押すとすぐ保存する（API-44）。
  * 繰り返し利用のグループのチェックは自動では外れないので、チェック済みがあれば
  * 「チェック済み n件」と「チェックを外す」も出し、押すとグループのチェックをすぐ外す（API-37。前回の日付は残る）。
@@ -147,13 +147,17 @@ export function CheckModeDialog({
       className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        {/* どのグループの設定かが分かるよう、グループ名を見出しにする */}
-        <h2 id={titleId} className="text-lg font-bold wrap-break-word">
-          {group.name}
-        </h2>
+        {/* D-166（利用者の指示）：見出しはメニューと同じ「グループの種類」にそろえる。
+            どのグループの設定かが分かるよう、グループ名を見出しのすぐ下に出す */}
+        <div className="flex flex-col gap-0.5">
+          <h2 id={titleId} className="text-lg font-bold">
+            グループの種類
+          </h2>
+          <p className="text-muted wrap-break-word">{group.name}</p>
+        </div>
         {canUncheck && (
           // 利用者の指示：今の状態（チェック済みの件数）と外すボタンを1行に並べ、何が外れるかを一目で分かるようにする。
-          // 押すとすぐ外す操作なので、下の「チェックの動き」の選択・保存とは線で分ける
+          // 押すとすぐ外す操作なので、下のグループの種類の選択・保存とは線で分ける
           <div className="flex flex-col gap-1 border-b border-line-soft pb-4">
             <div className="flex items-center justify-between gap-3">
               <p id={uncheckStatusId} className="font-bold">
@@ -178,6 +182,7 @@ export function CheckModeDialog({
         <CheckModeField
           name={fieldName}
           value={checkMode}
+          legendHidden
           disabled={sending !== null}
           onChange={(value) => {
             setCheckMode(value);
