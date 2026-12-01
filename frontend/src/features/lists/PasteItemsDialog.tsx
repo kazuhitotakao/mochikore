@@ -1,11 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { LimitedInput } from "@/components/LimitedInput";
 import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { openModal } from "@/components/openModal";
-import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
@@ -14,6 +20,8 @@ import { ITEM_LIMIT_MESSAGE, itemAdditionLimitMessage } from "./itemErrors";
 import {
   MAX_PASTED_ITEMS,
   UNGROUPED_NAME,
+  countItemsUnder,
+  dropHeading,
   parsePastedText,
   rowGroups,
   toPastePayload,
@@ -44,6 +52,7 @@ type Props = {
  * SC-07-26・D-161（利用者の指示）：追加欄に2行以上を貼り付けたときの「まとめて追加」。
  * 読み取ったグループと項目を SC-07 と同じ見た目で並べ、行ごとに「グループにする／項目にする」「名前を変える」「外す」で直してから、
  * API-74 で1回で追加する。保存できてから一覧に出す（グループも作るので待たずには出さない）。
+ * 外枠を押しても閉じない（直した内容をなくさないため、D-164）。
  */
 export function PasteItemsDialog({
   listId,
@@ -68,9 +77,6 @@ export function PasteItemsDialog({
   const [error, setError] = useState<string | null>(null);
   // D-163（利用者の指示）：行の頭のチェック済みの印（☑ など）をチェック状態として引き継ぐか。初めはオフ（全部チェックなし）
   const [keepChecks, setKeepChecks] = useState(false);
-  const backdrop = useBackdropDismiss(() => {
-    if (!sending) onCancel();
-  });
 
   useEffect(() => {
     openModal(ref.current);
@@ -118,6 +124,13 @@ export function PasteItemsDialog({
     );
   }
 
+  // 行の操作を押したら、操作の並びを閉じてから変える
+  function act(change: () => void) {
+    setOpenKey(null);
+    setError(null);
+    change();
+  }
+
   function commitRename(key: string, value: string) {
     const name = trimLikeLaravel(value);
     setEditingKey(null);
@@ -161,9 +174,15 @@ export function PasteItemsDialog({
           setEditingKey(null);
           return;
         }
+        // D-164：行の操作を出している間の Esc は、操作の並びだけを閉じる（直した内容をなくさないため）
+        if (openKey !== null) {
+          setOpenKey(null);
+          return;
+        }
         if (!sending) onCancel();
       }}
-      {...backdrop}
+      // D-164（利用者の指示）：プレビューで直した内容をなくさないよう、外枠を押しても閉じない（共通5の例外）。
+      // 閉じるのは「キャンセル」と Esc だけ
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <div className="flex flex-col gap-3">
@@ -219,8 +238,12 @@ export function PasteItemsDialog({
           <ul className="flex max-h-[45dvh] flex-col overflow-y-auto overscroll-contain rounded-xl border border-line p-1">
             {rows.map((row, index) => {
               const isGroup = row.kind === "group";
-              const inGroup = !isGroup && groupsOfRows[index] !== null;
+              // 上の見出しのグループ（位置で決まる）。「グループから外す」をした項目は、見出しの下でもグループに入れない（D-164。文言は利用者の指示）
+              const aboveGroup = isGroup ? null : groupsOfRows[index];
+              const inGroup = aboveGroup !== null && !row.outside;
+              const movedOut = aboveGroup !== null && row.outside === true;
               const menuOpen = openKey === row.key;
+              const under = isGroup ? countItemsUnder(rows, row.key) : 0;
               return (
                 <li
                   key={row.key}
@@ -272,10 +295,15 @@ export function PasteItemsDialog({
                         {isGroup && (
                           <span className="text-xs text-muted">
                             {row.name === UNGROUPED_NAME
-                              ? "グループに入れない"
+                              ? "グループなし"
                               : groupNames.includes(row.name)
                                 ? "今あるグループに追加"
                                 : "新しいグループ"}
+                          </span>
+                        )}
+                        {movedOut && (
+                          <span className="text-xs text-muted">
+                            グループなし
                           </span>
                         )}
                         {row.truncated && (
@@ -297,40 +325,86 @@ export function PasteItemsDialog({
                     </button>
                   </div>
                   {/* 一覧の中で動かすので、重ねるメニューではなく行のすぐ下に出す（ダイアログの端で切れないように） */}
+                  {/* D-164（利用者の指示）：見出しの行は、やめても中の項目を一つ上のグループに入れず、グループの外へ出す。
+                      見出しの下の項目は、位置を変えずにグループの外へ出せ、戻せる */}
                   {menuOpen && (
                     <div className="flex flex-wrap gap-2 py-2 pl-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenKey(null);
-                          update(row.key, {
-                            kind: isGroup ? "item" : "group",
-                          });
-                        }}
-                        className="tap-target rounded-full border border-line px-3 py-1 text-sm press"
+                      {aboveGroup !== null && (
+                        // どのグループのことか分かるよう、上の見出しの名前を出す（見出しだけ外した後は、もっと上のグループになる）
+                        <MenuChip
+                          disabled={sending}
+                          onClick={() =>
+                            act(() =>
+                              update(row.key, { outside: !row.outside }),
+                            )
+                          }
+                        >
+                          {row.outside
+                            ? `「${shortName(aboveGroup)}」に戻す`
+                            : `「${shortName(aboveGroup)}」から外す`}
+                        </MenuChip>
+                      )}
+                      <MenuChip
+                        disabled={sending}
+                        onClick={() =>
+                          act(() =>
+                            isGroup
+                              ? setRows((current) =>
+                                  dropHeading(current, row.key, "item"),
+                                )
+                              : update(row.key, {
+                                  kind: "group",
+                                  checked: false,
+                                  outside: false,
+                                }),
+                          )
+                        }
                       >
                         {isGroup ? "項目にする" : "グループにする"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenKey(null);
-                          setEditingKey(row.key);
-                        }}
-                        className="tap-target rounded-full border border-line px-3 py-1 text-sm press"
+                      </MenuChip>
+                      <MenuChip
+                        disabled={sending}
+                        onClick={() => act(() => setEditingKey(row.key))}
                       >
                         名前を変える
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenKey(null);
-                          update(row.key, null);
-                        }}
-                        className="tap-target rounded-full border border-line px-3 py-1 text-sm text-danger press"
-                      >
-                        外す
-                      </button>
+                      </MenuChip>
+                      {isGroup && under > 0 ? (
+                        <>
+                          <MenuChip
+                            disabled={sending}
+                            onClick={() =>
+                              act(() =>
+                                setRows((current) =>
+                                  dropHeading(current, row.key, "remove"),
+                                ),
+                              )
+                            }
+                          >
+                            見出しだけ外す
+                          </MenuChip>
+                          <MenuChip
+                            disabled={sending}
+                            danger
+                            onClick={() =>
+                              act(() =>
+                                setRows((current) =>
+                                  dropHeading(current, row.key, "removeAll"),
+                                ),
+                              )
+                            }
+                          >
+                            項目ごと外す（{under}件）
+                          </MenuChip>
+                        </>
+                      ) : (
+                        <MenuChip
+                          disabled={sending}
+                          danger
+                          onClick={() => act(() => update(row.key, null))}
+                        >
+                          外す
+                        </MenuChip>
+                      )}
                     </div>
                   )}
                 </li>
@@ -378,6 +452,36 @@ export function PasteItemsDialog({
         </div>
       </div>
     </dialog>
+  );
+}
+
+// 操作のボタンに出すグループ名。長い名前はボタンが2行にならないよう12文字で省く
+function shortName(name: string): string {
+  const chars = Array.from(name);
+  return chars.length > 12 ? `${chars.slice(0, 12).join("")}…` : name;
+}
+
+// 行の「…」で出す操作のボタン。押せる範囲は44px（tap-target）。外す操作は赤い文字。保存している間は押せない
+function MenuChip({
+  danger = false,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  danger?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`tap-target rounded-full border border-line px-3 py-1 text-sm press disabled:opacity-50 ${danger ? "text-danger" : ""}`}
+    >
+      {children}
+    </button>
   );
 }
 
