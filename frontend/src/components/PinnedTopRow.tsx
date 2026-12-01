@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { scrollToTop } from "@/lib/scrollToTop";
 
 type Props = {
   // 左端の「←」
@@ -71,12 +72,23 @@ export function PinnedTopRow({ back, middle, end, heading, className }: Props) {
       {back}
       {/* 印と見出しの文字を同じ場所に重ね、入れ替わっても行の高さを変えない。
           入れ替えはすぐに行う（少しずつ入れ替えると、半分透けた2つが重なって、実機ではにじんで見える。利用者の報告） */}
-      <div className="grid min-h-9 min-w-0 flex-1 items-center">
+      <div className="relative grid min-h-9 min-w-0 flex-1 items-center">
+        {stuck && (
+          // D-156（利用者の指示）：上に残っている間は、行の真ん中（見出しの文字・印の場所）を押すと先頭へ戻る
+          // （iPhone の画面のいちばん上を押したときと同じ）。押せる範囲は上下の余白に広げて44pxにする。
+          // 文字は上に重ねて描き、押す操作だけこのボタンが受ける
+          <button
+            type="button"
+            aria-label="先頭へ戻る"
+            onClick={scrollToTop}
+            className="absolute inset-x-0 -inset-y-1 rounded-lg press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          />
+        )}
         {middle && (
           <div
-            className={`[grid-area:1/1] min-w-0 ${
-              titleShown ? "pointer-events-none opacity-0" : ""
-            }`}
+            className={`relative [grid-area:1/1] min-w-0 ${
+              titleShown || stuck ? "pointer-events-none" : ""
+            } ${titleShown ? "opacity-0" : ""}`}
           >
             {middle}
           </div>
@@ -85,7 +97,7 @@ export function PinnedTopRow({ back, middle, end, heading, className }: Props) {
           // 見出し（h1）と同じ文字なので、読み上げでは読まない
           <p
             aria-hidden="true"
-            className={`pointer-events-none [grid-area:1/1] min-w-0 truncate font-medium ${
+            className={`pointer-events-none relative [grid-area:1/1] min-w-0 truncate font-medium ${
               titleShown ? "" : "opacity-0"
             }`}
           >

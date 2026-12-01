@@ -58,6 +58,7 @@ import type {
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { isScreenKeyboardOpen } from "@/lib/screenKeyboard";
 import { useReusedRender } from "@/lib/pageReuse";
+import { scrollToTop, useScrolledDown } from "@/lib/scrollToTop";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
@@ -1943,6 +1944,8 @@ export function ListDetail({
   );
   // D-134：「選んで削除」などの選ぶ表示の間（SC-07-18）と、スマホで入力している間は出さない
   const savedBarVisible = !combined && !selecting && !typingOnTouch;
+  // D-156（利用者の指示）：下へスクロールしている間（画面の半分より下）だけ、帯の左端に「先頭へ」を出す
+  const scrolledDown = useScrolledDown();
 
   // D-124：まとめ表示（SC-20）のリストの見出し。リスト名を押すと SC-07 を開き、「←」でまとめ表示へ戻る。
   // スマホでは、そのリストを見ている間は画面の上に残し、どのリストの持ち物かが分かるようにする。
@@ -2065,8 +2068,21 @@ export function ListDetail({
           {body}
           {savedBarVisible && (
             <div
-              className={`flex justify-end px-5 py-2 ${body ? "border-t border-line-soft" : ""}`}
+              className={`flex items-center justify-between gap-3 px-5 py-2 ${body ? "border-t border-line-soft" : ""}`}
             >
+              {scrolledDown ? (
+                // 「よく使う項目から追加」と同じ控えめな形にし、矢印だけ緑にする
+                <button
+                  type="button"
+                  onClick={scrollToTop}
+                  className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted press hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  <Icon name="arrow-up" className="size-4 text-brand" />
+                  先頭へ
+                </button>
+              ) : (
+                <span />
+              )}
               {savedItemsButton}
             </div>
           )}
