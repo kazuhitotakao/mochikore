@@ -1,15 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
-import { LimitedInput } from "@/components/LimitedInput";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -17,18 +9,14 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { PasteItemsResult } from "@/types/api";
 import { ITEM_LIMIT_MESSAGE, itemAdditionLimitMessage } from "./itemErrors";
+import { PastePreviewList } from "./PastePreviewList";
 import {
-  MAX_PASTED_ITEMS,
-  UNGROUPED_NAME,
-  countItemsUnder,
-  dropHeading,
-  parsePastedText,
-  rowGroups,
+  allItems,
+  draftFromRows,
   toPastePayload,
-  type PasteRow,
-} from "./pasteText";
-import { trimLikeLaravel } from "@/features/auth/validation";
-import { ITEM_NAME_MAX_LENGTH } from "./validation";
+  type PasteDraft,
+} from "./pasteDraft";
+import { MAX_PASTED_ITEMS, parsePastedText } from "./pasteText";
 
 // 1つのリストのグループ（D-57・V-14）と、削除していない項目（D-97）の上限。Laravel と同じ
 const MAX_GROUPS = 20;
@@ -50,7 +38,8 @@ type Props = {
 
 /**
  * SC-07-26・D-161（利用者の指示）：追加欄に2行以上を貼り付けたときの「まとめて追加」。
- * 読み取ったグループと項目を SC-07 と同じ見た目で並べ、行ごとに「グループにする／項目にする」「名前を変える」「外す」で直してから、
+ * 読み取ったグループと項目を SC-07 と同じ形（グループが上・グループなしが下、D-165）で並べ、
+ * 長押しで動かす・重ねてグループにする・名前を押して変える・行の「…」（「グループにする／項目にする」「外す」）で直してから、
  * API-74 で1回で追加する。保存できてから一覧に出す（グループも作るので待たずには出さない）。
  * 外枠を押しても閉じない（直した内容をなくさないため、D-164）。
  */
@@ -69,7 +58,9 @@ export function PasteItemsDialog({
   const titleId = useId();
   const summaryId = useId();
   const keepHintId = useId();
-  const [rows, setRows] = useState<PasteRow[]>(() => parsePastedText(text));
+  const [draft, setDraft] = useState<PasteDraft>(() =>
+    draftFromRows(parsePastedText(text)),
+  );
   // 操作を出している行（「…」を押した行）と、名前を変えている行
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -77,18 +68,58 @@ export function PasteItemsDialog({
   const [error, setError] = useState<string | null>(null);
   // D-163（利用者の指示）：行の頭のチェック済みの印（☑ など）をチェック状態として引き継ぐか。初めはオフ（全部チェックなし）
   const [keepChecks, setKeepChecks] = useState(false);
+  // D-165：行を動かしている間か。その間の Esc は並べ替えだけをやめ、ダイアログは閉じない
+  const dragging = useRef(false);
+  const escapedWhileDragging = useRef(false);
 
-  useEffect(() => {
+  // D-165（利用者の報告）：開いたときの上端の位置。中身が増えたり減ったりしても上端を動かさず、下の端だけを動かす
+  // （真ん中に置き直すと、動かしている行や押した行がずれて見えるため）
+  const [anchor, setAnchor] = useState<{ top: number; width: number } | null>(
+    null,
+  );
+
+  useLayoutEffect(() => {
     openModal(ref.current);
   }, []);
 
+  // 開いた直後（真ん中に置いた位置）と、画面の幅が変わった（向きを変えた）後に測る。
+  // 文字の欄でキーボードが出入りしても幅は変わらないので、測り直さない
+  useLayoutEffect(() => {
+    if (anchor !== null || !ref.current?.open) return;
+    setAnchor({
+      top: ref.current.getBoundingClientRect().top,
+      width: window.innerWidth,
+    });
+  }, [anchor]);
+
+  useEffect(() => {
+    if (anchor === null) return;
+    const { width } = anchor;
+    function remeasure() {
+      if (window.innerWidth !== width) setAnchor(null);
+    }
+    window.addEventListener("resize", remeasure);
+    return () => window.removeEventListener("resize", remeasure);
+  }, [anchor]);
+
+  // 並べ替え（dnd-kit）が Esc を受け取ってやめる前に覚えておく。ダイアログの cancel はその後に同じ処理の中で届く。
+  // マウスで動かしている間はカーソルがダイアログの外（body）にあることがあるので、window で先に受ける
+  useEffect(() => {
+    function rememberEscape(event: globalThis.KeyboardEvent) {
+      if (event.key !== "Escape" || !dragging.current) return;
+      escapedWhileDragging.current = true;
+      window.setTimeout(() => {
+        escapedWhileDragging.current = false;
+      }, 0);
+    }
+    window.addEventListener("keydown", rememberEscape, true);
+    return () => window.removeEventListener("keydown", rememberEscape, true);
+  }, []);
+
   // チェック済みの印のある項目があるときだけ、引き継ぐかを選べる。外して印がなくなったら、引き継がないのと同じ
-  const hasCheckedMarks = rows.some(
-    (row) => row.kind === "item" && row.checked,
-  );
+  const hasCheckedMarks = allItems(draft).some((item) => item.checked);
   const keep = hasCheckedMarks && keepChecks;
-  const payload = toPastePayload(rows, keep);
-  const groupsOfRows = rowGroups(rows);
+  const payload = toPastePayload(draft, keep);
   const adding =
     payload.items.length +
     payload.groups.reduce((sum, group) => sum + group.items.length, 0);
@@ -115,27 +146,9 @@ export function PasteItemsDialog({
           : null;
   const empty = adding === 0 && payload.groups.length === 0;
 
-  function update(key: string, change: Partial<PasteRow> | null) {
+  function changeDraft(update: (current: PasteDraft) => PasteDraft) {
     setError(null);
-    setRows((current) =>
-      change === null
-        ? current.filter((row) => row.key !== key)
-        : current.map((row) => (row.key === key ? { ...row, ...change } : row)),
-    );
-  }
-
-  // 行の操作を押したら、操作の並びを閉じてから変える
-  function act(change: () => void) {
-    setOpenKey(null);
-    setError(null);
-    change();
-  }
-
-  function commitRename(key: string, value: string) {
-    const name = trimLikeLaravel(value);
-    setEditingKey(null);
-    // 空にして確定したら、その行を外す
-    update(key, name === "" ? null : { name, truncated: false });
+    setDraft(update);
   }
 
   async function submit() {
@@ -169,6 +182,11 @@ export function PasteItemsDialog({
       aria-describedby={summaryId}
       onCancel={(event) => {
         event.preventDefault();
+        // 行を動かしている間の Esc は、並べ替えだけをやめる（動かす前に戻る）
+        if (escapedWhileDragging.current) {
+          escapedWhileDragging.current = false;
+          return;
+        }
         // 名前を変えている間の Esc は、名前の変更だけを取りやめる
         if (editingKey !== null) {
           setEditingKey(null);
@@ -183,6 +201,15 @@ export function PasteItemsDialog({
       }}
       // D-164（利用者の指示）：プレビューで直した内容をなくさないよう、外枠を押しても閉じない（共通5の例外）。
       // 閉じるのは「キャンセル」と Esc だけ
+      style={
+        anchor
+          ? {
+              marginTop: anchor.top,
+              marginBottom: "auto",
+              maxHeight: `calc(100dvh - ${anchor.top}px - 1rem)`,
+            }
+          : undefined
+      }
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <div className="flex flex-col gap-3">
@@ -233,184 +260,23 @@ export function PasteItemsDialog({
           </div>
         )}
 
-        {/* 読み取った構成。SC-07 と同じく見出しは薄い緑の地、グループの中の項目は1段右（D-73） */}
-        {rows.length > 0 && (
-          <ul className="flex max-h-[45dvh] flex-col overflow-y-auto overscroll-contain rounded-xl border border-line p-1">
-            {rows.map((row, index) => {
-              const isGroup = row.kind === "group";
-              // 上の見出しのグループ（位置で決まる）。「グループから外す」をした項目は、見出しの下でもグループに入れない（D-164。文言は利用者の指示）
-              const aboveGroup = isGroup ? null : groupsOfRows[index];
-              const inGroup = aboveGroup !== null && !row.outside;
-              const movedOut = aboveGroup !== null && row.outside === true;
-              const menuOpen = openKey === row.key;
-              const under = isGroup ? countItemsUnder(rows, row.key) : 0;
-              return (
-                <li
-                  key={row.key}
-                  className={`flex flex-col ${isGroup ? "mt-1 first:mt-0" : ""}`}
-                >
-                  <div
-                    className={`flex min-h-11 items-center gap-2 ${
-                      isGroup
-                        ? "rounded-lg bg-brand-soft pl-3"
-                        : `${inGroup ? "pl-7" : "pl-3"} border-b border-line-soft`
-                    }`}
-                  >
-                    {/* D-163：チェック済みの印のある行があるときだけ、項目の行に四角を出す。引き継ぐときだけ印の行にチェックを付ける */}
-                    {!isGroup && hasCheckedMarks && (
-                      <span
-                        aria-hidden="true"
-                        className={`check-square ${keep && row.checked ? "check-square-on" : ""}`}
-                      />
-                    )}
-                    {editingKey === row.key ? (
-                      <LimitedInput
-                        aria-label={isGroup ? "グループ名" : "項目名"}
-                        defaultValue={row.name}
-                        maxChars={ITEM_NAME_MAX_LENGTH}
-                        // 「名前を変える」を押した操作の続きなので、欄にカーソルを置く
-                        ref={(node) => node?.focus()}
-                        onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-                          if (event.nativeEvent.isComposing) return;
-                          if (event.key === "Enter") {
-                            event.preventDefault();
-                            commitRename(row.key, event.currentTarget.value);
-                          }
-                        }}
-                        onBlur={(event) =>
-                          commitRename(row.key, event.currentTarget.value)
-                        }
-                        className="field my-1 min-w-0 flex-1"
-                      />
-                    ) : (
-                      <span className="flex min-w-0 flex-1 flex-col py-2">
-                        <span
-                          className={`wrap-break-word ${isGroup ? "font-bold" : ""}`}
-                        >
-                          {row.name}
-                          {!isGroup && keep && row.checked && (
-                            <span className="sr-only">（チェック済み）</span>
-                          )}
-                        </span>
-                        {isGroup && (
-                          <span className="text-xs text-muted">
-                            {row.name === UNGROUPED_NAME
-                              ? "グループなし"
-                              : groupNames.includes(row.name)
-                                ? "今あるグループに追加"
-                                : "新しいグループ"}
-                          </span>
-                        )}
-                        {movedOut && (
-                          <span className="text-xs text-muted">
-                            グループなし
-                          </span>
-                        )}
-                        {row.truncated && (
-                          <span className="text-xs text-muted">
-                            {ITEM_NAME_MAX_LENGTH}文字までにしました
-                          </span>
-                        )}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      aria-label={`${row.name}の操作`}
-                      aria-expanded={menuOpen}
-                      disabled={sending}
-                      onClick={() => setOpenKey(menuOpen ? null : row.key)}
-                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-xl text-muted press hover:bg-sunken"
-                    >
-                      …
-                    </button>
-                  </div>
-                  {/* 一覧の中で動かすので、重ねるメニューではなく行のすぐ下に出す（ダイアログの端で切れないように） */}
-                  {/* D-164（利用者の指示）：見出しの行は、やめても中の項目を一つ上のグループに入れず、グループの外へ出す。
-                      見出しの下の項目は、位置を変えずにグループの外へ出せ、戻せる */}
-                  {menuOpen && (
-                    <div className="flex flex-wrap gap-2 py-2 pl-3">
-                      {aboveGroup !== null && (
-                        // どのグループのことか分かるよう、上の見出しの名前を出す（見出しだけ外した後は、もっと上のグループになる）
-                        <MenuChip
-                          disabled={sending}
-                          onClick={() =>
-                            act(() =>
-                              update(row.key, { outside: !row.outside }),
-                            )
-                          }
-                        >
-                          {row.outside
-                            ? `「${shortName(aboveGroup)}」に戻す`
-                            : `「${shortName(aboveGroup)}」から外す`}
-                        </MenuChip>
-                      )}
-                      <MenuChip
-                        disabled={sending}
-                        onClick={() =>
-                          act(() =>
-                            isGroup
-                              ? setRows((current) =>
-                                  dropHeading(current, row.key, "item"),
-                                )
-                              : update(row.key, {
-                                  kind: "group",
-                                  checked: false,
-                                  outside: false,
-                                }),
-                          )
-                        }
-                      >
-                        {isGroup ? "項目にする" : "グループにする"}
-                      </MenuChip>
-                      <MenuChip
-                        disabled={sending}
-                        onClick={() => act(() => setEditingKey(row.key))}
-                      >
-                        名前を変える
-                      </MenuChip>
-                      {isGroup && under > 0 ? (
-                        <>
-                          <MenuChip
-                            disabled={sending}
-                            onClick={() =>
-                              act(() =>
-                                setRows((current) =>
-                                  dropHeading(current, row.key, "remove"),
-                                ),
-                              )
-                            }
-                          >
-                            見出しだけ外す
-                          </MenuChip>
-                          <MenuChip
-                            disabled={sending}
-                            danger
-                            onClick={() =>
-                              act(() =>
-                                setRows((current) =>
-                                  dropHeading(current, row.key, "removeAll"),
-                                ),
-                              )
-                            }
-                          >
-                            項目ごと外す（{under}件）
-                          </MenuChip>
-                        </>
-                      ) : (
-                        <MenuChip
-                          disabled={sending}
-                          danger
-                          onClick={() => act(() => update(row.key, null))}
-                        >
-                          外す
-                        </MenuChip>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+        {/* 読み取った構成。SC-07 と同じく見出しは薄い緑の地、グループの中の項目は1段右（D-73）。グループなしは下（D-165） */}
+        {(draft.groups.length > 0 || draft.ungrouped.length > 0) && (
+          <PastePreviewList
+            draft={draft}
+            onChange={changeDraft}
+            groupNames={groupNames}
+            showSquares={hasCheckedMarks}
+            keep={keep}
+            disabled={sending}
+            openKey={openKey}
+            onOpenKeyChange={setOpenKey}
+            editingKey={editingKey}
+            onEditingKeyChange={setEditingKey}
+            onDraggingChange={(value) => {
+              dragging.current = value;
+            }}
+          />
         )}
 
         <button
@@ -452,36 +318,6 @@ export function PasteItemsDialog({
         </div>
       </div>
     </dialog>
-  );
-}
-
-// 操作のボタンに出すグループ名。長い名前はボタンが2行にならないよう12文字で省く
-function shortName(name: string): string {
-  const chars = Array.from(name);
-  return chars.length > 12 ? `${chars.slice(0, 12).join("")}…` : name;
-}
-
-// 行の「…」で出す操作のボタン。押せる範囲は44px（tap-target）。外す操作は赤い文字。保存している間は押せない
-function MenuChip({
-  danger = false,
-  disabled = false,
-  onClick,
-  children,
-}: {
-  danger?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`tap-target rounded-full border border-line px-3 py-1 text-sm press disabled:opacity-50 ${danger ? "text-danger" : ""}`}
-    >
-      {children}
-    </button>
   );
 }
 

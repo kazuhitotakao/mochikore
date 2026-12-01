@@ -10,7 +10,7 @@ import type {
   ScreenReaderInstructions,
   UniqueIdentifier,
 } from "@dnd-kit/core";
-import { closestCenter } from "@dnd-kit/core";
+import { closestCenter, pointerWithin } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useDragSensors } from "@/components/dragSensors";
 import type { PackingListGroup, PackingListItem } from "@/types/api";
@@ -22,6 +22,9 @@ import type { PackingListGroup, PackingListItem } from "@/types/api";
 export function useItemSortSensors() {
   return useDragSensors(sortableKeyboardCoordinates);
 }
+
+// 行が並べ替え（dnd-kit）に持たせる、どのグループの行か（未分類は null）
+export type ItemSortData = { groupId: number | null };
 
 // D-98：グループの区切りもドラッグの相手になるので、持ち物のID（数）と分けた文字のIDにする
 const SECTION_PREFIX = "section-";
@@ -104,6 +107,51 @@ export function detectUngroupedTarget(
   }
   return [{ id: overId, data }];
 }
+
+/**
+ * D-98：グループの見出しを動かしているときは、ほかのグループの区切りと入れ替える（未分類は最後のまま）。
+ * 持ち物を動かしているときは、指やマウスがあるグループの中でいちばん近い持ち物を相手にする。
+ * 未分類の欄では、持ち物の行の真ん中に重ねるとグループにする相手にもなる（D-111、detectUngroupedTarget）。
+ * そのグループに見えている持ち物がなければ（空のグループ・全部チェック済みで隠している未分類）、グループそのものを相手にする。
+ * キーボードは指の位置がないので、いちばん近い持ち物を相手にする（重ねる操作はしない）。
+ * まとめて追加のプレビュー（SC-07-26、D-165）も同じ判定を使う。
+ */
+export const detectSortTarget: CollisionDetection = (args) => {
+  const sections = args.droppableContainers.filter((container) =>
+    isSectionId(container.id),
+  );
+  if (isSectionId(args.active.id)) {
+    return closestCenter({
+      ...args,
+      droppableContainers: sections.filter(
+        (container) => container.id !== sectionId(null),
+      ),
+    });
+  }
+
+  const itemTargets = args.droppableContainers.filter(
+    (container) => !isSectionId(container.id),
+  );
+  if (args.pointerCoordinates) {
+    const [section] = pointerWithin({ ...args, droppableContainers: sections });
+    if (section && isSectionId(section.id)) {
+      const groupId = groupIdOfSection(section.id);
+      const inSection = itemTargets.filter(
+        (container) =>
+          (container.data.current as ItemSortData | undefined)?.groupId ===
+          groupId,
+      );
+      if (inSection.length === 0) return [section];
+      // 未分類では行の端まで入ってから入れ替えるので、元のグループが縮んでも先頭を狙った位置を2番目として扱わない
+      return groupId === null
+        ? detectUngroupedTarget(args, inSection)
+        : closestCenter({ ...args, droppableContainers: inSection });
+    }
+  }
+  // 指がリストの外に出たときは、仮表示の位置へ勝手に保存しない。
+  if (args.pointerCoordinates) return [];
+  return closestCenter({ ...args, droppableContainers: itemTargets });
+};
 
 // 上下だけに動かし、横にはずれないようにする
 export const restrictToVerticalAxis: Modifier = ({ transform }) => ({
