@@ -19,7 +19,6 @@ import {
   focusWithoutReveal,
   keepAboveKeyboard,
 } from "@/lib/keepAboveKeyboard";
-import { toggleKeyboardDebugByWord } from "@/lib/keyboardDebug";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import type { PackingListItem } from "@/types/api";
@@ -242,13 +241,6 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
 
     const submitted = draftRef.current;
     const submittedMemo = memoDraftRef.current;
-    // 一時的な確認用（2026-11-30）：合言葉を入れて Enter すると、キーボードの位置の数値を画面に出す・消す。
-    // 持ち物としては足さない。原因が分かったら消す（lib/keyboardDebug.ts）
-    if (reason === "enter" && toggleKeyboardDebugByWord(submitted)) {
-      draftRef.current = "";
-      setName("");
-      return;
-    }
     // 名前とメモの組で、同じ入力の送り直しかを見分ける
     const submittedKey = `${submitted}\u0000${submittedMemo}`;
     // 未入力の空行から離れただけでは、空の持ち物を送信しない。D-134：追加を終えたとみなして閉じる。

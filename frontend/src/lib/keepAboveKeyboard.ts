@@ -1,6 +1,4 @@
 import type { TouchEvent } from "react";
-// 一時的な確認用（2026-11-30）。原因が分かったら、debugLog の呼び出しごと消す
-import { debugLog, keyboardDebugEnabled } from "./keyboardDebug";
 import {
   expectedVisibleHeight,
   fullViewportHeight,
@@ -87,7 +85,6 @@ let headroomWatching = false;
  */
 function setHeadroom(px: number) {
   if (px === headroomPx) return;
-  debugLog("pad", { px });
   headroomPx = px;
   document.body.style.paddingBottom = px > 0 ? `${px}px` : "";
   const viewport = window.visualViewport;
@@ -134,13 +131,6 @@ export function keepAboveKeyboard(
   // 前に動かしたときの、足りなかった量と動かし方。動かしても近づかなかった回数
   let last: { delta: number; behavior: ScrollBehavior } | null = null;
   let stalls = 0;
-  debugLog("keep", {
-    now,
-    open: isScreenKeyboardOpen(viewport),
-    exp: expectedVisibleHeight(),
-    split: container !== null,
-    tB: target.getBoundingClientRect().bottom,
-  });
 
   // predict：キーボードがまだ出ていないとき、前に出た高さで見込んで合わせる
   // confirming：動かした後の確かめ。前より近づいていなければ、動かせていないと見る
@@ -173,20 +163,6 @@ export function keepAboveKeyboard(
     if (rect.top - delta < visibleTop + GAP_PX) {
       delta = rect.top - (visibleTop + GAP_PX);
     }
-    debugLog("adj", {
-      beh: behavior,
-      conf: confirming,
-      pred: predict,
-      open,
-      d: delta,
-      tT: rect.top,
-      tB: rect.bottom,
-      vT: visibleTop,
-      vB: visibleBottom,
-      vis: followsVisible,
-      lastD: last?.delta,
-      n: adjusts,
-    });
     // 上げるだけにする。合っている（上げなくてよい）ときも、キーボードの高さが後から変わったときに直せるよう、
     // カーソルがある間は聞き続ける
     if (delta < 2) {
@@ -202,7 +178,6 @@ export function keepAboveKeyboard(
     if (stalls === 1 && !container) {
       const margin = target.style.scrollMarginBottom;
       target.style.scrollMarginBottom = `${GAP_PX}px`;
-      debugLog("native");
       target.scrollIntoView({ block: "nearest" });
       target.style.scrollMarginBottom = margin;
       last = { delta, behavior: "instant" };
@@ -217,18 +192,7 @@ export function keepAboveKeyboard(
           : "instant"
         : behavior;
     last = { delta, behavior: retry };
-    debugLog("scrollBy", { top: delta, beh: retry, stalled });
     (container ?? window).scrollBy({ top: delta, behavior: retry });
-    // 動かした結果が、いつ・どう数値に出るかを見る
-    if (keyboardDebugEnabled()) {
-      debugLog("after0");
-      requestAnimationFrame(() => {
-        debugLog("after1f");
-        requestAnimationFrame(() => debugLog("after2f"));
-      });
-      window.setTimeout(() => debugLog("after150"), 150);
-      window.setTimeout(() => debugLog("after600"), 600);
-    }
     if (adjusts >= MAX_ADJUSTS) return stop();
     confirmLater(retry);
   }
@@ -277,7 +241,6 @@ export function keepAboveKeyboard(
   function stop() {
     if (stopped) return;
     stopped = true;
-    debugLog("stop", { n: adjusts });
     cancelAnimationFrame(confirmFrame);
     window.clearTimeout(settleTimer);
     window.clearTimeout(giveUpTimer);
