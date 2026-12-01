@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { Icon } from "./Icon";
 
-// 画面ごとの丸の大きさ。sm はメンバーの一覧、md は自分のリスト一覧（SC-05）の右上（「←」の丸と同じ36px）、
+// 画面ごとの丸の大きさ。sm はメンバーの一覧、md は自分のリスト一覧（SC-05）の右上（36px）、
 // lg はアカウント設定（SC-12）
 const SIZES = {
   sm: { className: "size-8", pixels: 32 },

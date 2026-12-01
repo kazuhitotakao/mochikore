@@ -114,14 +114,14 @@ export function PublicListView({
       <main className="flex flex-col gap-6 pt-8 pb-44">
         {menu === "public" && (
           // SC-11-5（利用者の指示）：「←」の行の右端に「…」を置く。SC-07 と同じく、
-          // 「…」の押せる範囲（44px）は上下の余白に重ね、見出しの位置は「←」だけのときと変えない（D-73）。
+          // 「…」は「←」の丸と同じ44pxの高さで、中央をそろえる（D-73・D-162）。
           // D-154（利用者の指示）：この行はスクロールしても画面の上に残し、リスト名が隠れたら行にリスト名を出す。
           // 上に残ったときの上下の余白（8px）は、今までの位置を変えないよう負の余白と組にする
           <PinnedTopRow
             className="-mt-2 -mb-4 items-start py-2"
             back={before}
             heading={{ id: headingId, title: list.title }}
-            end={<div className="-mt-1 -mb-2">{menuButton}</div>}
+            end={menuButton}
           />
         )}
         <PublicListContent
