@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PublicPackingListDetail } from "@/types/api";
 import { RepeatBadge } from "./RepeatBadge";
 import { SelectMark } from "./SelectionList";
@@ -15,6 +16,8 @@ type Props = {
   list: PublicPackingListDetail;
   // D-154：SC-11 では、上に残した「←」の行がリスト名の隠れたことを調べるので、見出しに付ける
   headingId?: string;
+  // D-160：限定公開のリスト（SC-18）の「…」。「←」の行がないので、リスト名の行の右端に置く
+  titleAside?: ReactNode;
   // 選んでいる間だけ渡す
   selection?: PublicListSelection;
 };
@@ -23,7 +26,12 @@ type Props = {
  * 公開リスト詳細（SC-11-2〜4）と限定公開のリスト（SC-18-2〜4、D-114）で共通の、見出しと持ち物。
  * 作成者名・チェック状態は出さない（D-32）。
  */
-export function PublicListContent({ list, selection, headingId }: Props) {
+export function PublicListContent({
+  list,
+  selection,
+  headingId,
+  titleAside,
+}: Props) {
   const sections = list.groups.map((group) => ({
     id: group.id,
     name: group.name,
@@ -36,9 +44,21 @@ export function PublicListContent({ list, selection, headingId }: Props) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <h1 id={headingId} className="text-2xl font-medium wrap-break-word">
-          {list.title}
-        </h1>
+        {titleAside ? (
+          <div className="flex items-start gap-3">
+            <h1
+              id={headingId}
+              className="min-w-0 flex-1 text-2xl font-medium wrap-break-word"
+            >
+              {list.title}
+            </h1>
+            {titleAside}
+          </div>
+        ) : (
+          <h1 id={headingId} className="text-2xl font-medium wrap-break-word">
+            {list.title}
+          </h1>
+        )}
         <p>
           <span className="tag">{list.category.name}</span>
         </p>

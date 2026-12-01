@@ -19,6 +19,8 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
 import { openShareSheet, useCanShare } from "./shareSheet";
+import { TextExportDialog } from "./TextExportDialog";
+import type { TextSource } from "./listText";
 
 const REASONS = [
   { value: "harassment", label: "誹謗中傷・嫌がらせ" },
@@ -38,15 +40,27 @@ type Props = {
   listTitle: string;
   // コピー・通報の結果。通知は画面下の枠（PublicListView）に出す
   onNotice: (text: string) => void;
+  // D-160：「テキストでコピー」の中身
+  textSource: TextSource;
+  // D-160：限定公開のリスト（SC-18）では「テキストでコピー」だけを出す。リンクを渡す相手は所有者が決め、
+  // 公開一覧にも出さないので、リンクの操作と「通報する」は置かない（D-114）
+  textOnly?: boolean;
 };
 
 /**
  * SC-11-5・7：公開リスト詳細の「←」の行の右端の「…」（利用者の指示）。リストの長さに関係なくいつも同じ場所に置き、
  * ふだんは目立たせない。SC-07 の「…」と同じ形（D-73）。
- * 上のまとまりは公開ページのリンクを人に渡す操作で、スマホでは「このページを送る」（端末の共有画面）も出す（D-129）。
+ * 上のまとまりはほかの人へ渡す操作で、公開ページのリンク（スマホでは「このページを送る」（端末の共有画面）も出す、D-129）と、
+ * リストの中身を文字にする「テキストでコピー」（D-160）。限定公開のリスト（SC-18）は「テキストでコピー」だけ。
  * 下のまとまりは「通報する」と、通報のダイアログ。
  */
-export function PublicListMenu({ listId, listTitle, onNotice }: Props) {
+export function PublicListMenu({
+  listId,
+  listTitle,
+  onNotice,
+  textSource,
+  textOnly = false,
+}: Props) {
   const router = useRouter();
   const canShare = useCanShare();
   // 共有画面を開いている間は、もう一度開かない
@@ -67,6 +81,8 @@ export function PublicListMenu({ listId, listTitle, onNotice }: Props) {
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // D-160：「テキストでコピー」のダイアログを開いているか
+  const [exporting, setExporting] = useState(false);
   const fields = useFieldErrors(FIELDS);
   // Esc・外枠を押したときは「キャンセル」と同じ（外枠は利用者の指示）。送信中は閉じない
   const backdrop = useBackdropDismiss(closeIfIdle);
@@ -91,14 +107,20 @@ export function PublicListMenu({ listId, listTitle, onNotice }: Props) {
   // 上の effect でダイアログを閉じた後に動くよう、後ろに置く
   useEffect(() => {
     const target = focusAfterClose.current;
-    if (open || target === null || (target === "report" && !menuOpen)) return;
+    if (
+      open ||
+      exporting ||
+      target === null ||
+      (target === "report" && !menuOpen)
+    )
+      return;
     focusAfterClose.current = null;
     menuContainer.current
       ?.querySelector<HTMLElement>(
         target === "report" ? "[data-menu-item=report]" : "button",
       )
       ?.focus();
-  }, [open, menuOpen]);
+  }, [open, menuOpen, exporting]);
 
   useEffect(() => {
     // C-04：サーバーの入力エラーでも、送信中の無効化を解除してから理由欄へ戻す
@@ -211,9 +233,9 @@ export function PublicListMenu({ listId, listTitle, onNotice }: Props) {
           id={menuId}
           className="absolute right-0 z-30 mt-1 flex w-60 flex-col menu py-1"
         >
-          {/* SC-07 の「…」と同じく、種類ごとに線で区切る（リンクを渡す｜通報） */}
+          {/* SC-07 の「…」と同じく、種類ごとに線で区切る（ほかの人へ渡す｜通報） */}
           <MenuSection>
-            {canShare && (
+            {!textOnly && canShare && (
               <li>
                 <button
                   type="button"
@@ -224,25 +246,54 @@ export function PublicListMenu({ listId, listTitle, onNotice }: Props) {
                 </button>
               </li>
             )}
-            <li>
-              <button type="button" onClick={copyLink} className={MENU_ITEM}>
-                <MenuLabel icon="link">リンクをコピー</MenuLabel>
-              </button>
-            </li>
-          </MenuSection>
-          <MenuSection divided>
+            {!textOnly && (
+              <li>
+                <button type="button" onClick={copyLink} className={MENU_ITEM}>
+                  <MenuLabel icon="link">リンクをコピー</MenuLabel>
+                </button>
+              </li>
+            )}
+            {/* D-160（利用者の指示）：リストの中身を文字にして、メモ帳などへ貼る。項目が1件もなければ押せない */}
             <li>
               <button
                 type="button"
-                data-menu-item="report"
-                onClick={start}
+                disabled={textSource.items.length === 0}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setExporting(true);
+                }}
                 className={MENU_ITEM}
               >
-                <MenuLabel icon="flag">通報する</MenuLabel>
+                <MenuLabel icon="copy">テキストでコピー</MenuLabel>
               </button>
             </li>
           </MenuSection>
+          {!textOnly && (
+            <MenuSection divided>
+              <li>
+                <button
+                  type="button"
+                  data-menu-item="report"
+                  onClick={start}
+                  className={MENU_ITEM}
+                >
+                  <MenuLabel icon="flag">通報する</MenuLabel>
+                </button>
+              </li>
+            </MenuSection>
+          )}
         </div>
+      )}
+      {/* D-160：公開リストはチェックの状態を持たないので、「チェック済みも入れる」は出さない（D-32） */}
+      {exporting && (
+        <TextExportDialog
+          source={textSource}
+          hasCheckStates={false}
+          onClose={() => {
+            focusAfterClose.current = "more";
+            setExporting(false);
+          }}
+        />
       )}
       <dialog
         ref={dialogRef}

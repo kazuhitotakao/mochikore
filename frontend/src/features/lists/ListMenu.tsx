@@ -22,6 +22,8 @@ import type { InviteLink, ItemDeleteResult } from "@/types/api";
 import { CollaborationDialog } from "./CollaborationDialog";
 import { bulkDeleteErrorMessage } from "./itemErrors";
 import { ShareLinkDialog } from "./ShareLinkDialog";
+import { TextExportDialog } from "./TextExportDialog";
+import type { TextSource } from "./listText";
 import { listPagePath } from "@/features/combined-views/returnPath";
 import type { VisibilityToggle } from "./useVisibilityToggle";
 import { publicListDetailFromListHref } from "./publicSearch";
@@ -79,6 +81,10 @@ type Props = {
   onInviteChange: (invite: InviteLink | null) => void;
   // D-124：まとめ表示（SC-20）から開いたときの、そのまとめ表示のID（なければ null）
   combinedViewId: number | null;
+  // D-160：「テキストでコピー」の中身。開いている間だけ読む（共同編集で変わったときもプレビューを今の内容にする）。
+  // 項目が1件もなければ押せない
+  getTextSource: () => TextSource;
+  canExportText: boolean;
 };
 
 type Confirming = "reset-checks" | "delete-checked" | "delete-all" | null;
@@ -119,6 +125,8 @@ export function ListMenu({
   invite,
   onInviteChange,
   combinedViewId,
+  getTextSource,
+  canExportText,
 }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -146,6 +154,8 @@ export function ListMenu({
   const focusAfterSharing = useRef(false);
   // SC-07-4・D-119：「共同編集」のダイアログを開いているか
   const [collaborating, setCollaborating] = useState(false);
+  // D-160：「テキストでコピー」のダイアログを開いているか
+  const [exporting, setExporting] = useState(false);
   // D-119：共同編集中（メンバーがいる・招待リンクがある）は、公開・リンクで共有と両立しない
   const collaborative = memberCount > 0 || invite !== null;
   const inviteBlockedReason = shareDisabled
@@ -165,12 +175,13 @@ export function ListMenu({
       ?.focus();
   }, [menuOpen]);
 
-  // 「リンクで共有」「共同編集」を閉じた後は、「…」のボタンへカーソルを戻す（開いた元の操作へ戻れるように）
+  // 「リンクで共有」「共同編集」「テキストでコピー」を閉じた後は、「…」のボタンへカーソルを戻す（開いた元の操作へ戻れるように）
   useEffect(() => {
-    if (sharing || collaborating || !focusAfterSharing.current) return;
+    if (sharing || collaborating || exporting || !focusAfterSharing.current)
+      return;
     focusAfterSharing.current = false;
     menuContainer.current?.querySelector("button")?.focus();
-  }, [sharing, collaborating]);
+  }, [sharing, collaborating, exporting]);
 
   useEffect(() => {
     if (confirming !== null || sending || !focusAfterCheckedDelete.current)
@@ -481,6 +492,21 @@ export function ListMenu({
                 </li>
               </>
             )}
+            {/* SC-07-4・D-160（利用者の指示）：リストの中身を文字にして、LINE・メモ帳などへ貼る。
+                リンクと違って中身を渡すだけなので、メンバー・共同編集中・運営が非公開にしたリストでも使える */}
+            <li>
+              <button
+                type="button"
+                disabled={!canExportText}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setExporting(true);
+                }}
+                className={MENU_ITEM}
+              >
+                <MenuLabel icon="copy">テキストでコピー</MenuLabel>
+              </button>
+            </li>
             {/* SC-07-4・D-119：招待した人と同じリストを一緒に編集する。メンバーには顔ぶれだけを見せる。
                 人数は所有者を入れて数え、「リンクで共有」の「共有中」と同じ位置に出す */}
             <li>
@@ -659,6 +685,17 @@ export function ListMenu({
           onClose={() => {
             focusAfterSharing.current = true;
             setCollaborating(false);
+          }}
+        />
+      )}
+
+      {exporting && (
+        <TextExportDialog
+          source={getTextSource()}
+          hasCheckStates
+          onClose={() => {
+            focusAfterSharing.current = true;
+            setExporting(false);
           }}
         />
       )}

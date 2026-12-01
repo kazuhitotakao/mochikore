@@ -24,7 +24,8 @@ export default async function SharedListPage(
     optionalUser(),
   ]);
 
-  // 共通2：リンクから直接開くので「←」は置かない。公開一覧には出さないので「通報する」も置かない（D-114）
+  // 共通2：リンクから直接開くので「←」は置かない。公開一覧には出さないので「通報する」も置かない（D-114）。
+  // 「…」には「テキストでコピー」だけを置く（D-160）
   return (
     <>
       {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
@@ -35,6 +36,7 @@ export default async function SharedListPage(
         importPath={`/shared/lists/${token}/items/import`}
         loggedIn={user !== null}
         emailVerified={Boolean(user?.email_verified_at)}
+        menu="shared"
       />
     </>
   );

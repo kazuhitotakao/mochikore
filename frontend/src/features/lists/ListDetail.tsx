@@ -2192,6 +2192,19 @@ export function ListDetail({
                       invite={invite}
                       onInviteChange={setInvite}
                       combinedViewId={combinedViewId}
+                      // D-160：「テキストでコピー」。保存中・失敗した名前・メモの編集は、行と同じく書いた内容で出す。
+                      // まだ保存できていない追加（D-149）は入れない
+                      getTextSource={() => ({
+                        title: meta.title,
+                        groups,
+                        items: items.map((item) =>
+                          withUnsavedEdit(
+                            item,
+                            unsavedChanges.edits.get(item.id),
+                          ),
+                        ),
+                      })}
+                      canExportText={items.length > 0}
                     />
                   </div>
                 )
