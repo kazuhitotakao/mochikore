@@ -30,7 +30,7 @@ export default async function PublicListPage(
         loggedIn={user !== null}
         emailVerified={Boolean(user?.email_verified_at)}
         before={<BackLink href={publicListBackHref(params.from)} />}
-        showMenu
+        menu="public"
       />
     </>
   );

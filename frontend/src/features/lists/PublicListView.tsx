@@ -7,6 +7,7 @@ import type { ItemImportResult, PublicPackingListDetail } from "@/types/api";
 import { CopyPublicListButton } from "./CopyPublicListButton";
 import { PublicListContent } from "./PublicListContent";
 import { PublicListMenu } from "./PublicListMenu";
+import type { TextSource } from "./listText";
 import { TransferItemsDialog } from "./TransferItemsDialog";
 import { useVerifiedUserGate } from "./useVerifiedUserGate";
 
@@ -22,9 +23,9 @@ type Props = {
   emailVerified: boolean;
   // 本文の上の「←」（SC-11）。SC-18 には置かない（D-114）
   before?: ReactNode;
-  // SC-11-5：true のときだけ「←」の行の右端に「…」（このページを送る・リンクをコピー・通報する）を置く。
-  // SC-18 には置かない（限定公開のリンクは所有者が渡す相手を決めるため、D-114）
-  showMenu?: boolean;
+  // 右上の「…」。SC-11-5 は「←」の行の右端に（このページを送る・リンクをコピー・テキストでコピー・通報する）。
+  // SC-18 はリスト名の行の右端に「テキストでコピー」だけ（限定公開のリンクは所有者が渡す相手を決めるため、D-114・D-160）
+  menu: "public" | "shared";
 };
 
 /**
@@ -38,7 +39,7 @@ export function PublicListView({
   loggedIn,
   emailVerified,
   before,
-  showMenu = false,
+  menu,
 }: Props) {
   const requireVerifiedUser = useVerifiedUserGate(loggedIn, emailVerified);
   const [selecting, setSelecting] = useState(false);
@@ -64,6 +65,22 @@ export function PublicListView({
   const orderedIds = list.items
     .map((item) => item.id)
     .filter((id) => selectedIds.has(id));
+
+  // D-160：「テキストでコピー」の中身。公開リストはチェックの状態を持たない（D-32）
+  const textSource: TextSource = {
+    title: list.title,
+    groups: list.groups,
+    items: list.items.map((item) => ({ ...item, is_checked: false })),
+  };
+  const menuButton = (
+    <PublicListMenu
+      listId={list.id}
+      listTitle={list.title}
+      onNotice={(text) => setNotice({ text })}
+      textSource={textSource}
+      textOnly={menu === "shared"}
+    />
+  );
 
   function stopSelecting() {
     setSelecting(false);
@@ -95,9 +112,7 @@ export function PublicListView({
   return (
     <>
       <main className="flex flex-col gap-6 pt-8 pb-44">
-        {!showMenu ? (
-          before
-        ) : (
+        {menu === "public" && (
           // SC-11-5（利用者の指示）：「←」の行の右端に「…」を置く。SC-07 と同じく、
           // 「…」の押せる範囲（44px）は上下の余白に重ね、見出しの位置は「←」だけのときと変えない（D-73）。
           // D-154（利用者の指示）：この行はスクロールしても画面の上に残し、リスト名が隠れたら行にリスト名を出す。
@@ -106,19 +121,18 @@ export function PublicListView({
             className="-mt-2 -mb-4 items-start py-2"
             back={before}
             heading={{ id: headingId, title: list.title }}
-            end={
-              <div className="-mt-1 -mb-2">
-                <PublicListMenu
-                  listId={list.id}
-                  listTitle={list.title}
-                  onNotice={(text) => setNotice({ text })}
-                />
-              </div>
-            }
+            end={<div className="-mt-1 -mb-2">{menuButton}</div>}
           />
         )}
         <PublicListContent
-          headingId={showMenu ? headingId : undefined}
+          headingId={menu === "public" ? headingId : undefined}
+          // SC-18・D-160：「←」の行がないので、「…」はリスト名の行の右端に置く（リスト名は今までどおりいちばん上）。
+          // 押せる範囲（44px）は上下に重ね、リスト名の1行目（32px）と中央をそろえる
+          titleAside={
+            menu === "shared" && (
+              <div className="-my-1.5 shrink-0">{menuButton}</div>
+            )
+          }
           list={list}
           selection={selecting ? { selectedIds, onToggle: toggle } : undefined}
         />

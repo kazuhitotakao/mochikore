@@ -27,14 +27,14 @@ export function useCanShare() {
 }
 
 /**
- * 端末の共有画面を開き、文とリンクを渡す（D-129）。
+ * 端末の共有画面を開き、文とリンクを渡す（D-129）。リンクがないとき（D-160 のテキストで送る）は文だけを渡す。
  * 閉じた（送らなかった）ときは "cancelled"、開けなかったときは "failed" を返す。
  */
 export async function openShareSheet(
   text: string,
-  url: string,
+  url?: string,
 ): Promise<"shared" | "cancelled" | "failed"> {
-  const data = { text, url };
+  const data: ShareData = url ? { text, url } : { text };
   if (typeof navigator.canShare === "function" && !navigator.canShare(data)) {
     return "failed";
   }
