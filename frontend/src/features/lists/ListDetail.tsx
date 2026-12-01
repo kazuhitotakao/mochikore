@@ -45,6 +45,8 @@ import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
 import type {
   Category,
   GroupFromItemResult,
+  GroupToItemResult,
+  ItemToGroupResult,
   GroupFromItemUndoResult,
   InviteLink,
   ItemDeleteResult,
@@ -69,6 +71,7 @@ import {
   ITEM_LIMIT_MESSAGE,
   bulkDeleteErrorMessage,
   isNotFound,
+  itemAdditionLimitMessage,
   itemErrorMessage,
 } from "./itemErrors";
 import { enqueueItemSave } from "./itemSaveQueue";
@@ -1360,6 +1363,88 @@ export function ListDetail({
     }
   }
 
+  // D-166（利用者が案から選んだ）：項目の「…」の「グループにする」（API-75）。項目の名前で空のグループを作り、
+  // 項目は見出しに変わるので一覧から外す。中へ入れるのは長押しで行う。グループの中の項目ならそのグループのすぐ下、
+  // グループに入っていない項目なら名前付きグループの最後に出る（サーバーと同じ置き方）。
+  // 名前・チェックの保存が途中なら、それを送ってから送る（同じ順番の列、D-150）。保存できてから表示を変える
+  function handleConvertToGroup(item: PackingListItem) {
+    const from = item.group_id;
+    setReordering(true);
+    setReorderError(null);
+    enqueueItemSave(list.id, async () => {
+      try {
+        const result = await clientApi<ItemToGroupResult>(
+          `/items/${item.id}/convert-to-group`,
+          { method: "POST" },
+        );
+        cancelHide(item.id);
+        // D-106：新しいグループのチェックは付いていない
+        const created = { ...result.group, is_checked: false };
+        setGroups((current) => {
+          const at =
+            from === null
+              ? -1
+              : current.findIndex((group) => group.id === from);
+          return at < 0
+            ? [...current, created]
+            : [...current.slice(0, at + 1), created, ...current.slice(at + 1)];
+        });
+        setItems((current) =>
+          current.filter((candidate) => candidate.id !== item.id),
+        );
+        setNotice(`「${result.group.name}」をグループにしました。`);
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) {
+          router.refresh();
+          return;
+        }
+        setReorderError(convertErrorMessage(failure));
+      } finally {
+        setReordering(false);
+      }
+    });
+  }
+
+  // D-166：見出しの「…」の「項目にする」（API-76）。見出しを項目にしてグループに入っていない項目の最後に置き、
+  // 中の項目をチェックのまま、元の順でその後ろへ移す。保存できてから表示を変える
+  function handleConvertToItem(groupId: number) {
+    setReordering(true);
+    setReorderError(null);
+    enqueueItemSave(list.id, async () => {
+      try {
+        const result = await clientApi<GroupToItemResult>(
+          `/groups/${groupId}/convert-to-item`,
+          { method: "POST" },
+        );
+        // 中の項目は所属と順番だけを変える。チェックは手元のまま（送った後に押したチェックを消さない）
+        const moved = new Map(result.items.map((item) => [item.id, item]));
+        setGroups((current) => current.filter((group) => group.id !== groupId));
+        setItems((current) =>
+          [
+            ...current.map((item) => {
+              const saved = moved.get(item.id);
+              return saved
+                ? { ...item, group_id: null, sort_order: saved.sort_order }
+                : item;
+            }),
+            keepChecker(result.item, undefined),
+          ].sort(byListOrder),
+        );
+        setNotice(`「${result.item.name}」を項目にしました。`);
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) {
+          router.refresh();
+          return;
+        }
+        setReorderError(convertErrorMessage(failure));
+      } finally {
+        setReordering(false);
+      }
+    });
+  }
+
   // 名前付きグループの中だけ1段下げ、末尾の持ち物は見出しと同じ列にそろえる（利用者の指示）。
   // pl-7 はチェック欄（size-5）と見出しとのすき間（gap-2）を合わせた幅
   function renderItems(
@@ -1400,6 +1485,7 @@ export function ListDetail({
               onRetryEdit={(target) => retryItemEdit(list.id, target.id)}
               onDiscardEdit={(target) => discardItemEdit(list.id, target.id)}
               onSaveAsFavorite={setSavingItem}
+              onConvertToGroup={handleConvertToGroup}
               sortDisabled={reordering}
               // D-111：重ねている間はすき間の枠を出さず、重ねられた行だけを枠で示す
               dropAllowed={itemDropAllowed && combineTargetId === null}
@@ -1887,6 +1973,10 @@ export function ListDetail({
         // D-122：チェックの動き。見出しのボタンから「チェックの動き」のダイアログを開く
         checkMode={isRepeatGroup(groupId) ? "repeat" : "normal"}
         onOpenCheckMode={() => setCheckModeGroupId(groupId)}
+        // D-166：同じボタンのメニューの「項目にする」。未分類には見出しがないので使わない
+        onConvertToItem={() => {
+          if (groupId !== null) handleConvertToItem(groupId);
+        }}
         collapsed={collapsed}
         onToggleCollapsed={() => {
           if (groupId !== null) collapsedGroups.toggle(groupId);
@@ -2388,7 +2478,7 @@ export function ListDetail({
             />
           )}
 
-          {/* SC-07-25・D-122：グループの見出しのボタンから開く「チェックの動き」 */}
+          {/* SC-07-25・D-122：グループの見出しのメニューから開く「グループの種類」（D-166） */}
           {checkModeGroup && (
             <CheckModeDialog
               key={checkModeGroup.id}
@@ -2642,6 +2732,13 @@ function groupFromItemUndoErrorMessage(error: unknown): string {
   return error.code === "item_limit_reached"
     ? ITEM_LIMIT_MESSAGE
     : NETWORK_ERROR_MESSAGE;
+}
+
+// D-166：項目をグループにする（V-35、名前・20個は API-45 と同じ文）・グループを項目にする（V-36、安全上限と1時間の回数、D-97）
+function convertErrorMessage(error: unknown): string {
+  const limit =
+    error instanceof ApiError ? itemAdditionLimitMessage(error) : null;
+  return limit ?? groupFromItemErrorMessage(error);
 }
 
 function groupFromItemErrorMessage(error: unknown): string {

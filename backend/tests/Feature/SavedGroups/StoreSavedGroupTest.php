@@ -113,7 +113,7 @@ class StoreSavedGroupTest extends ListApiTestCase
         $this->save(['name' => '冷蔵', 'category_id' => $this->categoryId('買い物'), 'check_mode' => $checkMode])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'validation_error')
-            ->assertJsonPath('errors.check_mode', ['チェックの動きを選び直してください。']);
+            ->assertJsonPath('errors.check_mode', ['グループの種類を選び直してください。']);
 
         $this->assertSame(0, SavedGroup::count());
     }
@@ -123,7 +123,7 @@ class StoreSavedGroupTest extends ListApiTestCase
         $this->actingAsUser($this->user)
             ->postJson('/api/saved-groups', ['name' => '冷蔵', 'category_id' => $this->categoryId('買い物')])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.check_mode', ['チェックの動きを選び直してください。']);
+            ->assertJsonPath('errors.check_mode', ['グループの種類を選び直してください。']);
 
         $this->assertSame(0, SavedGroup::count());
     }

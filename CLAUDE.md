@@ -45,7 +45,7 @@ Codex用のルートの `AGENTS.md` も同じ内容。片方を直したら、�
 | 招待リンク | `packing_lists.invite_token`。共同編集に誘うリンク。見せるだけの限定公開のリンク（`share_token`、D-114）とは別 |
 | 表示名 | `users.display_name`。会員登録で必ず入れる（D-127）。共同編集のメンバーにだけ見せる。公開リストには出さない（D-32） |
 | まとめ表示 | `combined_views` / `CombinedView`、並べるリストは `combined_view_lists`。複数のリストを1つの画面に並べる本人だけのもの。持ち物は写さず、共同編集のメンバーにも見せない（D-124） |
-| チェックの動き | `packing_list_groups.check_mode`。`normal`＝通常（チェックしたら隠す）、`repeat`＝繰り返し利用（隠さず、チェック済みをグループの下に並べ、前回チェックした日 `packing_list_items.last_checked_at` を出す。チェックは自動では外れず、利用者が外す、D-122） |
+| グループの種類（D-166 で「チェックの動き」から変えた） | `packing_list_groups.check_mode`。`normal`＝通常（チェックしたら隠す）、`repeat`＝繰り返し利用（隠さず、チェック済みをグループの下に並べ、前回チェックした日 `packing_list_items.last_checked_at` を出す。チェックは自動では外れず、利用者が外す、D-122） |
 | 写真 | `user_avatars` / `UserAvatar`。本人の写真1枚（D-128）。ブラウザで256px四方のJPEGに作り直し、data URLの文字で送る・返す。本人と共同編集のメンバーにだけ見せ、公開リストには出さない |
 | 公開内容 | `public_lists` / `PublicList`（グループは `public_list_groups`、持ち物は `public_list_items`）。公開した時点のリストの写しで、元のリストを変えても変わらない。「公開内容を更新」で置き換える。公開中かは写しがあるかで決める（`packing_lists.is_public` はない、D-136）。限定公開のリンクは元のリストを見せる |
 

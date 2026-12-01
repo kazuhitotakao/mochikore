@@ -1336,7 +1336,7 @@ function GroupCircle({
             className="text-left font-bold wrap-break-word disabled:opacity-50"
           >
             {name}
-            <span className="sr-only">（名前・チェックの動きを変更）</span>
+            <span className="sr-only">（名前・グループの種類を変更）</span>
           </button>
           {/* 件数はSC-07の見出しと同じ控えめな14pxにし、名前と見分けやすくする（D-73、利用者の指示） */}
           <span className="inline-block text-sm font-normal whitespace-nowrap text-muted">

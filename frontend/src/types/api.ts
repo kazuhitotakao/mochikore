@@ -188,6 +188,18 @@ export type GroupFromItemUndoResult = {
   item: PackingListItem;
 };
 
+// API-75 項目をグループにした結果（D-166）。項目は見出しに変わり、group は中が空
+export type ItemToGroupResult = {
+  group: PackingListGroup;
+};
+
+// API-76 グループを項目にした結果（D-166）。item は見出しから作った項目（グループに入っていない項目の最後）、
+// items は中にあった項目（グループの外へ出て、item の後ろに元の順で並ぶ）
+export type GroupToItemResult = {
+  item: PackingListItem;
+  items: PackingListItem[];
+};
+
 // API-12 持ち物の削除。is_public は親リストの公開状態（D-136で、削除しても変わらない）
 export type ItemDeleteResult = {
   is_public: boolean;

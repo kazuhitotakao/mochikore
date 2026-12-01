@@ -20,6 +20,7 @@ import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useMenuPlacement } from "@/components/useMenuPlacement";
 import { trimLikeLaravel } from "@/features/auth/validation";
+import { RESERVED_GROUP_NAME } from "@/features/grouping/validation";
 import type { PackingListItem } from "@/types/api";
 import type { LastChecked } from "./lastChecked";
 import { ItemNameField } from "./ItemNameField";
@@ -69,6 +70,8 @@ type Props = {
   onDiscardEdit: (item: PackingListItem) => void;
   // SC-07-10・17：「よく使う項目に保存」を選んだとき
   onSaveAsFavorite: (item: PackingListItem) => void;
+  // D-166：「グループにする」を選んだとき。項目の名前で空のグループを作り、この項目は見出しに変わる
+  onConvertToGroup: (item: PackingListItem) => void;
   // 並べ替えの保存中は、続けて動かせないようにする
   sortDisabled: boolean;
   // ドラッグ中のすき間は、実際に置けるときだけ示す。
@@ -97,6 +100,7 @@ export function ItemRow({
   onRetryEdit,
   onDiscardEdit,
   onSaveAsFavorite,
+  onConvertToGroup,
   sortDisabled,
   dropAllowed = false,
   combineTarget = false,
@@ -525,6 +529,25 @@ export function ItemRow({
                       <span>よく使う項目に保存</span>
                     </button>
                   </li>
+                  {/* D-166（利用者が案から選んだ）：項目の名前で空のグループを作る。中へ入れるのは長押しで行う。
+                      「未分類」の名前のグループは作れない（V-14）ので、その名前の項目には出さない */}
+                  {shown.name !== RESERVED_GROUP_NAME && (
+                    <li>
+                      <button
+                        type="button"
+                        // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
+                        disabled={sortDisabled}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onConvertToGroup(item);
+                        }}
+                        className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press disabled:opacity-50"
+                      >
+                        <Icon name="group-add" className="size-5 text-muted" />
+                        <span>グループにする</span>
+                      </button>
+                    </li>
+                  )}
                   <li>
                     <button
                       type="button"

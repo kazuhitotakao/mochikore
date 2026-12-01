@@ -7,6 +7,7 @@ use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
+use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,8 @@ use Illuminate\Validation\ValidationException;
  */
 class GroupingService
 {
+    public function __construct(private ItemAdditionLimiter $additionLimiter) {}
+
     /**
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups  配列の順が見出しの順
      * @param  list<array{item_id: int, group_key: string|null}>  $assignments
@@ -247,24 +250,7 @@ class GroupingService
                 ]);
             }
 
-            // D-57：持ち物名とグループ名は同じ1〜100文字・改行なしなので、予約名・同名・件数だけを確かめる。
-            // 同名は照合順序に頼らず、PHP で完全一致を比べる（API-44 と同じ）
-            $names = $locked->groups()->pluck('name');
-            if ($target->name === PackingListGroup::RESERVED_NAME) {
-                throw ValidationException::withMessages([
-                    'name' => [__('validation.group_name.not_in')],
-                ]);
-            }
-            if ($names->contains(fn (string $name) => $name === $target->name)) {
-                throw ValidationException::withMessages([
-                    'name' => [__('validation.group_name.duplicate')],
-                ]);
-            }
-            if ($names->count() >= PackingListGroup::MAX_PER_LIST) {
-                throw ValidationException::withMessages([
-                    '_form' => [__('validation.group_from_item.limit')],
-                ]);
-            }
+            $this->ensureGroupCanBeNamed($locked, $target->name);
 
             // 未分類のすぐ上（名前付きグループの最後）に置く。sort_order は0から（API-30・36 と同じ）
             $group = $locked->groups()->create([
@@ -342,5 +328,116 @@ class GroupingService
 
             return ['restored' => $target->refresh(), 'item' => $moved->refresh()];
         });
+    }
+
+    /**
+     * API-75 項目をグループにする（D-166）。SC-07 の項目の「…」の「グループにする」から呼ぶ。
+     * その項目の名前で空のグループを作り、項目は見出しに変わるので一時削除する（API-45 と同じく、戻す候補にはしない）。
+     * グループの中の項目ならそのグループのすぐ下、グループに入っていない項目なら名前付きグループの最後に置く。
+     * ほかの項目の所属・順番は変えない（中へ入れるのは利用者が長押しで行う）。
+     */
+    public function convertItemToGroup(PackingListItem $item): PackingListGroup
+    {
+        return DB::transaction(function () use ($item) {
+            $locked = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
+
+            // 同時に削除・グループにされていたら存在しない項目と同じ404にし、グループを二重に作らない
+            $target = $locked->items()->whereKey($item->id)->first()
+                ?? throw (new ModelNotFoundException)->setModel(PackingListItem::class);
+
+            $this->ensureGroupCanBeNamed($locked, $target->name);
+
+            // 項目があった所の近くに出す。グループの中からなら、そのグループのすぐ下へ入れるため後ろのグループを1つずつずらす
+            $from = $target->group_id === null ? null : $locked->groups()->whereKey($target->group_id)->first();
+            if ($from === null) {
+                $sortOrder = (int) ($locked->groups()->max('sort_order') ?? -1) + 1;
+            } else {
+                $sortOrder = $from->sort_order + 1;
+                $locked->groups()->where('sort_order', '>', $from->sort_order)->increment('sort_order');
+            }
+
+            // D-106・D-122：新しいグループのチェックは付けず、チェックの動きは「通常」（DB の既定値）
+            $group = $locked->groups()->create(['name' => $target->name, 'sort_order' => $sortOrder]);
+            $target->delete();
+
+            // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
+            $locked->increment('grouping_revision');
+
+            return $group->refresh();
+        });
+    }
+
+    /**
+     * API-76 グループを項目にする（D-166）。SC-07 の見出しの「…」の「項目にする」から呼ぶ。
+     * 見出しの名前で項目を作ってグループに入っていない項目の最後に置き、中の項目をチェックのまま、元の順でその後ろへ移す。
+     * グループは削除する。項目が1件増えるので、追加の回数（D-97）に数え、安全上限を確かめる。
+     *
+     * @return array{item: PackingListItem, items: Collection<int, PackingListItem>}
+     */
+    public function convertGroupToItem(User $user, PackingListGroup $group): array
+    {
+        // D-97・D-119：項目が増えるので、操作した本人（所有者か共同編集のメンバー）の1時間の件数に数える
+        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($group) {
+            $locked = PackingList::whereKey($group->packing_list_id)->lockForUpdate()->firstOrFail();
+
+            // 同時に削除・項目にされていたら存在しないグループと同じ404にし、項目を二重に作らない
+            $target = $locked->groups()->whereKey($group->id)->first()
+                ?? throw (new ModelNotFoundException)->setModel(PackingListGroup::class);
+
+            // D-97：親リストをロックした後で数えるので、同時に送られても上限を超えない（C-05）
+            if ($locked->items()->count() + 1 > PackingListItem::MAX_PER_LIST) {
+                throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');
+            }
+
+            // API-10 と同じく、削除していない項目の最大値＋1（グループに入っていない項目の最後）
+            $headSortOrder = (int) $locked->items()->max('sort_order') + 1;
+            $item = $locked->items()->create(['name' => $target->name, 'sort_order' => $headSortOrder]);
+
+            // 中の項目は、間の番号を保ったまま見出しの項目の後ろへずらす（元の順のまま。チェックと日時は変えない、D-60）。
+            // 削除済みの項目は、グループを消すと DB（ON DELETE SET NULL）がグループの外にする
+            $inside = $locked->items()->where('group_id', $target->id);
+            $firstSortOrder = (clone $inside)->min('sort_order');
+            $movedIds = (clone $inside)->pluck('id');
+            if ($firstSortOrder !== null) {
+                $offset = $headSortOrder + 1 - (int) $firstSortOrder;
+                (clone $inside)->update([
+                    'group_id' => null,
+                    'sort_order' => DB::raw('sort_order + '.$offset),
+                ]);
+            }
+            $target->delete();
+
+            // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
+            $locked->increment('grouping_revision');
+
+            return [
+                'item' => $item->refresh(),
+                'items' => $locked->items()->whereKey($movedIds)->orderBy('sort_order')->get(),
+            ];
+        }));
+    }
+
+    /**
+     * 項目の名前でグループを作れるか（API-45・75）。持ち物名とグループ名は同じ1〜100文字・改行なしなので（D-57）、
+     * 予約名・同名・件数だけを確かめる。同名は照合順序に頼らず、PHP で完全一致を比べる（API-44 と同じ）
+     */
+    private function ensureGroupCanBeNamed(PackingList $locked, string $name): void
+    {
+        $names = $locked->groups()->pluck('name');
+        if ($name === PackingListGroup::RESERVED_NAME) {
+            throw ValidationException::withMessages([
+                'name' => [__('validation.group_name.not_in')],
+            ]);
+        }
+        if ($names->contains(fn (string $other) => $other === $name)) {
+            throw ValidationException::withMessages([
+                'name' => [__('validation.group_name.duplicate')],
+            ]);
+        }
+        if ($names->count() >= PackingListGroup::MAX_PER_LIST) {
+            throw ValidationException::withMessages([
+                '_form' => [__('validation.group_from_item.limit')],
+            ]);
+        }
     }
 }
