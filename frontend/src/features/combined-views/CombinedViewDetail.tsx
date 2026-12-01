@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { BackLink } from "@/components/BackLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
+import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { ListDetail } from "@/features/lists/ListDetail";
@@ -225,7 +226,7 @@ export function CombinedViewDetail({
               // リストの見出し（z-20）と、分割表示の境界線（z-30）より手前に重ねる
               <div
                 id={menuId}
-                className="absolute right-0 z-40 mt-1 flex w-64 flex-col menu py-1"
+                className="absolute right-0 z-40 mt-1 flex w-72 flex-col menu py-1"
               >
                 <MenuSection>
                   <li>
@@ -263,6 +264,11 @@ export function CombinedViewDetail({
                       </button>
                     </li>
                   )}
+                </MenuSection>
+                {/* D-157（利用者の指示）：まとめ表示の文字の大きさ。リストの内容の大きさとは別に覚え（D-153）、押した瞬間に変わる。
+                    削除をいちばん下に保つため、その上に置く */}
+                <MenuSection divided>
+                  <TextSizeMenuRow target="combined" />
                 </MenuSection>
                 <MenuSection divided>
                   <li>

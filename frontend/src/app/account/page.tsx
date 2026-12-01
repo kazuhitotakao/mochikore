@@ -5,7 +5,6 @@ import { Icon } from "@/components/Icon";
 import { AvatarSetting } from "@/features/auth/AvatarSetting";
 import { DeleteAccountDialog } from "@/features/auth/DeleteAccountDialog";
 import { DisplayNameSetting } from "@/features/auth/DisplayNameSetting";
-import { TextSizeSetting } from "@/features/auth/TextSizeSetting";
 import { LogoutButton } from "@/features/auth/LogoutButton";
 import { PendingEmailStatus } from "@/features/auth/PendingEmailStatus";
 import { readAsUser, requireUser } from "@/features/auth/requireUser";
@@ -89,15 +88,6 @@ export default async function AccountPage(props: PageProps<"/account">) {
           }
         />
       </div>
-
-      {/* SC-12-11・D-135：持ち物の文字の大きさ（小・中・大）。リストを使えるメール認証済みの人にだけ出す。
-          アカウントではなく、この端末のブラウザに覚える。D-153：まとめ表示（SC-20）の大きさは、その下に別に選ぶ */}
-      {user.email_verified_at && (
-        <div className="card divide-y divide-line-soft">
-          <TextSizeSetting target="list" />
-          <TextSizeSetting target="combined" />
-        </div>
-      )}
 
       <AppLink
         href={withFrom("/privacy", currentPath)}

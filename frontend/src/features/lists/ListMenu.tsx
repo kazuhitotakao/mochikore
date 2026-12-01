@@ -13,6 +13,7 @@ import {
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon, type IconName } from "@/components/Icon";
 import { SwitchIndicator } from "@/components/SwitchIndicator";
+import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
@@ -508,6 +509,11 @@ export function ListMenu({
                 共同編集中は、公開・リンクで共有を使えません。
               </li>
             )}
+          </MenuSection>
+          {/* D-157（利用者の指示）：文字の大きさ。この端末の全部のリスト（まとめ表示は別、D-153）に効き、押した瞬間に変わる。
+              「持ち物を全部削除」をいちばん下に保つ（D-142）ため、削除のまとまりの上に置く */}
+          <MenuSection divided>
+            <TextSizeMenuRow target="list" />
           </MenuSection>
           {/* ③ チェック操作・持ち物の削除 */}
           <MenuSection divided>
