@@ -32,6 +32,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DoneTypingButton } from "@/components/DoneTypingButton";
 import { Icon } from "@/components/Icon";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -58,6 +59,7 @@ import type {
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { isScreenKeyboardOpen } from "@/lib/screenKeyboard";
 import { useReusedRender } from "@/lib/pageReuse";
+import { useTypingInside } from "@/lib/useTypingInside";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
@@ -426,6 +428,10 @@ export function ListDetail({
   // D-134：スマホで入力している間（キーボードが出ている間）は、画面の下の帯を隠す。
   // 固定した帯がキーボードの上に浮いて、入力欄や持ち物に重なるのを防ぐ
   const [typingOnTouch, setTypingOnTouch] = useState(false);
+  // D-155：SC-07 で、スマホで一覧の欄（追加欄・名前とメモ・グループ名）に入力している間。「←」の行の右端の「…」を
+  // 「入力を完了」に替え、行をキーボードが出ていても見えている範囲の上に出す。まとめ表示は画面の側で出す
+  const frameRef = useRef<HTMLDivElement>(null);
+  const typingInList = useTypingInside(frameRef, !combined);
   // D-105：左スワイプで「削除」を出している行（持ち物は item-ID、グループは group-ID）。開けるのは1行だけ
   const [swipeOpenKey, setSwipeOpenKey] = useState<string | null>(null);
   // D-105：見出しを左スワイプして削除しようとしているグループ。確認してから中の持ち物ごと消す
@@ -2083,6 +2089,7 @@ export function ListDetail({
       {/* 選ぶ表示の操作や通知を出している間は、最後の行が固定表示に隠れないよう余白をとる。
           まとめ表示（D-124）では、余白は画面の側でとる */}
       <FrameTag
+        ref={frameRef}
         aria-labelledby={combined ? combinedHeadingId : undefined}
         className={
           combined
@@ -2103,6 +2110,7 @@ export function ListDetail({
             <PinnedTopRow
               className="-mt-2 items-start py-2"
               back={backLink}
+              followVisibleArea={typingInList}
               heading={{ id: pageHeadingId, title: meta.title }}
               middle={
                 // SC-07-2（利用者の指示）：カテゴリーと公開中の印は「←」の横の空きに置き、リスト名の下の行をなくして
@@ -2120,63 +2128,72 @@ export function ListDetail({
                   )}
                 </p>
               }
-              // 選ぶ表示の間は、ほかの操作をしない（D-100）
+              // 選ぶ表示の間は、ほかの操作をしない（D-100）。
+              // D-155（利用者の指示）：スマホで入力している間は「…」の場所に「入力を完了」を出す。「…」は消さずに隠し、
+              // 開いていたダイアログや公開の切り替えの状態を残す
               end={
-                !selecting && (
-                  <div className="-mt-1 -mb-2">
-                    <ListMenu
-                      listId={list.id}
-                      listTitle={meta.title}
-                      showChecked={showChecked}
-                      onChecksReset={handleChecksReset}
-                      checkedItemIds={checkedItemIds}
-                      onCheckedItemsDeleted={(itemIds, result) =>
-                        handleBulkDeleted(itemIds, [], result)
-                      }
-                      // D-142：「持ち物を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
-                      allItemIds={items.map((item) => item.id)}
-                      allGroupIds={groups.map((group) => group.id)}
-                      onAllDeleted={handleBulkDeleted}
-                      saving={reordering || groupChecking !== undefined}
-                      canSelectToDelete={items.length > 0 || groups.length > 0}
-                      onSelectToDelete={() => setSelectingMode(true)}
-                      // SC-07-21・D-118：持ち物が1件以上あるときだけ選べる
-                      canSelectToTransfer={items.length > 0}
-                      onSelectToTransfer={() =>
-                        setSelectingMode(true, "transfer")
-                      }
-                      // SC-07-4・F-08：SC-06 と同じ処理（useVisibilityToggle）。画面を移らないので、
-                      // チェック済みの表示はそのまま残る
-                      isPublic={isPublic}
-                      publicUpdatedAt={publicUpdatedAt}
-                      publishDisabled={
-                        visibility.sending || visibilityBlocked || moderated
-                      }
-                      publishDescribedBy={
-                        moderated ? moderatedNoticeId : undefined
-                      }
-                      // 公開の確認も「…」の中に置き、「キャンセル」で「…」を開き直す（D-73）
-                      visibility={visibility}
-                      // SC-07-4・F-29：限定公開のリンク。運営が非公開にしたリストでは作れない（D-114）
-                      shareToken={shareToken}
-                      onShareTokenChange={setShareToken}
-                      shareDisabled={moderated}
-                      // D-118：運営が非公開にしたリストの持ち物はコピー・移動できない
-                      transferDisabled={moderated}
-                      onModerated={() => {
-                        setModerated(true);
-                        setIsPublic(false);
-                      }}
-                      // SC-07-4・F-34：共同編集（D-119）
-                      isOwner={list.is_owner}
-                      memberCount={memberCount}
-                      onMemberCountChange={setMemberCount}
-                      invite={invite}
-                      onInviteChange={setInvite}
-                      combinedViewId={combinedViewId}
-                    />
-                  </div>
-                )
+                <>
+                  {typingInList && (
+                    <DoneTypingButton className="-mt-1 -mr-1 -mb-1" />
+                  )}
+                  {!selecting && (
+                    <div className={typingInList ? "hidden" : "-mt-1 -mb-2"}>
+                      <ListMenu
+                        listId={list.id}
+                        listTitle={meta.title}
+                        showChecked={showChecked}
+                        onChecksReset={handleChecksReset}
+                        checkedItemIds={checkedItemIds}
+                        onCheckedItemsDeleted={(itemIds, result) =>
+                          handleBulkDeleted(itemIds, [], result)
+                        }
+                        // D-142：「持ち物を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
+                        allItemIds={items.map((item) => item.id)}
+                        allGroupIds={groups.map((group) => group.id)}
+                        onAllDeleted={handleBulkDeleted}
+                        saving={reordering || groupChecking !== undefined}
+                        canSelectToDelete={
+                          items.length > 0 || groups.length > 0
+                        }
+                        onSelectToDelete={() => setSelectingMode(true)}
+                        // SC-07-21・D-118：持ち物が1件以上あるときだけ選べる
+                        canSelectToTransfer={items.length > 0}
+                        onSelectToTransfer={() =>
+                          setSelectingMode(true, "transfer")
+                        }
+                        // SC-07-4・F-08：SC-06 と同じ処理（useVisibilityToggle）。画面を移らないので、
+                        // チェック済みの表示はそのまま残る
+                        isPublic={isPublic}
+                        publicUpdatedAt={publicUpdatedAt}
+                        publishDisabled={
+                          visibility.sending || visibilityBlocked || moderated
+                        }
+                        publishDescribedBy={
+                          moderated ? moderatedNoticeId : undefined
+                        }
+                        // 公開の確認も「…」の中に置き、「キャンセル」で「…」を開き直す（D-73）
+                        visibility={visibility}
+                        // SC-07-4・F-29：限定公開のリンク。運営が非公開にしたリストでは作れない（D-114）
+                        shareToken={shareToken}
+                        onShareTokenChange={setShareToken}
+                        shareDisabled={moderated}
+                        // D-118：運営が非公開にしたリストの持ち物はコピー・移動できない
+                        transferDisabled={moderated}
+                        onModerated={() => {
+                          setModerated(true);
+                          setIsPublic(false);
+                        }}
+                        // SC-07-4・F-34：共同編集（D-119）
+                        isOwner={list.is_owner}
+                        memberCount={memberCount}
+                        onMemberCountChange={setMemberCount}
+                        invite={invite}
+                        onInviteChange={setInvite}
+                        combinedViewId={combinedViewId}
+                      />
+                    </div>
+                  )}
+                </>
               }
             />
             {topNotice}
