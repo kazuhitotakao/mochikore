@@ -1,7 +1,8 @@
 "use client";
 
 import { AppLink } from "@/components/AppLink";
-import { useEffect, useState, type ReactNode } from "react";
+import { PinnedTopRow } from "@/components/PinnedTopRow";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { ItemImportResult, PublicPackingListDetail } from "@/types/api";
 import { CopyPublicListButton } from "./CopyPublicListButton";
 import { PublicListContent } from "./PublicListContent";
@@ -41,6 +42,8 @@ export function PublicListView({
 }: Props) {
   const requireVerifiedUser = useVerifiedUserGate(loggedIn, emailVerified);
   const [selecting, setSelecting] = useState(false);
+  // D-154：SC-11 のリスト名。上に残した「←」の行の下に隠れたら、行の中にリスト名を出す
+  const headingId = useId();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(
     new Set(),
   );
@@ -96,19 +99,26 @@ export function PublicListView({
           before
         ) : (
           // SC-11-5（利用者の指示）：「←」の行の右端に「…」を置く。SC-07 と同じく、
-          // 「…」の押せる範囲（44px）は上下の余白に重ね、見出しの位置は「←」だけのときと変えない（D-73）
-          <div className="-mb-1 flex items-start justify-between gap-3">
-            {before}
-            <div className="-mt-1 -mb-2">
-              <PublicListMenu
-                listId={list.id}
-                listTitle={list.title}
-                onNotice={(text) => setNotice({ text })}
-              />
-            </div>
-          </div>
+          // 「…」の押せる範囲（44px）は上下の余白に重ね、見出しの位置は「←」だけのときと変えない（D-73）。
+          // D-154（利用者の指示）：この行はスクロールしても画面の上に残し、リスト名が隠れたら行にリスト名を出す。
+          // 上に残ったときの上下の余白（8px）は、今までの位置を変えないよう負の余白と組にする
+          <PinnedTopRow
+            className="-mt-2 -mb-4 items-start py-2"
+            back={before}
+            heading={{ id: headingId, title: list.title }}
+            end={
+              <div className="-mt-1 -mb-2">
+                <PublicListMenu
+                  listId={list.id}
+                  listTitle={list.title}
+                  onNotice={(text) => setNotice({ text })}
+                />
+              </div>
+            }
+          />
         )}
         <PublicListContent
+          headingId={showMenu ? headingId : undefined}
           list={list}
           selection={selecting ? { selectedIds, onToggle: toggle } : undefined}
         />

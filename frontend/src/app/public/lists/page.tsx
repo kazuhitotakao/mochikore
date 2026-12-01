@@ -1,6 +1,7 @@
 import { AppLink } from "@/components/AppLink";
 import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
+import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { optionalUser } from "@/features/auth/optionalUser";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { PublicListSearch } from "@/features/lists/PublicListSearch";
@@ -18,6 +19,9 @@ import type {
   PaginatedResponse,
   PublicPackingListSummary,
 } from "@/types/api";
+
+// D-154：上に残した「←」の行が、見出しが隠れたかを調べるための印
+const PAGE_HEADING_ID = "public-lists-heading";
 
 export default async function PublicListsPage(
   props: PageProps<"/public/lists">,
@@ -71,8 +75,16 @@ export default async function PublicListsPage(
       <main className="flex flex-col gap-6 py-8">
         {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
         <RefreshWhenReused renderId={crypto.randomUUID()} />
-        <BackLink href={user ? "/lists" : "/"} />
-        <h1 className="text-2xl font-medium">公開リスト</h1>
+        {/* D-154（利用者の指示）：「←」の行はスクロールしても画面の上に残し、見出しが隠れたら行に見出しを出す。
+            上に残ったときの上下の余白（8px）は、今までの位置を変えないよう負の余白と組にする */}
+        <PinnedTopRow
+          className="-mt-2 -mb-3 items-start py-2"
+          back={<BackLink href={user ? "/lists" : "/"} />}
+          heading={{ id: PAGE_HEADING_ID, title: "公開リスト" }}
+        />
+        <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+          公開リスト
+        </h1>
         <PublicListSearch
           key={
             query.toString() +

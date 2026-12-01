@@ -33,6 +33,7 @@ import {
 import { createPortal } from "react-dom";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
+import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { listPagePath } from "@/features/combined-views/returnPath";
 import {
@@ -315,6 +316,8 @@ export function ListDetail({
   // D-124：まとめ表示では同じ画面に複数のリストが並ぶので、カーソルの移り先のスイッチもリストごとに分ける
   const showCheckedSwitchId = `${SHOW_CHECKED_SWITCH_ID}-${list.id}`;
   const combinedHeadingId = useId();
+  // D-154：SC-07 のリスト名。上に残した「←」の行の下に隠れたら、行の中にリスト名を出す
+  const pageHeadingId = useId();
   const combinedContentId = useId();
   const sensors = useItemSortSensors();
   // D-148：手元に残した画面を使い回して開き直したときは、そのときの古い読み込み結果ではなく、最後に見ていた状態から始める
@@ -1996,14 +1999,27 @@ export function ListDetail({
             </span>
           )}
         </h2>
-        {/* D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
+        {/* D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」。
+            D-154（利用者が選んだ）：見出しに「＋」を足したので、名前の幅を空けるため印はアイコンだけにする */}
         {!list.is_owner || memberCount > 0 ? (
-          <CollaborativeBadge />
+          <CollaborativeBadge compact />
         ) : (
-          invite !== null && <InvitingBadge />
+          invite !== null && <InvitingBadge compact />
         )}
         {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる */}
         {!frame.collapsed && renderShowCheckedToggle("shrink-0 translate-y-px")}
+        {/* D-154（利用者の指示）：いちばん下までスクロールしなくても持ち物を足せるよう、見出しに「＋」を置く。
+            押すと、このリストの一覧の最後の追加欄を開く。たたんでいる間と選ぶ表示の間は出さない */}
+        {!frame.collapsed && !selecting && (
+          <button
+            type="button"
+            aria-label={`${meta.title}に持ち物を追加`}
+            onClick={(event) => addItemRow.current?.openFromButton(event)}
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            <Icon name="plus" className="size-5" />
+          </button>
+        )}
         <button
           type="button"
           aria-expanded={!frame.collapsed}
@@ -2031,6 +2047,21 @@ export function ListDetail({
       // 通知・選ぶ表示の操作があるときは、その下に並べる（重ねない）。iPhone の下の余白もとる
       return (
         <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background pb-[env(safe-area-inset-bottom)] sm:border-x">
+          {/* D-154（利用者の指示）：いちばん下までスクロールしなくても持ち物を足せるよう、帯のすぐ上の右端に丸い「＋」を
+              浮かべる。押すと一覧の最後の追加欄を開く（空きを押して開く操作も残す）。帯と同じく、選ぶ表示の間と、
+              スマホで入力している間は出さない */}
+          {savedBarVisible && (
+            <div className="pointer-events-none absolute right-5 bottom-full mb-3">
+              <button
+                type="button"
+                aria-label="持ち物を追加"
+                onClick={(event) => addItemRow.current?.openFromButton(event)}
+                className="pointer-events-auto add-button"
+              >
+                <Icon name="plus" className="size-7" />
+              </button>
+            </div>
+          )}
           {body}
           {savedBarVisible && (
             <div
@@ -2066,87 +2097,98 @@ export function ListDetail({
         ) : (
           <>
             {/* SC-07-4・D-73：「…」は「←」と同じ行の右端に置き、リスト名に横幅をすべて使う。
-            「…」の押せる範囲（44px）は上下の余白に重ね、見出しの位置は「←」だけのときと変えない */}
-            <div className="mb-2 flex items-start justify-between gap-3">
-              {backLink}
-              {/* SC-07-2（利用者の指示）：カテゴリーと公開中の印は「←」の横の空きに置き、リスト名の下の行をなくして
-              一覧を上げる。非公開はふつうの状態なので出さず、ほかの人に見えている「公開中」だけを出す。
-              高さは「←」の丸（36px）にそろえ、中央を合わせる */}
-              <p className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-2">
-                <span className="tag">{meta.category.name}</span>
-                {isPublic && <PublicBadge />}
-                {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける（公開中とは両立しない）。
+            「…」の押せる範囲（44px）は上下の余白に重ね、見出しの位置は「←」だけのときと変えない。
+            D-154（利用者の指示）：この行はスクロールしても画面の上に残し、リスト名が隠れたら印の場所にリスト名を出す。
+            上に残ったときの上下の余白（8px）は、今までの位置を変えないよう負の余白と組にする */}
+            <PinnedTopRow
+              className="-mt-2 items-start py-2"
+              back={backLink}
+              heading={{ id: pageHeadingId, title: meta.title }}
+              middle={
+                // SC-07-2（利用者の指示）：カテゴリーと公開中の印は「←」の横の空きに置き、リスト名の下の行をなくして
+                // 一覧を上げる。非公開はふつうの状態なので出さず、ほかの人に見えている「公開中」だけを出す。
+                // 高さは「←」の丸（36px）にそろえ、中央を合わせる
+                <p className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+                  <span className="tag">{meta.category.name}</span>
+                  {isPublic && <PublicBadge />}
+                  {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける（公開中とは両立しない）。
                     D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
-                {!list.is_owner || memberCount > 0 ? (
-                  <CollaborativeBadge />
-                ) : (
-                  invite !== null && <InvitingBadge />
-                )}
-              </p>
-              {/* 選ぶ表示の間は、ほかの操作をしない（D-100） */}
-              {!selecting && (
-                <div className="-mt-1 -mb-2">
-                  <ListMenu
-                    listId={list.id}
-                    listTitle={meta.title}
-                    showChecked={showChecked}
-                    onChecksReset={handleChecksReset}
-                    checkedItemIds={checkedItemIds}
-                    onCheckedItemsDeleted={(itemIds, result) =>
-                      handleBulkDeleted(itemIds, [], result)
-                    }
-                    // D-142：「持ち物を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
-                    allItemIds={items.map((item) => item.id)}
-                    allGroupIds={groups.map((group) => group.id)}
-                    onAllDeleted={handleBulkDeleted}
-                    saving={reordering || groupChecking !== undefined}
-                    canSelectToDelete={items.length > 0 || groups.length > 0}
-                    onSelectToDelete={() => setSelectingMode(true)}
-                    // SC-07-21・D-118：持ち物が1件以上あるときだけ選べる
-                    canSelectToTransfer={items.length > 0}
-                    onSelectToTransfer={() =>
-                      setSelectingMode(true, "transfer")
-                    }
-                    // SC-07-4・F-08：SC-06 と同じ処理（useVisibilityToggle）。画面を移らないので、
-                    // チェック済みの表示はそのまま残る
-                    isPublic={isPublic}
-                    publicUpdatedAt={publicUpdatedAt}
-                    publishDisabled={
-                      visibility.sending || visibilityBlocked || moderated
-                    }
-                    publishDescribedBy={
-                      moderated ? moderatedNoticeId : undefined
-                    }
-                    // 公開の確認も「…」の中に置き、「キャンセル」で「…」を開き直す（D-73）
-                    visibility={visibility}
-                    // SC-07-4・F-29：限定公開のリンク。運営が非公開にしたリストでは作れない（D-114）
-                    shareToken={shareToken}
-                    onShareTokenChange={setShareToken}
-                    shareDisabled={moderated}
-                    // D-118：運営が非公開にしたリストの持ち物はコピー・移動できない
-                    transferDisabled={moderated}
-                    onModerated={() => {
-                      setModerated(true);
-                      setIsPublic(false);
-                    }}
-                    // SC-07-4・F-34：共同編集（D-119）
-                    isOwner={list.is_owner}
-                    memberCount={memberCount}
-                    onMemberCountChange={setMemberCount}
-                    invite={invite}
-                    onInviteChange={setInvite}
-                    combinedViewId={combinedViewId}
-                  />
-                </div>
-              )}
-            </div>
+                  {!list.is_owner || memberCount > 0 ? (
+                    <CollaborativeBadge />
+                  ) : (
+                    invite !== null && <InvitingBadge />
+                  )}
+                </p>
+              }
+              // 選ぶ表示の間は、ほかの操作をしない（D-100）
+              end={
+                !selecting && (
+                  <div className="-mt-1 -mb-2">
+                    <ListMenu
+                      listId={list.id}
+                      listTitle={meta.title}
+                      showChecked={showChecked}
+                      onChecksReset={handleChecksReset}
+                      checkedItemIds={checkedItemIds}
+                      onCheckedItemsDeleted={(itemIds, result) =>
+                        handleBulkDeleted(itemIds, [], result)
+                      }
+                      // D-142：「持ち物を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
+                      allItemIds={items.map((item) => item.id)}
+                      allGroupIds={groups.map((group) => group.id)}
+                      onAllDeleted={handleBulkDeleted}
+                      saving={reordering || groupChecking !== undefined}
+                      canSelectToDelete={items.length > 0 || groups.length > 0}
+                      onSelectToDelete={() => setSelectingMode(true)}
+                      // SC-07-21・D-118：持ち物が1件以上あるときだけ選べる
+                      canSelectToTransfer={items.length > 0}
+                      onSelectToTransfer={() =>
+                        setSelectingMode(true, "transfer")
+                      }
+                      // SC-07-4・F-08：SC-06 と同じ処理（useVisibilityToggle）。画面を移らないので、
+                      // チェック済みの表示はそのまま残る
+                      isPublic={isPublic}
+                      publicUpdatedAt={publicUpdatedAt}
+                      publishDisabled={
+                        visibility.sending || visibilityBlocked || moderated
+                      }
+                      publishDescribedBy={
+                        moderated ? moderatedNoticeId : undefined
+                      }
+                      // 公開の確認も「…」の中に置き、「キャンセル」で「…」を開き直す（D-73）
+                      visibility={visibility}
+                      // SC-07-4・F-29：限定公開のリンク。運営が非公開にしたリストでは作れない（D-114）
+                      shareToken={shareToken}
+                      onShareTokenChange={setShareToken}
+                      shareDisabled={moderated}
+                      // D-118：運営が非公開にしたリストの持ち物はコピー・移動できない
+                      transferDisabled={moderated}
+                      onModerated={() => {
+                        setModerated(true);
+                        setIsPublic(false);
+                      }}
+                      // SC-07-4・F-34：共同編集（D-119）
+                      isOwner={list.is_owner}
+                      memberCount={memberCount}
+                      onMemberCountChange={setMemberCount}
+                      invite={invite}
+                      onInviteChange={setInvite}
+                      combinedViewId={combinedViewId}
+                    />
+                  </div>
+                )
+              }
+            />
             {topNotice}
 
             {/* SC-07-2（利用者の指示）：リストをシンプルに見せるため、見出しはリスト名だけにする。
             公開の切り替えは「…」の中のスイッチで行う（SC-07-4）。持ち物の件数は出さない（D-95） */}
             <header className="flex flex-col gap-2">
               <div className="flex items-start justify-between gap-3">
-                <h1 className="min-w-0 text-2xl font-medium wrap-break-word">
+                <h1
+                  id={pageHeadingId}
+                  className="min-w-0 text-2xl font-medium wrap-break-word"
+                >
                   {meta.title}
                 </h1>
                 {/* D-139：リスト名の1行目の字面（行の真ん中より少し下）にそろえて1.5px下げ、押せる範囲（44px）は上下の余白に重ねる */}
@@ -2275,12 +2317,13 @@ export function ListDetail({
 
           {/* D-134（利用者の指示）：SC-07 では、一覧の下から画面の下までの空きを押しても追加欄を開く
               （iPhone のリマインダーと同じ）。何も描かない。キーボード・読み上げは一覧の下の「持ち物を追加」を使う。
-              下の帯（約50px）と iPhone の下の余白に、一覧の最後が隠れないよう、空きの高さを最低64pxとる */}
+              下の帯（約50px）と右下の「＋」（D-154）・iPhone の下の余白に、一覧の最後と開いた追加欄が隠れないよう、
+              空きの高さを最低96pxとる（パソコンでいちばん下までスクロールしても、追加欄の下を「＋」の上まで空けられる） */}
           {!combined && !selecting && (
             <div
               aria-hidden="true"
               onClick={(event) => addItemRow.current?.openFromTap(event)}
-              className="min-h-16 flex-1 cursor-text"
+              className="min-h-24 flex-1 cursor-text"
             />
           )}
 
