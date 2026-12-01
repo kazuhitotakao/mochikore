@@ -151,7 +151,7 @@ class PublicListSnapshotTest extends ListApiTestCase
         // 持ち物が0件
         $this->list->items()->delete();
         $this->refresh()->assertUnprocessable()->assertExactJson([
-            'message' => '公開するには持ち物が1件以上必要です。', 'code' => 'list_has_no_items',
+            'message' => '公開するには項目が1件以上必要です。', 'code' => 'list_has_no_items',
         ]);
         $this->assertSame(['タオル', '着替え'], $this->publicItemNames());
 

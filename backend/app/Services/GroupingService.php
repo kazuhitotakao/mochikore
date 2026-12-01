@@ -320,7 +320,7 @@ class GroupingService
 
             // D-97：持ち物が1件戻るので安全上限を確かめる。重ねる前の件数に戻るだけなので、1時間の回数には数えない
             if ($locked->items()->count() + 1 > PackingListItem::MAX_PER_LIST) {
-                throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる持ち物は2,000件までです。');
+                throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');
             }
 
             // group_id は Fillable に入れていないので、クエリで直接変える。全体の順番とチェックは変えない（D-60）

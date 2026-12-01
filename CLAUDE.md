@@ -36,7 +36,7 @@ Codex用のルートの `AGENTS.md` も同じ内容。片方を直したら、�
 | 画面の言葉 | コード |
 |---|---|
 | リスト | `packing_lists` / `PackingList` |
-| 持ち物 | `packing_list_items` / `PackingListItem` |
+| 項目（D-159 で「持ち物」から変えた。設計書・コメントの説明文には「持ち物」と書いた所が残る） | `packing_list_items` / `PackingListItem` |
 | カテゴリー | `categories` / `Category`。リストの用途。10種類で固定 |
 | グループ | `packing_list_groups` / `PackingListGroup`。リスト内の任意の分類 |
 | よく使う項目 | `saved_items` / `SavedItem`。リストとは独立 |

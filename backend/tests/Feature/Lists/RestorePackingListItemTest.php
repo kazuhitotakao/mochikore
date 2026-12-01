@@ -126,7 +126,7 @@ class RestorePackingListItemTest extends ListApiTestCase
         $this->actingAsUser($this->user)
             ->postJson("/api/items/{$item->id}/restore")
             ->assertUnprocessable()
-            ->assertExactJson(['message' => '1つのリストに入れられる持ち物は2,000件までです。', 'code' => 'item_limit_reached']);
+            ->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
 
         $this->assertSoftDeleted($item);
         $this->assertSame(5, $this->list->fresh()->grouping_revision);

@@ -103,7 +103,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           <div className="flex flex-col gap-2">
             <dt className="font-bold">リストと保存した項目</dt>
             <dd>
-              リスト名・説明・カテゴリー、持ち物名・チェック状態・並び順・グループ、よく使う項目・よく使うグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。
+              リスト名・説明・カテゴリー、項目名・チェック状態・並び順・グループ、よく使う項目・よく使うグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。
             </dd>
           </div>
           <div className="flex flex-col gap-2">
@@ -140,7 +140,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
         <dl className="flex flex-col gap-4 rounded-2xl border border-line p-5">
           <div className="flex flex-col gap-1">
             <dt className="font-bold">公開される情報</dt>
-            <dd>リスト名・説明・カテゴリー・持ち物・グループ名と並び順</dd>
+            <dd>リスト名・説明・カテゴリー・項目・グループ名と並び順</dd>
           </div>
           <div className="flex flex-col gap-1">
             <dt className="font-bold">公開リストに表示しない情報</dt>
@@ -150,7 +150,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
         <div className="flex flex-col gap-2 rounded-2xl border border-line p-5">
           <h3 className="font-bold">共同編集</h3>
           <p>
-            招待リンクから参加したメンバーは、そのリストの持ち物・グループ・チェック状態を見て、一緒に編集できます。メンバーどうしに見えるのは表示名だけで、メールアドレスは見えません。共同編集中のリストは公開できません。
+            招待リンクから参加したメンバーは、そのリストの項目・グループ・チェック状態を見て、一緒に編集できます。メンバーどうしに見えるのは表示名だけで、メールアドレスは見えません。共同編集中のリストは公開できません。
           </p>
         </div>
         <div className="flex flex-col gap-2 rounded-2xl bg-sunken p-5">
@@ -243,12 +243,12 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
             <li>
               本人のリスト（コピーして保存したものを含む。共同編集のメンバーも使えなくなります）
             </li>
-            <li>持ち物・チェック状態・グループ</li>
+            <li>項目・チェック状態・グループ</li>
             <li>よく使う項目・よく使うグループ</li>
             <li>ログイン情報・パスワード再設定の情報</li>
           </ul>
           <p className="text-sm text-muted">
-            ほかの人が自分用にコピーしたリストは残ります。メンバーとして参加していたリストからは外れ、足した持ち物はそのリストに残ります。
+            ほかの人が自分用にコピーしたリストは残ります。メンバーとして参加していたリストからは外れ、足した項目はそのリストに残ります。
           </p>
         </div>
         <div className="flex flex-col gap-3">

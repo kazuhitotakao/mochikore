@@ -85,7 +85,7 @@ class EmptyGroupCheckConcurrencyTest extends TestCase
             }
             rmdir($barrier);
         }
-        $this->assertSame($checkFirst ? ['checked', 'moved'] : ['moved', 'グループに持ち物があります。リストを読み直してください。'], $results);
+        $this->assertSame($checkFirst ? ['checked', 'moved'] : ['moved', 'グループに項目があります。リストを読み直してください。'], $results);
         $this->assertSame($groupId, $item->fresh()->group_id);
         $this->assertFalse($group->fresh()->is_checked);
     }

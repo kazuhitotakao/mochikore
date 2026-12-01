@@ -267,7 +267,7 @@ class UndoGroupFromItemTest extends ListApiTestCase
 
         $this->undo()
             ->assertUnprocessable()
-            ->assertExactJson(['message' => '1つのリストに入れられる持ち物は2,000件までです。', 'code' => 'item_limit_reached']);
+            ->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
 
         $this->assertStillGrouped();
     }

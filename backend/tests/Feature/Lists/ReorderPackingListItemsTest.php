@@ -14,7 +14,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class ReorderPackingListItemsTest extends ListApiTestCase
 {
-    private const MESSAGE = '並べ替える持ち物の情報が正しくありません。リストを読み直してください。';
+    private const MESSAGE = '並べ替える項目の情報が正しくありません。リストを読み直してください。';
 
     private User $user;
 

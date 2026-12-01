@@ -70,7 +70,7 @@ class EmptyGroupCheckTest extends ListApiTestCase
     {
         $item = PackingListItem::factory()->for($this->list)->create(['group_id' => $this->group->id]);
         $this->actingAsUser($this->user)->patchJson("/api/groups/{$this->group->id}/check", ['is_checked' => true])
-            ->assertUnprocessable()->assertJsonPath('errors.is_checked.0', 'グループに持ち物があります。リストを読み直してください。');
+            ->assertUnprocessable()->assertJsonPath('errors.is_checked.0', 'グループに項目があります。リストを読み直してください。');
         $this->assertFalse($this->group->fresh()->is_checked);
         $this->assertFalse($item->fresh()->is_checked);
         $this->assertSame(3, $this->list->fresh()->grouping_revision);

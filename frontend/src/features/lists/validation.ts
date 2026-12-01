@@ -88,7 +88,7 @@ export function validateTitle(value: string): string | undefined {
 }
 
 export function validateItemName(value: string): string | undefined {
-  return validateName(value, "持ち物名", ITEM_NAME_MAX_LENGTH);
+  return validateName(value, "項目名", ITEM_NAME_MAX_LENGTH);
 }
 
 // V-11：よく使う項目の名前は持ち物名と同じ条件で、空欄だけ専用の文にする

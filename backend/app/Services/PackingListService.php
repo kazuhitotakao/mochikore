@@ -120,7 +120,7 @@ class PackingListService
         ]);
         // D-97：コピー先も安全上限を超えないようにする。コピーは1時間の件数には数えない
         if ($original->items->count() > PackingListItem::MAX_PER_LIST) {
-            throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる持ち物は2,000件までです。');
+            throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');
         }
         $copy = $user->packingLists()->make([
             'title' => $title,

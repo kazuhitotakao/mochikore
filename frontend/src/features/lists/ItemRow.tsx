@@ -122,7 +122,7 @@ export function ItemRow({
     disabled: sortDisabled || editing,
     // D-98：別のグループへ動かせるので、どのグループの持ち物かを相手に伝える
     data: { groupId: item.group_id },
-    attributes: { role: "listitem", roleDescription: "並べ替えできる持ち物" },
+    attributes: { role: "listitem", roleDescription: "並べ替えできる項目" },
   });
   // 行そのものを持ち手にする。キーボードは行にカーソルがあるときだけ持ち上げ、
   // 中のボタン・入力欄でのスペースキーは、それぞれの操作に使う
@@ -368,7 +368,7 @@ export function ItemRow({
                   ref={nameFieldRef}
                   value={draft}
                   maxChars={ITEM_NAME_MAX_LENGTH}
-                  aria-label="持ち物名"
+                  aria-label="項目名"
                   aria-invalid={Boolean(error) && errorField === "name"}
                   aria-describedby={errorId}
                   onChange={(event) => {

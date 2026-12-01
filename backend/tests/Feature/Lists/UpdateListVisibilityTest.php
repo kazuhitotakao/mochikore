@@ -73,7 +73,7 @@ class UpdateListVisibilityTest extends ListApiTestCase
         $before = $this->list->fresh()->getAttributes();
 
         $this->visibility(true)->assertUnprocessable()->assertExactJson([
-            'message' => '公開するには持ち物が1件以上必要です。',
+            'message' => '公開するには項目が1件以上必要です。',
             'code' => 'list_has_no_items',
         ]);
         $this->assertSame($before, $this->list->fresh()->getAttributes());

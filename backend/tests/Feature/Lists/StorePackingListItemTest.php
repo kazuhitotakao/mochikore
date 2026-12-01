@@ -108,7 +108,7 @@ class StorePackingListItemTest extends ListApiTestCase
             ->assertCreated();
         $this->postJson("/api/lists/{$this->list->id}/items", ['name' => '2001件目'])
             ->assertUnprocessable()
-            ->assertExactJson(['message' => '1つのリストに入れられる持ち物は2,000件までです。', 'code' => 'item_limit_reached']);
+            ->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
 
         $this->assertSame(2000, $this->list->items()->count());
         $this->assertSame(1, $this->list->fresh()->grouping_revision);
@@ -176,12 +176,12 @@ class StorePackingListItemTest extends ListApiTestCase
     public static function invalidNames(): array
     {
         return [
-            'なし' => [null, '持ち物名を入力してください。'],
-            '空白だけ' => [" \u{3000}", '持ち物名を入力してください。'],
-            '文字でない' => [1, '持ち物名を文字で入力してください。'],
-            '101文字' => [str_repeat('あ', 101), '持ち物名は100文字以内で入力してください。'],
-            '途中に改行' => ["歯\nブラシ", '持ち物名は改行せずに入力してください。'],
-            '途中にタブ' => ["歯\tブラシ", '持ち物名は改行せずに入力してください。'],
+            'なし' => [null, '項目名を入力してください。'],
+            '空白だけ' => [" \u{3000}", '項目名を入力してください。'],
+            '文字でない' => [1, '項目名を文字で入力してください。'],
+            '101文字' => [str_repeat('あ', 101), '項目名は100文字以内で入力してください。'],
+            '途中に改行' => ["歯\nブラシ", '項目名は改行せずに入力してください。'],
+            '途中にタブ' => ["歯\tブラシ", '項目名は改行せずに入力してください。'],
         ];
     }
 

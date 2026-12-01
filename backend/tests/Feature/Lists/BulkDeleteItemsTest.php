@@ -15,9 +15,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class BulkDeleteItemsTest extends ListApiTestCase
 {
-    private const MESSAGE = '削除する持ち物の情報が正しくありません。リストを読み直してください。';
+    private const MESSAGE = '削除する項目の情報が正しくありません。リストを読み直してください。';
 
-    private const EMPTY_MESSAGE = '削除する持ち物を選んでください。';
+    private const EMPTY_MESSAGE = '削除する項目を選んでください。';
 
     private User $user;
 

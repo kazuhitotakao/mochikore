@@ -142,7 +142,7 @@ class BulkAddItemsTest extends ListApiTestCase
 
         $this->bulk(['saved_item_ids' => [$this->milk->id, $this->egg->id], 'base_revision' => 3])
             ->assertUnprocessable()
-            ->assertExactJson(['message' => '1つのリストに入れられる持ち物は2,000件までです。', 'code' => 'item_limit_reached']);
+            ->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
 
         $this->assertSame(1999, $this->list->items()->count());
         $this->assertSame(3, $this->list->fresh()->grouping_revision);

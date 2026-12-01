@@ -1723,7 +1723,7 @@ export function ListDetail({
     }
     const groupNote =
       groupCount > 0 ? `グループ（${groupCount}件）も削除します。` : "";
-    return `選んだ持ち物（${itemCount}件）を削除しますか？元に戻せません。${groupNote}`;
+    return `選んだ項目（${itemCount}件）を削除しますか？元に戻せません。${groupNote}`;
   }
 
   // 削除の入口が違っても、API-38の結果と公開状態を同じように反映する。復元候補は増やさない（D-100）。
@@ -1831,7 +1831,7 @@ export function ListDetail({
     const count = swipeDeleteItemIds.length;
     return count === 0
       ? `「${swipeDeleteGroup.name}」を削除しますか？元に戻せません。`
-      : `「${swipeDeleteGroup.name}」と中の持ち物（${count}件）を削除しますか？元に戻せません。`;
+      : `「${swipeDeleteGroup.name}」と中の項目（${count}件）を削除しますか？元に戻せません。`;
   }
 
   async function handleSwipeGroupDelete() {
@@ -2018,7 +2018,7 @@ export function ListDetail({
         {!frame.collapsed && !selecting && (
           <button
             type="button"
-            aria-label={`${meta.title}に持ち物を追加`}
+            aria-label={`${meta.title}に項目を追加`}
             onClick={(event) => addItemRow.current?.openFromButton(event)}
             className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
@@ -2059,7 +2059,7 @@ export function ListDetail({
             <div className="pointer-events-none absolute right-5 bottom-full mb-3">
               <button
                 type="button"
-                aria-label="持ち物を追加"
+                aria-label="項目を追加"
                 onClick={(event) => addItemRow.current?.openFromButton(event)}
                 className="pointer-events-auto add-button"
               >
@@ -2151,7 +2151,7 @@ export function ListDetail({
                       onCheckedItemsDeleted={(itemIds, result) =>
                         handleBulkDeleted(itemIds, [], result)
                       }
-                      // D-142：「持ち物を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
+                      // D-142：「項目を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
                       allItemIds={items.map((item) => item.id)}
                       allGroupIds={groups.map((group) => group.id)}
                       onAllDeleted={handleBulkDeleted}
@@ -2334,7 +2334,7 @@ export function ListDetail({
           </div>
 
           {/* D-134（利用者の指示）：SC-07 では、一覧の下から画面の下までの空きを押しても追加欄を開く
-              （iPhone のリマインダーと同じ）。何も描かない。キーボード・読み上げは一覧の下の「持ち物を追加」を使う。
+              （iPhone のリマインダーと同じ）。何も描かない。キーボード・読み上げは一覧の下の「項目を追加」を使う。
               下の帯（約50px）と右下の「＋」（D-154）・iPhone の下の余白に、一覧の最後と開いた追加欄が隠れないよう、
               空きの高さを最低96pxとる（パソコンでいちばん下までスクロールしても、追加欄の下を「＋」の上まで空けられる） */}
           {!combined && !selecting && (
@@ -2592,7 +2592,7 @@ export function ListDetail({
 // V-10・V-17：並べ替えの送信が正しくないのは、ほかの画面で持ち物やグループが変わったときなので、読み直しを案内する
 function reorderErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
-    return "並べ替える持ち物の情報が正しくありません。リストを読み直してください。";
+    return "並べ替える項目の情報が正しくありません。リストを読み直してください。";
   }
 
   return NETWORK_ERROR_MESSAGE;
@@ -2647,7 +2647,7 @@ function groupCheckErrorMessage(error: unknown): string {
     // V-23：空グループに持ち物が入った場合は、確定した項目別の文言を保つ。
     return (
       error.errors.is_checked?.[0] ??
-      "チェックする持ち物の情報が正しくありません。リストを読み直してください。"
+      "チェックする項目の情報が正しくありません。リストを読み直してください。"
     );
   }
 

@@ -413,12 +413,12 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
       <div className="flex flex-col">
         {unsavedRows}
         {/* D-134（利用者の指示）：最後の持ち物の下に、何も描かない1行分の空きを必ず残し、押すと追加欄を開く。
-            キーボード・読み上げでは「持ち物を追加」のボタンとして使え、カーソルが来たときだけ枠を出す */}
+            キーボード・読み上げでは「項目を追加」のボタンとして使え、カーソルが来たときだけ枠を出す */}
         <button
           ref={zoneRef}
           type="button"
           onClick={openFromTap}
-          aria-label="持ち物を追加"
+          aria-label="項目を追加"
           className="block min-h-11 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand large:min-h-13 xlarge:min-h-15"
         />
         {bottomRow}
@@ -435,10 +435,10 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
         // 入力中に帯と「＋」を隠し、位置は keepAboveKeyboard が決める
         className="flex scroll-mb-44 flex-col gap-1 border-b border-line-soft pointer-coarse:scroll-mb-2"
         role="group"
-        aria-label="持ち物の追加"
+        aria-label="項目の追加"
       >
         <label htmlFor={nameId} className="sr-only">
-          持ち物名
+          項目名
         </label>
         <p id={hintId} className="sr-only">
           Enter、または入力欄の外を押すと保存します。空のままEnterかEscで閉じます。メモは任意で、名前と一緒に保存します。
@@ -453,7 +453,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
               type="checkbox"
               disabled
               checked={false}
-              aria-label="新しい持ち物（保存前）"
+              aria-label="新しい項目（保存前）"
               className="size-5 shrink-0 large:size-6 xlarge:size-7"
             />
           </span>
@@ -462,7 +462,7 @@ export function AddItemRow({ ref, listId, onAdded, pinned, trailing }: Props) {
             ref={inputRef}
             id={nameId}
             value={name}
-            placeholder="持ち物を追加…"
+            placeholder="項目を追加…"
             enterKeyHint="enter"
             aria-invalid={Boolean(error) && errorField === "name"}
             aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
