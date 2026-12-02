@@ -89,9 +89,25 @@ type Props = {
 
 type Confirming = "reset-checks" | "delete-checked" | "delete-all" | null;
 
-// 確認で「キャンセル」を押した後に、カーソルを戻す「…」の項目
+// 確認で「キャンセル」を押した後や、メニューの中身を切り替えた後に、カーソルを移す「…」の項目
 type MenuItemKey =
-  "public" | "refresh" | "reset-checks" | "delete-checked" | "delete-all";
+  | "public"
+  | "refresh"
+  | "reset-checks"
+  | "delete-checked"
+  | "delete-all"
+  | "share-publish"
+  | "share-back";
+
+// D-169：「…」の中身。「共有・公開」を押すと、同じ枠の中身がその詳細に切り替わる
+type MenuPage = "main" | "share";
+
+// D-169：「共有・公開」の詳細メニューの中にある項目。確認の「キャンセル」で戻るときは、詳細メニューを開いて戻す
+const SHARE_PAGE_ITEMS: readonly MenuItemKey[] = [
+  "public",
+  "refresh",
+  "share-back",
+];
 
 // SC-07-4「…」メニュー
 export function ListMenu({
@@ -133,6 +149,7 @@ export function ListMenu({
   const menuId = useId();
   const collaborativeNoteId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPage, setMenuPage] = useState<MenuPage>("main");
   const menuContainer = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuContainer, menuOpen, closeMenu);
@@ -165,7 +182,8 @@ export function ListMenu({
       : null;
 
   // 確認（子の ConfirmDialog）が閉じてから項目へカーソルを移す。子の effect が先に動くので、
-  // 確認を開いている間（後ろの画面を操作できない間）に移そうとして失敗することはない
+  // 確認を開いている間（後ろの画面を操作できない間）に移そうとして失敗することはない。
+  // D-169：メニューの中身を切り替えたときも、押したボタンが消えるので、切り替えた先の項目へ移す
   useEffect(() => {
     const item = focusAfterReopen.current;
     if (!menuOpen || !item) return;
@@ -173,7 +191,7 @@ export function ListMenu({
     menuContainer.current
       ?.querySelector<HTMLElement>(`[data-menu-item="${item}"]`)
       ?.focus();
-  }, [menuOpen]);
+  }, [menuOpen, menuPage]);
 
   // 「リンクで共有」「共同編集」「テキストでコピー」を閉じた後は、「…」のボタンへカーソルを戻す（開いた元の操作へ戻れるように）
   useEffect(() => {
@@ -193,9 +211,18 @@ export function ListMenu({
 
   // SC-07-4（利用者の指示）：「…」から開いた確認で「キャンセル」を押したら（Esc・外枠も同じ）、
   // 「…」を開いたまま戻し、続けて別の操作を選べるようにする。押した項目へカーソルを戻す（D-73）
+  // D-169：詳細メニュー（「共有・公開」）の項目なら、詳細メニューを開いて戻す
   function reopenMenu(item: MenuItemKey) {
     focusAfterReopen.current = item;
+    setMenuPage(SHARE_PAGE_ITEMS.includes(item) ? "share" : "main");
     setMenuOpen(true);
+  }
+
+  // D-169：メニューの中身を切り替える。押したボタンは消えるので、切り替えた先の対になるボタンへカーソルを移す
+  function showMenuPage(page: MenuPage) {
+    focusAfterReopen.current =
+      page === "share" ? "share-back" : "share-publish";
+    setMenuPage(page);
   }
 
   function openConfirm(kind: Exclude<Confirming, null>) {
@@ -330,6 +357,162 @@ export function ListMenu({
       `グループ（${allDeleteTarget.groupIds.length}件）`,
   ].filter(Boolean);
 
+  // D-169（利用者の選んだ案）：「共有・公開」の右端に、中の操作の今の状態をまとめて出す（開かなくても分かるように）。
+  // 公開とリンクで共有は両方使えるので並べる。共同編集中は公開・リンクで共有を使えないので、人数か「招待中」だけになる。
+  // 運営が非公開にしたリストはリンクが開けないので「共有中」を出さない（D-114・D-48）
+  const shareStatus = [
+    isPublic && "公開中",
+    shareToken !== null && !shareDisabled && "共有中",
+    collaborative && (memberCount > 0 ? `${memberCount + 1}人` : "招待中"),
+  ]
+    .filter(Boolean)
+    .join("・");
+
+  // SC-07-4・D-119：招待した人と同じリストを一緒に編集する。メンバーには顔ぶれだけを見せる。
+  // 人数は所有者を入れて数え、「リンクで共有」の「共有中」と同じ位置に出す。
+  // 所有者は「共有・公開」の中、メンバーは「…」に直接置く（D-169）
+  const collaborationItem = (
+    <li>
+      <button
+        type="button"
+        onClick={() => {
+          setMenuOpen(false);
+          setCollaborating(true);
+        }}
+        className={MENU_ITEM}
+      >
+        <MenuLabel icon="people">共同編集</MenuLabel>
+        {collaborative && (
+          <span className="mr-1 ml-auto text-sm text-brand">
+            {memberCount > 0 ? `${memberCount + 1}人` : "招待中"}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+
+  // D-169（利用者の指示）：「共有・公開」の詳細メニュー。「…」と同じ枠の中身を入れ替えて出す（iPhone の設定と同じ形）。
+  // いちばん上の「‹ 共有・公開」で元のメニューに戻る。所有者だけ（メンバーは公開・リンクで共有を使えない）
+  const sharePage = (
+    <>
+      <MenuSection>
+        <li>
+          <button
+            type="button"
+            aria-label="「共有・公開」から戻る"
+            data-menu-item="share-back"
+            onClick={() => showMenuPage("main")}
+            className={`${MENU_ITEM} font-bold`}
+          >
+            <Icon name="chevron" className="size-5 rotate-90 text-muted" />
+            <span>共有・公開</span>
+          </button>
+        </li>
+      </MenuSection>
+      <MenuSection divided>
+        {/* SC-07-4（利用者の指示）：リストをシンプルに見せるため、公開の切り替えはここに置く。
+            SC-06 と同じオン・オフの形と動き（D-73・D-85）。公開にするときは閉じてから確認を出す（D-42） */}
+        <li>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isPublic}
+            aria-describedby={
+              collaborative ? collaborativeNoteId : publishDescribedBy
+            }
+            disabled={publishDisabled || collaborative}
+            data-menu-item="public"
+            onClick={() => {
+              setMenuOpen(false);
+              visibility.toggle();
+            }}
+            className={MENU_ITEM}
+          >
+            <MenuLabel icon="public">リストを公開</MenuLabel>
+            <span className="ml-auto flex">
+              <SwitchIndicator on={isPublic} />
+            </span>
+          </button>
+        </li>
+        {/* D-136：公開しているのは公開した時点の内容。いつの内容かを右端に出し、今の内容で置き換えられる。
+            何が公開されているかは公開リスト詳細（SC-11）で確かめる */}
+        {isPublic && (
+          <>
+            <li>
+              <button
+                type="button"
+                aria-describedby={publishDescribedBy}
+                disabled={publishDisabled}
+                data-menu-item="refresh"
+                onClick={() => {
+                  setMenuOpen(false);
+                  visibility.requestRefresh();
+                }}
+                className={MENU_ITEM}
+              >
+                <MenuLabel icon="refresh">公開内容を更新</MenuLabel>
+                {publicUpdatedAt && (
+                  <span
+                    suppressHydrationWarning
+                    className="mr-1 ml-auto text-sm text-muted"
+                  >
+                    {publicContentLabel(publicUpdatedAt)}
+                  </span>
+                )}
+              </button>
+            </li>
+            <li>
+              <AppLink
+                href={publicPageHref}
+                prefetch={false}
+                className={MENU_ITEM}
+              >
+                <MenuLabel icon="view">公開ページを見る</MenuLabel>
+              </AppLink>
+            </li>
+          </>
+        )}
+        {/* SC-07-4・D-114：公開とは別に、リンクを知っている人だけに見せる。非公開のまま・0件でも使える */}
+        <li>
+          <button
+            type="button"
+            aria-describedby={
+              collaborative
+                ? collaborativeNoteId
+                : shareDisabled
+                  ? publishDescribedBy
+                  : undefined
+            }
+            disabled={shareDisabled || collaborative}
+            onClick={() => {
+              setMenuOpen(false);
+              setSharing(true);
+            }}
+            className={MENU_ITEM}
+          >
+            <MenuLabel icon="link">リンクで共有</MenuLabel>
+            {/* D-114（利用者の指示）：ダイアログを開かなくても共有中か分かるよう、行の右端に出す。
+                運営が非公開にしたリストはリンクが開けなくなるので出さない（D-48）。
+                公開のスイッチの右端は丸く、端をそろえると文字が右に出て見えるので、4px内側に置く（利用者の指示） */}
+            {shareToken !== null && !shareDisabled && (
+              <span className="mr-1 ml-auto text-sm text-brand">共有中</span>
+            )}
+          </button>
+        </li>
+        {collaborationItem}
+        {/* 押せない理由を、メニューの中で文字でも伝える */}
+        {collaborative && (
+          <li
+            id={collaborativeNoteId}
+            className="px-4 pt-1 pb-2 text-sm text-muted"
+          >
+            共同編集中は、公開・リンクで共有を使えません。
+          </li>
+        )}
+      </MenuSection>
+    </>
+  );
+
   return (
     <div ref={menuContainer} className="relative">
       <button
@@ -340,15 +523,19 @@ export function ListMenu({
         aria-expanded={menuOpen}
         aria-controls={menuId}
         disabled={sending}
-        onClick={() => setMenuOpen((open) => !open)}
+        onClick={() => {
+          // D-169：開くときはいつも元のメニューから始める
+          setMenuPage("main");
+          setMenuOpen((open) => !open);
+        }}
         // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）
         className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted press hover:bg-sunken disabled:opacity-50"
       >
         …
       </button>
 
-      {/* SC-07-4（利用者の指示）：操作の種類ごとに、編集・整理｜公開・共有｜チェックと持ち物の削除の
-          3つに線で区切る。リストの複製・削除は自分のリスト一覧（SC-05）のカードの「…」で行う（D-120）。
+      {/* SC-07-4（利用者の指示）：操作の種類ごとに、編集・整理｜共有・公開とテキストでコピー｜文字の大きさ｜チェックと持ち物の削除の
+          まとまりに線で区切る。リストの複製・削除は自分のリスト一覧（SC-05）のカードの「…」で行う（D-120）。
           項目ごとに同じ形のアイコンを付け、削除の操作は赤で示す。押せる高さは44px（D-73）。
           画面の高さに収まらないときは、メニューの中だけを動かす。
           一覧の上の「チェック済みを表示」（前面に出している）より手前に重ねる */}
@@ -357,260 +544,175 @@ export function ListMenu({
           id={menuId}
           className="absolute right-0 z-30 mt-1 flex max-h-[calc(100dvh-6rem)] w-72 flex-col overflow-y-auto overscroll-contain menu py-1"
         >
-          {/* ① 編集・整理 */}
-          <MenuSection>
-            {/* D-119：リスト名・説明・カテゴリーの編集は所有者だけ */}
-            {isOwner && (
-              <li>
-                <AppLink href={editHref} prefetch={false} className={MENU_ITEM}>
-                  <MenuLabel icon="edit">リストを編集</MenuLabel>
-                </AppLink>
-              </li>
-            )}
-            <li>
-              <button
-                type="button"
-                onClick={openGrouping}
-                disabled={saving}
-                className={MENU_ITEM}
-              >
-                <MenuLabel icon="group">グループを整理</MenuLabel>
-              </button>
-            </li>
-            {/* SC-07-21・D-118：選んだ持ち物を自分の別のリストへコピー・移動する。選ぶ表示は「選んで削除」と同じ */}
-            <li>
-              <button
-                type="button"
-                aria-describedby={
-                  transferDisabled ? publishDescribedBy : undefined
-                }
-                disabled={saving || transferDisabled || !canSelectToTransfer}
-                onClick={() => {
-                  setMenuOpen(false);
-                  onSelectToTransfer();
-                }}
-                className={MENU_ITEM}
-              >
-                <MenuLabel icon="transfer">選んでコピー・移動</MenuLabel>
-              </button>
-            </li>
-          </MenuSection>
-          {/* ② 公開・共有 */}
-          <MenuSection divided>
-            {/* SC-07-4（利用者の指示）：リストをシンプルに見せるため、公開の切り替えはここに置く。
-                SC-06 と同じオン・オフの形と動き（D-73・D-85）。公開にするときは閉じてから確認を出す（D-42） */}
-            {isOwner && (
-              <>
+          {menuPage === "share" && isOwner ? (
+            sharePage
+          ) : (
+            <>
+              {/* ① 編集・整理 */}
+              <MenuSection>
+                {/* D-119：リスト名・説明・カテゴリーの編集は所有者だけ */}
+                {isOwner && (
+                  <li>
+                    <AppLink
+                      href={editHref}
+                      prefetch={false}
+                      className={MENU_ITEM}
+                    >
+                      <MenuLabel icon="edit">リストを編集</MenuLabel>
+                    </AppLink>
+                  </li>
+                )}
                 <li>
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={isPublic}
+                    onClick={openGrouping}
+                    disabled={saving}
+                    className={MENU_ITEM}
+                  >
+                    <MenuLabel icon="group">グループを整理</MenuLabel>
+                  </button>
+                </li>
+                {/* SC-07-21・D-118：選んだ持ち物を自分の別のリストへコピー・移動する。選ぶ表示は「選んで削除」と同じ */}
+                <li>
+                  <button
+                    type="button"
                     aria-describedby={
-                      collaborative ? collaborativeNoteId : publishDescribedBy
+                      transferDisabled ? publishDescribedBy : undefined
                     }
-                    disabled={publishDisabled || collaborative}
-                    data-menu-item="public"
+                    disabled={
+                      saving || transferDisabled || !canSelectToTransfer
+                    }
                     onClick={() => {
                       setMenuOpen(false);
-                      visibility.toggle();
+                      onSelectToTransfer();
                     }}
                     className={MENU_ITEM}
                   >
-                    <MenuLabel icon="public">リストを公開</MenuLabel>
-                    <span className="ml-auto flex">
-                      <SwitchIndicator on={isPublic} />
-                    </span>
+                    <MenuLabel icon="transfer">選んでコピー・移動</MenuLabel>
                   </button>
                 </li>
-                {/* D-136：公開しているのは公開した時点の内容。いつの内容かを右端に出し、今の内容で置き換えられる。
-                    何が公開されているかは公開リスト詳細（SC-11）で確かめる */}
-                {isPublic && (
-                  <>
-                    <li>
-                      <button
-                        type="button"
-                        aria-describedby={publishDescribedBy}
-                        disabled={publishDisabled}
-                        data-menu-item="refresh"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          visibility.requestRefresh();
-                        }}
-                        className={MENU_ITEM}
-                      >
-                        <MenuLabel icon="refresh">公開内容を更新</MenuLabel>
-                        {publicUpdatedAt && (
-                          <span
-                            suppressHydrationWarning
-                            className="mr-1 ml-auto text-sm text-muted"
-                          >
-                            {publicContentLabel(publicUpdatedAt)}
+              </MenuSection>
+              {/* ② 公開・共有。D-169（利用者の指示）：公開・共有の5つの操作は「共有・公開」の詳細メニューにまとめ、
+              テキストでコピーはここに直接置く。共同編集のメンバーは公開・リンクで共有を使えないので、「共同編集」を直接置く */}
+              <MenuSection divided>
+                {isOwner && (
+                  <li>
+                    <button
+                      type="button"
+                      data-menu-item="share-publish"
+                      onClick={() => showMenuPage("share")}
+                      className={MENU_ITEM}
+                    >
+                      <MenuLabel icon="share">共有・公開</MenuLabel>
+                      {/* D-169（利用者の選んだ案）：開かなくても今の状態が分かるよう、公開中・共有中・共同編集の人数を右端に出す */}
+                      <span className="ml-auto flex items-center gap-1">
+                        {shareStatus && (
+                          <span className="text-sm text-brand">
+                            {shareStatus}
                           </span>
                         )}
-                      </button>
-                    </li>
-                    <li>
-                      <AppLink
-                        href={publicPageHref}
-                        prefetch={false}
-                        className={MENU_ITEM}
-                      >
-                        <MenuLabel icon="view">公開ページを見る</MenuLabel>
-                      </AppLink>
-                    </li>
-                  </>
+                        <Icon
+                          name="chevron"
+                          className="size-5 -rotate-90 text-muted"
+                        />
+                      </span>
+                    </button>
+                  </li>
                 )}
-                {/* SC-07-4・D-114：公開とは別に、リンクを知っている人だけに見せる。非公開のまま・0件でも使える */}
+                {/* SC-07-4・D-160（利用者の指示）：リストの中身を文字にして、LINE・メモ帳などへ貼る。
+                リンクと違って中身を渡すだけなので、メンバー・共同編集中・運営が非公開にしたリストでも使える */}
                 <li>
                   <button
                     type="button"
-                    aria-describedby={
-                      collaborative
-                        ? collaborativeNoteId
-                        : shareDisabled
-                          ? publishDescribedBy
-                          : undefined
-                    }
-                    disabled={shareDisabled || collaborative}
+                    disabled={!canExportText}
                     onClick={() => {
                       setMenuOpen(false);
-                      setSharing(true);
+                      setExporting(true);
                     }}
                     className={MENU_ITEM}
                   >
-                    <MenuLabel icon="link">リンクで共有</MenuLabel>
-                    {/* D-114（利用者の指示）：ダイアログを開かなくても共有中か分かるよう、行の右端に出す。
-                    運営が非公開にしたリストはリンクが開けなくなるので出さない（D-48）。
-                    公開のスイッチの右端は丸く、端をそろえると文字が右に出て見えるので、4px内側に置く（利用者の指示） */}
-                    {shareToken !== null && !shareDisabled && (
-                      <span className="mr-1 ml-auto text-sm text-brand">
-                        共有中
-                      </span>
-                    )}
+                    <MenuLabel icon="copy">テキストでコピー</MenuLabel>
                   </button>
                 </li>
-              </>
-            )}
-            {/* SC-07-4・D-160（利用者の指示）：リストの中身を文字にして、LINE・メモ帳などへ貼る。
-                リンクと違って中身を渡すだけなので、メンバー・共同編集中・運営が非公開にしたリストでも使える */}
-            <li>
-              <button
-                type="button"
-                disabled={!canExportText}
-                onClick={() => {
-                  setMenuOpen(false);
-                  setExporting(true);
-                }}
-                className={MENU_ITEM}
-              >
-                <MenuLabel icon="copy">テキストでコピー</MenuLabel>
-              </button>
-            </li>
-            {/* SC-07-4・D-119：招待した人と同じリストを一緒に編集する。メンバーには顔ぶれだけを見せる。
-                人数は所有者を入れて数え、「リンクで共有」の「共有中」と同じ位置に出す */}
-            <li>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setCollaborating(true);
-                }}
-                className={MENU_ITEM}
-              >
-                <MenuLabel icon="people">共同編集</MenuLabel>
-                {collaborative && (
-                  <span className="mr-1 ml-auto text-sm text-brand">
-                    {memberCount > 0 ? `${memberCount + 1}人` : "招待中"}
-                  </span>
-                )}
-              </button>
-            </li>
-            {/* 押せない理由を、メニューの中で文字でも伝える */}
-            {isOwner && collaborative && (
-              <li
-                id={collaborativeNoteId}
-                className="px-4 pt-1 pb-2 text-sm text-muted"
-              >
-                共同編集中は、公開・リンクで共有を使えません。
-              </li>
-            )}
-          </MenuSection>
-          {/* D-157（利用者の指示）：文字の大きさ。この端末の全部のリスト（まとめ表示は別、D-153）に効き、押した瞬間に変わる。
+                {!isOwner && collaborationItem}
+              </MenuSection>
+              {/* D-157（利用者の指示）：文字の大きさ。この端末の全部のリスト（まとめ表示は別、D-153）に効き、押した瞬間に変わる。
               「項目を全部削除」をいちばん下に保つ（D-142）ため、削除のまとまりの上に置く */}
-          <MenuSection divided>
-            <TextSizeMenuRow target="list" />
-          </MenuSection>
-          {/* ③ チェック操作・持ち物の削除 */}
-          <MenuSection divided>
-            <li>
-              <button
-                type="button"
-                onClick={() => openConfirm("reset-checks")}
-                disabled={saving}
-                data-menu-item="reset-checks"
-                className={MENU_ITEM}
-              >
-                <MenuLabel icon="reset">チェックを全部外す</MenuLabel>
-              </button>
-            </li>
-            {/* SC-07-4（利用者の指示）：チェック済みが0件のときは出さない。項目が減り、メニューが短くなる */}
-            {checkedItemIds.length > 0 && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCheckedDeleteIds([...checkedItemIds]);
-                    openConfirm("delete-checked");
-                  }}
-                  disabled={saving || visibility.sending}
-                  data-menu-item="delete-checked"
-                  className={`${MENU_ITEM} text-danger`}
-                >
-                  <MenuLabel icon="trash" danger>
-                    チェック済みを削除（{checkedItemIds.length}件）
-                  </MenuLabel>
-                </button>
-              </li>
-            )}
-            <li>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onSelectToDelete();
-                }}
-                disabled={saving || !canSelectToDelete}
-                className={`${MENU_ITEM} text-danger`}
-              >
-                <MenuLabel icon="select" danger>
-                  選んで削除
-                </MenuLabel>
-              </button>
-            </li>
-            {/* D-142（利用者の指示）：持ち物とグループを全部消す。消すものがあるときだけ出し、「選んで削除」の下（いちばん下）に置く */}
-            {(allItemIds.length > 0 || allGroupIds.length > 0) && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAllDeleteTarget({
-                      itemIds: [...allItemIds],
-                      groupIds: [...allGroupIds],
-                    });
-                    openConfirm("delete-all");
-                  }}
-                  disabled={saving || visibility.sending}
-                  data-menu-item="delete-all"
-                  className={`${MENU_ITEM} text-danger`}
-                >
-                  <MenuLabel icon="trash" danger>
-                    項目を全部削除
-                  </MenuLabel>
-                </button>
-              </li>
-            )}
-          </MenuSection>
+              <MenuSection divided>
+                <TextSizeMenuRow target="list" />
+              </MenuSection>
+              {/* ③ チェック操作・持ち物の削除 */}
+              <MenuSection divided>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => openConfirm("reset-checks")}
+                    disabled={saving}
+                    data-menu-item="reset-checks"
+                    className={MENU_ITEM}
+                  >
+                    <MenuLabel icon="reset">チェックを全部外す</MenuLabel>
+                  </button>
+                </li>
+                {/* SC-07-4（利用者の指示）：チェック済みが0件のときは出さない。項目が減り、メニューが短くなる */}
+                {checkedItemIds.length > 0 && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCheckedDeleteIds([...checkedItemIds]);
+                        openConfirm("delete-checked");
+                      }}
+                      disabled={saving || visibility.sending}
+                      data-menu-item="delete-checked"
+                      className={`${MENU_ITEM} text-danger`}
+                    >
+                      <MenuLabel icon="trash" danger>
+                        チェック済みを削除（{checkedItemIds.length}件）
+                      </MenuLabel>
+                    </button>
+                  </li>
+                )}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onSelectToDelete();
+                    }}
+                    disabled={saving || !canSelectToDelete}
+                    className={`${MENU_ITEM} text-danger`}
+                  >
+                    <MenuLabel icon="select" danger>
+                      選んで削除
+                    </MenuLabel>
+                  </button>
+                </li>
+                {/* D-142（利用者の指示）：持ち物とグループを全部消す。消すものがあるときだけ出し、「選んで削除」の下（いちばん下）に置く */}
+                {(allItemIds.length > 0 || allGroupIds.length > 0) && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAllDeleteTarget({
+                          itemIds: [...allItemIds],
+                          groupIds: [...allGroupIds],
+                        });
+                        openConfirm("delete-all");
+                      }}
+                      disabled={saving || visibility.sending}
+                      data-menu-item="delete-all"
+                      className={`${MENU_ITEM} text-danger`}
+                    >
+                      <MenuLabel icon="trash" danger>
+                        項目を全部削除
+                      </MenuLabel>
+                    </button>
+                  </li>
+                )}
+              </MenuSection>
+            </>
+          )}
         </div>
       )}
 
