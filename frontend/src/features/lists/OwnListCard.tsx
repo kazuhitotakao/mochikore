@@ -1,5 +1,7 @@
 "use client";
 
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -38,6 +40,10 @@ type Props = {
   combineChoices: PackingListSummary[] | null;
   // まとめ表示がすでに10件あるか。ダイアログを開いた時点で案内する
   combinedLimitReached: boolean;
+  // D-170：「手動で並べ替え」のときだけ、カードを押したまま上下に動かして並べ替えられる
+  sortable: boolean;
+  // D-170：カードの右下に出す日付。作成日の並び順では作成日、それ以外は更新日
+  showCreatedDate: boolean;
 };
 
 // カードと中のリンクの角丸（globals.css の card と同じ）。左スワイプで出す赤い「削除」の角もそろえる
@@ -58,6 +64,8 @@ export function OwnListCard({
   onDuplicated,
   combineChoices,
   combinedLimitReached,
+  sortable,
+  showCreatedDate,
 }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -78,19 +86,41 @@ export function OwnListCard({
   // 「…」を開き直したときにカーソルを移す項目。描画に使わないので ref に置く
   const focusAfterReopen = useRef<MenuItemKey | null>(null);
   const focusAfterDuplicate = useRef(false);
-  // 「…」を開いている間・確認や複製のダイアログを出している間は横に引かない
+  // 「…」を開いている間・確認や複製のダイアログを出している間は、並べ替えも横に引くこともしない
+  const busy =
+    menuOpen || confirming !== null || duplicating || combining || sending;
+  // D-170：カードそのものを持ち手にする（SC-07 の項目の行と同じ）。キーボードはカードにカーソルがあるときだけ持ち上げ、
+  // 中のリンク・「…」での Enter・スペースキーは、それぞれの操作に使う
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: list.id,
+    disabled: !sortable || busy,
+    attributes: {
+      role: "listitem",
+      roleDescription: "並べ替えできるリスト",
+    },
+  });
+  const setCardRef = useCallback(
+    (node: HTMLLIElement | null) => {
+      setNodeRef(node);
+      setActivatorNodeRef(node);
+    },
+    [setNodeRef, setActivatorNodeRef],
+  );
   const swipeContainer = useRef<HTMLDivElement>(null);
   const swipe = useSwipeToDelete({
     container: swipeContainer,
-    disabled:
-      !list.is_owner ||
-      menuOpen ||
-      confirming !== null ||
-      duplicating ||
-      combining ||
-      sending,
-    // SC-05 は並べ替えがないので、押してから少し間をおいて引いても横に動かす
-    dragOnHold: false,
+    disabled: !list.is_owner || busy,
+    // D-170：自分で並べた順では、SC-07 と同じく0.1秒押してから動かすと並べ替えにする。
+    // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
+    dragOnHold: sortable,
     open: swipeOpen,
     onOpenChange: onSwipeOpenChange,
     // 長く引いて離したときも、消す前に確認する（グループの見出しと同じ、D-105）
@@ -167,7 +197,15 @@ export function OwnListCard({
   }
 
   return (
-    <li>
+    <li
+      ref={setCardRef}
+      // 並べ替えられるときだけ、カードにカーソルを置けるようにし、持ち上げる操作を受ける
+      {...(sortable ? { ...attributes, ...listeners } : {})}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      // D-170：動かしている間は、ほかのカードより手前に出して影を付ける。
+      // 長押しで動かすので、iPhone のリンクのプレビューと文字の選択を出さない
+      className={`${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${sortable ? "select-none [-webkit-touch-callout:none]" : ""} ${isDragging ? "relative z-20 shadow-md" : ""}`}
+    >
       {/* 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる */}
       <div
         ref={swipeContainer}
@@ -192,7 +230,7 @@ export function OwnListCard({
               : undefined
           }
           // D-151：押している間はカード全体の地を濃くする。スワイプで動かしている間は付けない
-          className={`relative card hover:border-line-strong ${swipe.swiping ? "" : "press-card"}`}
+          className={`relative card hover:border-line-strong ${swipe.swiping || isDragging ? "" : "press-card"}`}
         >
           {/* D-73：更新日をカードの右下に置くため、リンクを右端まで広げ、「…」は右上に重ねる。
               「…」の下に入る名前と説明文は右を空け、今までと同じ幅で折り返す。
@@ -233,7 +271,9 @@ export function OwnListCard({
               )}
               {/* D-73：印と同じ行に入らないときは、次の行の右端に回る */}
               <span className="ml-auto">
-                更新 {formatDate(list.updated_at)}
+                {showCreatedDate
+                  ? `作成 ${formatDate(list.created_at)}`
+                  : `更新 ${formatDate(list.updated_at)}`}
               </span>
             </span>
           </AppLink>

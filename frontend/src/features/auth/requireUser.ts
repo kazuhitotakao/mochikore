@@ -24,6 +24,8 @@ export async function requireUser(currentPath: string): Promise<User> {
 export async function readAsUser<T>(
   apiPath: string,
   currentPath: string,
+  // D-170：data だけでなく meta も読むとき（API-05 の並び順）
+  { includeMeta = false }: { includeMeta?: boolean } = {},
 ): Promise<T> {
   const next = encodeURIComponent(currentPath);
 
@@ -31,7 +33,10 @@ export async function readAsUser<T>(
 
   let failure: ApiError;
   try {
-    return await serverApi<T>(apiPath, { userActivity: true });
+    return await serverApi<T>(apiPath, {
+      userActivity: true,
+      includePagination: includeMeta,
+    });
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     failure = error;

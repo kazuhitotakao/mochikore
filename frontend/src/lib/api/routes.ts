@@ -46,6 +46,9 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "DELETE", path: /^\/lists\/\d+\/share-link$/ },
   // API-55：共同編集のメンバーに見せる表示名を変える（D-119）
   { method: "PATCH", path: /^\/me$/ },
+  // API-77・78・D-170：自分のリスト一覧の並び順を変える・自分で並べた順を保存する
+  { method: "PUT", path: /^\/me\/list-sort$/ },
+  { method: "PUT", path: /^\/me\/list-order$/ },
   // API-71・72・D-128：写真を載せる・削除する。読むとき（API-70）は Server Component から
   { method: "PUT", path: /^\/me\/avatar$/ },
   { method: "DELETE", path: /^\/me\/avatar$/ },

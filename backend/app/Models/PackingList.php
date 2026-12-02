@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ListSort;
 use Database\Factories\PackingListFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -137,6 +138,30 @@ class PackingList extends Model
         $query->where(fn (Builder $own) => $own
             ->where('user_id', $user->id)
             ->orWhereHas('members', fn (Builder $member) => $member->where('user_id', $user->id)));
+    }
+
+    /**
+     * D-170：自分のリスト一覧（API-05）の並び順にする。「自分で並べた順」の位置（sort_order）も一緒に読み、
+     * まだ並べていないリストは null にする。
+     *
+     * @param  Builder<$this>  $query
+     */
+    public function scopeInIndexOrder(Builder $query, User $user, ListSort $sort): void
+    {
+        $query->addSelect(['sort_order' => PackingListSortOrder::select('sort_order')
+            ->whereColumn('packing_list_id', 'packing_lists.id')
+            ->where('user_id', $user->id)]);
+
+        match ($sort) {
+            // D-24：同じ日時なら新しく作った順。古い順はその逆
+            ListSort::UpdatedNewest => $query->orderByDesc('updated_at')->orderByDesc('id'),
+            ListSort::UpdatedOldest => $query->orderBy('updated_at')->orderBy('id'),
+            ListSort::CreatedNewest => $query->orderByDesc('created_at')->orderByDesc('id'),
+            ListSort::CreatedOldest => $query->orderBy('created_at')->orderBy('id'),
+            // まだ並べていないリスト（null）を上に、更新が新しい順で出す（新しく作った・参加したリストが上に来る）。
+            // 並べたリストは位置の順。MySQL は昇順で null を先に並べる
+            ListSort::Custom => $query->orderBy('sort_order')->orderByDesc('updated_at')->orderByDesc('id'),
+        };
     }
 
     public function isOwnedBy(User $user): bool

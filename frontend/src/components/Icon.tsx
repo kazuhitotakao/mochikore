@@ -205,6 +205,15 @@ const PATHS = {
       <path d="M19.5 9h-10a5 5 0 0 0 0 10H13" />
     </>
   ),
+  // 上下の矢印：自分のリスト一覧の並び順を選ぶ（D-170）
+  sort: (
+    <>
+      <path d="M8 19V5M4.5 8.5 8 5l3.5 3.5" />
+      <path d="M16 5v14M12.5 15.5 16 19l3.5-3.5" />
+    </>
+  ),
+  // チェックの印：メニューで選んでいる並び順（D-170）
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;

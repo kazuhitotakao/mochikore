@@ -1,5 +1,17 @@
 "use client";
 
+import {
+  closestCenter,
+  DndContext,
+  type Announcements,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -9,6 +21,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useDragSensors } from "@/components/dragSensors";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import {
   CombinedViewCard,
@@ -19,15 +32,96 @@ import {
   MIN_COMBINED_LISTS,
 } from "@/features/combined-views/validation";
 import { clientApi } from "@/lib/api/client";
+import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { useReusedRender } from "@/lib/pageReuse";
-import type { CombinedView, PackingListSummary } from "@/types/api";
+import type {
+  CombinedView,
+  ListSort,
+  PackingListIndex,
+  PackingListSummary,
+} from "@/types/api";
+import { restrictToVerticalAxis } from "./itemSorting";
+import { ListSortMenu } from "./ListSortMenu";
+import { intoCustomOrder, sortLists, withPositions } from "./listSort";
 import { OwnListCard, type RemovedReason } from "./OwnListCard";
 
 // 02_画面配置 共通4：ほかの結果通知と同じく、5秒で消す
 const NOTICE_DURATION_MS = 5000;
 
+// D-170：カードを上下に動かすだけにする
+const DRAG_MODIFIERS = [restrictToVerticalAxis];
+
+// 画面読み上げで伝える文。dnd-kit の既定は英語なので、日本語にする
+const SCREEN_READER_INSTRUCTIONS = {
+  draggable:
+    "並べ替えるときは、リストのカードでスペースキーを押して持ち上げ、上下の矢印キーで動かし、スペースキーで置きます。Escキーでやめます。",
+};
+
+function listSortAnnouncements(lists: PackingListSummary[]): Announcements {
+  const nameOf = (id: number | string) =>
+    `「${lists.find((list) => list.id === id)?.title ?? ""}」`;
+  const placeOf = (id: number | string) =>
+    `${lists.findIndex((list) => list.id === id) + 1}番目`;
+  return {
+    onDragStart: ({ active }) => `${nameOf(active.id)}を持ち上げました。`,
+    onDragOver: ({ active, over }) =>
+      over
+        ? `${nameOf(active.id)}を${placeOf(over.id)}へ動かしています。`
+        : undefined,
+    onDragEnd: ({ active, over }) =>
+      over
+        ? `${nameOf(active.id)}を${placeOf(over.id)}に置きました。`
+        : `${nameOf(active.id)}を元の位置に戻しました。`,
+    onDragCancel: ({ active }) =>
+      `${nameOf(active.id)}の並べ替えをやめました。`,
+  };
+}
+
+/**
+ * D-170：マウスで動かした後のクリックを1回だけ止める。dnd-kit はクリックを React に届かないよう止めるが、
+ * カードはリンクなので、そのままだとブラウザが行き先を読み込み直してしまう（next/link の処理が動かないため）。
+ */
+function preventClickAfterDrag() {
+  const stop = (event: MouseEvent) => event.preventDefault();
+  window.addEventListener("click", stop, { capture: true, once: true });
+  // クリックにならなかった（指で動かした・カードの外で離した）ときは、次の操作を止めないよう外す
+  setTimeout(
+    () => window.removeEventListener("click", stop, { capture: true }),
+    100,
+  );
+}
+
+// D-170：本人が選んだ並び順と、そのときの並べた位置（リストのID → sort_order）
+type Arrangement = {
+  // 何番目の操作か。この操作を保存し終えてから読んだ一覧が届いたら、そちらを出す
+  gen: number;
+  listSort: ListSort;
+  positions: ReadonlyMap<number, number | null>;
+};
+
+/**
+ * D-170：届いた一覧に、選んだ並び順と並べた位置を当てて並べ直す。
+ * 操作の後に増えたリスト（作った・参加した）は、まだ並べていないリストとして扱う（API-05 と同じく、自分で並べた順では一番上）。
+ */
+function arrange(
+  lists: PackingListSummary[],
+  { listSort, positions }: Arrangement,
+): PackingListSummary[] {
+  return sortLists(
+    lists.map((list) => {
+      const sortOrder = positions.get(list.id) ?? null;
+      return list.sort_order === sortOrder
+        ? list
+        : { ...list, sort_order: sortOrder };
+    }),
+    listSort,
+  );
+}
+
 type Props = {
   lists: PackingListSummary[];
+  // D-170：本人が選んでいる並び順（API-05 の meta）。lists はこの順で届く
+  listSort: ListSort;
   // D-124：本人のまとめ表示（更新が新しい順）。0件なら一覧の上に何も足さない
   combinedViews: CombinedView[];
   // D-148：ページが描くたびに作る印。手元に残した画面を使い回したかを見分ける
@@ -43,6 +137,7 @@ type Props = {
  */
 export function OwnListIndex({
   lists: receivedLists,
+  listSort: receivedSort,
   combinedViews: receivedViews,
   renderId,
   children,
@@ -53,26 +148,55 @@ export function OwnListIndex({
   // 取り込む。router.refresh は手元に残したほかの画面（リストの内容など）も捨てるので使わない。
   // 読み直した結果は、そのとき出していた一覧（base）に対してだけ使い、削除などで読み直した新しい一覧が届いたらそちらを出す
   const reused = useReusedRender(renderId);
+  // D-170：並び順の切り替え・並べ替えは、保存を待たずに画面の並びを変える（D-146 と同じ）。
+  // 操作には番号（gen）を付け、それより前に読み始めた一覧が後から届いても、選んだ並びを上から当てて出す
+  // （画面を開いた直後に並び順を選ぶと、裏の読み直しが保存の前の並び順を返し、選んだ並びが戻ってしまった）
+  const arrangeCount = useRef(0);
+  const [arrangement, setArrangement] = useState<Arrangement | null>(null);
+  // 受け取った一覧（Server Component）が、何番の操作まで保存し終えてから読んだものか。
+  // 読み直しを頼んだときに requestedGen へ控え、新しい一覧が届いたらその一覧の番号にする
+  const [requestedGen, setRequestedGen] = useState(0);
+  const [received, setReceived] = useState({ lists: receivedLists, gen: 0 });
+  if (received.lists !== receivedLists) {
+    setReceived({ lists: receivedLists, gen: requestedGen });
+  }
   const [latest, setLatest] = useState<{
     base: PackingListSummary[];
+    gen: number;
     lists: PackingListSummary[];
+    listSort: ListSort;
     combinedViews: CombinedView[];
   } | null>(null);
-  const lists =
-    latest && latest.base === receivedLists ? latest.lists : receivedLists;
-  const combinedViews =
-    latest && latest.base === receivedLists
-      ? latest.combinedViews
-      : receivedViews;
-  // 読み直しを始める。出していた一覧（base）と、届く内容の約束を返す
-  const startRevalidate = useEffectEvent(() => ({
-    base: receivedLists,
-    // 画面を開いた操作なので、ログインの期限を延ばす（D-36）
-    request: Promise.all([
-      clientApi<PackingListSummary[]>("/lists", { userActivity: true }),
-      clientApi<CombinedView[]>("/combined-views", { userActivity: true }),
-    ]),
-  }));
+  const fresh = latest && latest.base === receivedLists ? latest : null;
+  const sourceLists = fresh ? fresh.lists : receivedLists;
+  const sourceSort = fresh ? fresh.listSort : receivedSort;
+  const sourceGen = fresh ? fresh.gen : received.gen;
+  const combinedViews = fresh ? fresh.combinedViews : receivedViews;
+  const arranged =
+    arrangement && arrangement.gen > sourceGen ? arrangement : null;
+  const lists = arranged ? arrange(sourceLists, arranged) : sourceLists;
+  const listSort = arranged ? arranged.listSort : sourceSort;
+  // 保存（API-77・78）は押した順に1つずつ送る（後の並べ替えが先に届いて、前の順で上書きされないように）
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  // 読み直しを始める。出していた一覧（base）と、届く内容の約束を返す。
+  // 並び順の保存の途中なら、終わってから読む（保存の前の並び順が届かないように）
+  const startRevalidate = useEffectEvent(() => {
+    const gen = arrangeCount.current;
+    return {
+      base: receivedLists,
+      gen,
+      request: saveQueue.current.then(() =>
+        Promise.all([
+          // 画面を開いた操作なので、ログインの期限を延ばす（D-36）
+          clientApi<PackingListIndex>("/lists", {
+            userActivity: true,
+            includeMeta: true,
+          }),
+          clientApi<CombinedView[]>("/combined-views", { userActivity: true }),
+        ]),
+      ),
+    };
+  });
   const handleRevalidateFailure = useEffectEvent((failure: unknown) => {
     // 通信の失敗では、出している一覧のままにする（自動では送り直さない）
     redirectIfAuthError(failure);
@@ -80,11 +204,17 @@ export function OwnListIndex({
   useEffect(() => {
     if (!reused) return;
     let cancelled = false;
-    const { base, request } = startRevalidate();
+    const { base, gen, request } = startRevalidate();
     request.then(
       ([freshLists, freshViews]) => {
         if (!cancelled)
-          setLatest({ base, lists: freshLists, combinedViews: freshViews });
+          setLatest({
+            base,
+            gen,
+            lists: freshLists.data,
+            listSort: freshLists.meta.list_sort,
+            combinedViews: freshViews,
+          });
       },
       (failure: unknown) => {
         if (!cancelled) handleRevalidateFailure(failure);
@@ -96,6 +226,7 @@ export function OwnListIndex({
   }, [reused]);
   const combinedHeadingId = useId();
   const listsHeadingId = useId();
+  const dndId = useId();
   // 削除したリスト。読み直しが届く前でも、すぐ一覧から外す
   const [removedIds, setRemovedIds] = useState<ReadonlySet<number>>(
     () => new Set(),
@@ -106,6 +237,9 @@ export function OwnListIndex({
   const [swipeOpenId, setSwipeOpenId] = useState<number | null>(null);
   const [swipeOpenViewId, setSwipeOpenViewId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // D-170：並び順・並べ替えを保存できなかった理由。次に並び順を変えるまで出す
+  const [sortError, setSortError] = useState<string | null>(null);
+  const sensors = useDragSensors(sortableKeyboardCoordinates);
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const viewListRef = useRef<HTMLUListElement>(null);
@@ -158,6 +292,16 @@ export function OwnListIndex({
     target?.focus();
   }, [removedViewIds]);
 
+  // D-170：Server Component に一覧を読み直させる。並び順の保存の途中なら、終わってから読む
+  // （保存の前の並び順が届いて、選んだ並びに戻らないように）
+  function refreshAfterSaves() {
+    const gen = arrangeCount.current;
+    saveQueue.current = saveQueue.current.then(() => {
+      setRequestedGen(gen);
+      router.refresh();
+    });
+  }
+
   function handleRemoved(listId: number, index: number, reason: RemovedReason) {
     focusAfterRemoval.current = index;
     setRemovedIds((current) => new Set(current).add(listId));
@@ -166,7 +310,7 @@ export function OwnListIndex({
     if (reason === "left") setNotice("リストから抜けました。");
     // 件数と、100件のときに押せない「新しいリスト」を読み直す。
     // まとめ表示に入れていたリストも外れる（D-124）ので、まとめ表示のカードも読み直す
-    router.refresh();
+    refreshAfterSaves();
   }
 
   function handleViewRemoved(
@@ -177,14 +321,80 @@ export function OwnListIndex({
     focusAfterViewRemoval.current = index;
     setRemovedViewIds((current) => new Set(current).add(viewId));
     if (reason === "deleted") setNotice("まとめ表示を削除しました。");
-    router.refresh();
+    refreshAfterSaves();
   }
 
   function handleDuplicated() {
     setNotice("リストを複製しました。");
-    // D-24・D-120：複製したリストは更新が一番新しいので、読み直すと一覧の一番上に出る
-    router.refresh();
+    // D-24・D-120・D-170：複製したリストは更新・作成が一番新しいので、読み直すと更新日・作成日の新しい順と
+    // 自分で並べた順（まだ並べていないリスト）では一覧の一番上に出る
+    refreshAfterSaves();
   }
+
+  // D-170：選んだ並び（並べた後の一覧）を画面に出し、裏で保存する。保存できなかったら、その操作の前の並びに戻して
+  // 理由を出す（後に別の操作をしていれば、そちらを残す）。自動では送り直さない（D-146 と同じ）
+  function applyArrangement(
+    listSort: ListSort,
+    ordered: PackingListSummary[],
+    path: string,
+    body: unknown,
+  ) {
+    const before = arranged;
+    const gen = ++arrangeCount.current;
+    setSortError(null);
+    setArrangement({
+      gen,
+      listSort,
+      positions: new Map(ordered.map((list) => [list.id, list.sort_order])),
+    });
+    saveQueue.current = saveQueue.current.then(async () => {
+      try {
+        await clientApi<void>(path, { method: "PUT", body });
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        setArrangement((now) => (now?.gen === gen ? before : now));
+        setSortError(
+          failure instanceof ApiError && failure.status === 422
+            ? "並び順を保存できませんでした。画面を読み直してください。"
+            : NETWORK_ERROR_MESSAGE,
+        );
+      }
+    });
+  }
+
+  // SC-05-11・D-170：並び順を選んだら、すぐ並べ直す（API-77）
+  function handleSortChange(next: ListSort) {
+    setSwipeOpenId(null);
+    applyArrangement(
+      next,
+      next === "custom" ? intoCustomOrder(lists) : sortLists(lists, next),
+      "/me/list-sort",
+      { list_sort: next },
+    );
+  }
+
+  // SC-05-4・D-170：自分で並べた順で、カードを動かして離したら、その順を保存する（API-78）
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    preventClickAfterDrag();
+    if (!over || active.id === over.id) return;
+    const from = shownLists.findIndex((list) => list.id === active.id);
+    const to = shownLists.findIndex((list) => list.id === over.id);
+    if (from < 0 || to < 0) return;
+    const ordered = withPositions(arrayMove(shownLists, from, to));
+    applyArrangement("custom", ordered, "/me/list-order", {
+      list_ids: ordered.map((list) => list.id),
+    });
+  }
+
+  // D-170：並べ替えられるのは自分で並べた順のときだけ。並び順は2件以上のときだけ選べる
+  const sortable = listSort === "custom" && shownLists.length >= 2;
+  const sortMenu =
+    shownLists.length >= 2 ? (
+      // 押せる範囲（44px）は保ったまま、見出しの行の高さを広げない
+      <div className="-my-3">
+        <ListSortMenu sort={listSort} onChange={handleSortChange} />
+      </div>
+    ) : null;
 
   const listCards =
     shownLists.length === 0 ? (
@@ -193,25 +403,48 @@ export function OwnListIndex({
         リストはまだありません。
       </p>
     ) : (
-      // D-24：更新が新しい順で届く。同じ名前のリストも1件ずつ出す
-      <ul ref={listRef} className="flex flex-col gap-3">
-        {shownLists.map((list, index) => (
-          <OwnListCard
-            key={list.id}
-            list={list}
-            swipeOpen={swipeOpenId === list.id}
-            onSwipeOpenChange={(open) =>
-              setSwipeOpenId((current) =>
-                open ? list.id : current === list.id ? null : current,
-              )
-            }
-            onRemoved={(reason) => handleRemoved(list.id, index, reason)}
-            onDuplicated={handleDuplicated}
-            combineChoices={combineChoices}
-            combinedLimitReached={combinedLimitReached}
-          />
-        ))}
-      </ul>
+      // D-170：選んだ並び順で出す。同じ名前のリストも1件ずつ出す
+      <DndContext
+        id={dndId}
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={DRAG_MODIFIERS}
+        accessibility={{
+          announcements: listSortAnnouncements(shownLists),
+          screenReaderInstructions: SCREEN_READER_INSTRUCTIONS,
+        }}
+        onDragStart={() => setSwipeOpenId(null)}
+        onDragEnd={handleDragEnd}
+        onDragCancel={preventClickAfterDrag}
+      >
+        <SortableContext
+          items={shownLists.map((list) => list.id)}
+          strategy={verticalListSortingStrategy}
+        >
+          <ul ref={listRef} className="flex flex-col gap-3">
+            {shownLists.map((list, index) => (
+              <OwnListCard
+                key={list.id}
+                list={list}
+                swipeOpen={swipeOpenId === list.id}
+                onSwipeOpenChange={(open) =>
+                  setSwipeOpenId((current) =>
+                    open ? list.id : current === list.id ? null : current,
+                  )
+                }
+                onRemoved={(reason) => handleRemoved(list.id, index, reason)}
+                onDuplicated={handleDuplicated}
+                combineChoices={combineChoices}
+                combinedLimitReached={combinedLimitReached}
+                sortable={sortable}
+                showCreatedDate={
+                  listSort === "created_newest" || listSort === "created_oldest"
+                }
+              />
+            ))}
+          </ul>
+        </SortableContext>
+      </DndContext>
     );
 
   return (
@@ -247,7 +480,7 @@ export function OwnListIndex({
                   onSaved={() => {
                     setNotice("まとめ表示を保存しました。");
                     // D-24 と同じく、変えたまとめ表示が一番上に来る
-                    router.refresh();
+                    refreshAfterSaves();
                   }}
                 />
               ))}
@@ -257,26 +490,45 @@ export function OwnListIndex({
             aria-labelledby={listsHeadingId}
             className="flex flex-col gap-3"
           >
-            <h2 id={listsHeadingId} className="text-sm font-medium text-muted">
-              リスト一覧
-            </h2>
+            {/* SC-05-11・D-170：並び順の切り替えは「リスト一覧」の見出しの右端 */}
+            <div className="flex items-center justify-between gap-3">
+              <h2
+                id={listsHeadingId}
+                className="text-sm font-medium text-muted"
+              >
+                リスト一覧
+              </h2>
+              {sortMenu}
+            </div>
             {listCards}
           </section>
         </>
       ) : (
-        listCards
+        // SC-05-11・D-170：見出しがないときは、一覧の上の右端に置く
+        <div className="flex flex-col gap-3">
+          {sortMenu && <div className="flex justify-end">{sortMenu}</div>}
+          {listCards}
+        </div>
       )}
 
       {children}
 
-      {notice && (
+      {(notice || sortError) && (
         <>
           {/* 画面下の通知が、一番下のリンクに重ならないようにする */}
           <div aria-hidden="true" className="h-4" />
           <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background sm:border-x">
-            <p role="status" className="px-5 py-3 text-sm">
-              {notice}
-            </p>
+            {/* D-170：並び順を保存できなかった理由。色だけでなく文で伝える */}
+            {sortError && (
+              <p role="alert" className="px-5 py-3 text-sm text-danger">
+                {sortError}
+              </p>
+            )}
+            {notice && (
+              <p role="status" className="px-5 py-3 text-sm">
+                {notice}
+              </p>
+            )}
           </div>
         </>
       )}

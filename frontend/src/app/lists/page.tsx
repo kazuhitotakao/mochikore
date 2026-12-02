@@ -4,15 +4,16 @@ import { Icon } from "@/components/Icon";
 import { readAsUser } from "@/features/auth/requireUser";
 import { OwnListIndex } from "@/features/lists/OwnListIndex";
 import { MAX_LISTS } from "@/features/lists/validation";
-import type { CombinedView, MyAvatar, PackingListSummary } from "@/types/api";
+import type { CombinedView, MyAvatar, PackingListIndex } from "@/types/api";
 
 // SC-05 自分のリスト一覧
 export default async function ListsPage(props: PageProps<"/lists">) {
   // D-19：メール未認証なら Laravel が403を返し、SC-04へ移動する。
   // D-124：本人のまとめ表示（API-65）も同時に読み、1件以上あるときだけ一覧の上に出す。
   // D-128：右上のアカウント設定の入口に出す写真（API-70）も同時に読む
-  const [lists, combinedViews, { avatar }] = await Promise.all([
-    readAsUser<PackingListSummary[]>("/lists", "/lists"),
+  // D-170：一覧は本人が選んだ並び順で届き、その並び順も meta で一緒に届く
+  const [{ data: lists, meta }, combinedViews, { avatar }] = await Promise.all([
+    readAsUser<PackingListIndex>("/lists", "/lists", { includeMeta: true }),
     readAsUser<CombinedView[]>("/combined-views", "/lists"),
     readAsUser<MyAvatar>("/me/avatar", "/lists"),
   ]);
@@ -46,6 +47,7 @@ export default async function ListsPage(props: PageProps<"/lists">) {
       {/* D-148：描くたびに作る印。手元に残した画面を使い回したときに、裏で一覧を読み直す */}
       <OwnListIndex
         lists={lists}
+        listSort={meta.list_sort}
         combinedViews={combinedViews}
         renderId={crypto.randomUUID()}
       >

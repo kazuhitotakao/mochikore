@@ -18,6 +18,7 @@ use App\Http\Controllers\ImportItemsController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\InviteLinkController;
 use App\Http\Controllers\ListMemberController;
+use App\Http\Controllers\ListOrderController;
 use App\Http\Controllers\ListReportController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\LogoutController;
@@ -78,6 +79,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/realtime/auth', RealtimeAuthController::class);
         // API-55・D-119：共同編集のメンバーに見せる表示名を変える
         Route::patch('/me', [UserController::class, 'update']);
+        // API-77・78・D-170：自分のリスト一覧の並び順と、自分で並べた順。本人だけのものなので NotifyListChange は付けない
+        Route::put('/me/list-sort', [ListOrderController::class, 'updateSort']);
+        Route::put('/me/list-order', [ListOrderController::class, 'reorder']);
         // API-70〜72・D-128：本人の写真。共同編集のメンバーに見せるのは API-58 で行う
         Route::get('/me/avatar', [AvatarController::class, 'show']);
         Route::put('/me/avatar', [AvatarController::class, 'update']);
