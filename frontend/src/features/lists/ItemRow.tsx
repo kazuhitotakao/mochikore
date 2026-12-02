@@ -16,9 +16,7 @@ import {
   focusWithoutReveal,
   keepAboveKeyboard,
 } from "@/lib/keepAboveKeyboard";
-import { Icon } from "@/components/Icon";
-import { useDismiss } from "@/components/useDismiss";
-import { useMenuPlacement } from "@/components/useMenuPlacement";
+import { RowMenu } from "@/components/RowMenu";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { RESERVED_GROUP_NAME } from "@/features/grouping/validation";
 import type { PackingListItem } from "@/types/api";
@@ -26,13 +24,13 @@ import type { LastChecked } from "./lastChecked";
 import { ItemNameField } from "./ItemNameField";
 import { MemoField } from "./MemoField";
 import { SaveFailedNotice } from "./SaveFailedNotice";
-import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
+import { CombineTargetFrame, DragInsertionMark } from "./dragMarks";
+import { SwipeDeleteRow } from "./SwipeDeleteRow";
 import {
   withUnsavedEdit,
   type ItemEditBody,
   type UnsavedEdit,
 } from "./unsavedEdits";
-import { useSwipeToDelete } from "./useSwipeToDelete";
 import {
   ITEM_NAME_MAX_LENGTH,
   normalizeMemo,
@@ -74,6 +72,10 @@ type Props = {
   onConvertToGroup: (item: PackingListItem) => void;
   // 並べ替えの保存中は、続けて動かせないようにする
   sortDisabled: boolean;
+  // D-122：繰り返し利用のグループに入れると下（チェック済みの側）に並ぶ項目か、今そのグループの上下どちらに並んでいるか。
+  // 区切りの境目で移す位置の判定に使う（itemSorting の detectItemTarget）
+  sinks?: boolean;
+  repeatSide?: "top" | "bottom";
   // ドラッグ中のすき間は、実際に置けるときだけ示す。
   dropAllowed?: boolean;
   // D-111：ほかの持ち物が重ねられていて、離すとこの持ち物がグループになるか
@@ -102,6 +104,8 @@ export function ItemRow({
   onSaveAsFavorite,
   onConvertToGroup,
   sortDisabled,
+  sinks = false,
+  repeatSide,
   dropAllowed = false,
   combineTarget = false,
   swipeOpen,
@@ -125,7 +129,7 @@ export function ItemRow({
     // 名前を入力している間は並べ替えない
     disabled: sortDisabled || editing,
     // D-98：別のグループへ動かせるので、どのグループの持ち物かを相手に伝える
-    data: { groupId: item.group_id },
+    data: { groupId: item.group_id, sinks, side: repeatSide },
     attributes: { role: "listitem", roleDescription: "並べ替えできる項目" },
   });
   // 行そのものを持ち手にする。キーボードは行にカーソルがあるときだけ持ち上げ、
@@ -137,7 +141,6 @@ export function ItemRow({
     },
     [setNodeRef, setActivatorNodeRef],
   );
-  const menuId = useId();
   const errorId = useId();
   const lastCheckedId = useId();
   const checkerId = useId();
@@ -157,24 +160,9 @@ export function ItemRow({
   const nameFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const memoId = useId();
+  // SC-07-10：行の「…」のメニュー（components/RowMenu。まとめて追加のプレビューと共通、D-168）
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuContainer = useRef<HTMLDivElement>(null);
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
-  useDismiss(menuContainer, menuOpen, closeMenu);
-  // D-125：画面（分割表示では上下のリスト）の下に入りきらないときは、上に開く
-  const menu = useRef<HTMLUListElement>(null);
-  useMenuPlacement(menuOpen, menu, menuContainer);
   const [error, setError] = useState<string | null>(null);
-  // D-105：「…」の「削除」と同じく、確認なしで削除する（押した時点で確定し、戻す操作はない、D-140）。
-  // 名前の入力中・メニューを開いている間・並べ替えの保存中・ドラッグ中は横に引かない
-  const swipeContainer = useRef<HTMLDivElement>(null);
-  const swipe = useSwipeToDelete({
-    container: swipeContainer,
-    disabled: sortDisabled || editing || menuOpen || active !== null,
-    open: swipeOpen,
-    onOpenChange: onSwipeOpenChange,
-    onDelete: () => deleteItem(),
-  });
 
   // D-141：メモがある行と編集中の行は、チェック欄などを名前の1行目にそろえる。メモがない行は今までどおり
   // 行の上下の中央にそろえ、包む要素も display: contents にして形を変えない
@@ -295,300 +283,240 @@ export function ItemRow({
       // 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる
       className={`flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${isDragging ? (dropAllowed ? "relative" : "opacity-0") : ""} ${combineTarget ? "relative z-10" : ""}`}
     >
-      {combineTarget && (
-        // D-111：すき間の点線と見分けられるよう、重ねられた行は実線の緑の枠で囲む。
-        // 真上に浮かせた行が重なっても枠が見えるよう、行より少し外へ広げる
-        <div
-          aria-hidden="true"
-          data-combine-target
-          className="pointer-events-none absolute -inset-x-1.5 -inset-y-1 z-10 rounded-xl border-2 border-brand bg-brand-soft/40"
-        />
-      )}
-      {isDragging && dropAllowed && (
-        // D-98：すき間の寸法と移動先の判定を変えず、収まる場所を枠の形でも示す。
-        // 色は画面の地に合わせた緑の点線と薄い緑（利用者の指示）
-        <div
-          aria-hidden="true"
-          data-drag-insertion
-          className="pointer-events-none absolute inset-x-0 inset-y-1 z-10 rounded-lg border-2 border-dashed border-brand/60 bg-brand-soft/70"
-        />
-      )}
-      <div
-        ref={swipeContainer}
-        className={`relative ${swipe.offset < 0 ? "overflow-hidden" : ""}`}
+      {combineTarget && <CombineTargetFrame />}
+      {/* D-98：すき間の寸法と移動先の判定を変えず、収まる場所を枠の形でも示す */}
+      {isDragging && dropAllowed && <DragInsertionMark />}
+      {/* D-105：「…」の「削除」と同じく、確認なしで削除する（押した時点で確定し、戻す操作はない、D-140）。
+          名前の入力中・メニューを開いている間・並べ替えの保存中・ドラッグ中は横に引かない */}
+      <SwipeDeleteRow
+        open={swipeOpen}
+        onOpenChange={onSwipeOpenChange}
+        disabled={sortDisabled || editing || menuOpen || active !== null}
+        label={`${shown.name}を削除`}
+        onDelete={() => deleteItem()}
+        contentClassName="flex flex-col gap-1 bg-background"
       >
-        <SwipeDeleteLayer
-          visible={swipe.offset < 0}
-          open={swipe.isOpen}
-          label={`${shown.name}を削除`}
-          // 消す前に閉じる（削除に失敗して行が残ったときに、開いたままにしない）
-          onDelete={() => {
-            onSwipeOpenChange(false);
-            deleteItem();
-          }}
-        />
-        {/* 行の中身だけを横にずらし、下の赤い「削除」を見せる。並べ替えの位置（li の transform）とは分ける */}
         <div
-          {...swipe.handlers}
-          style={
-            swipe.offset < 0
-              ? { transform: `translateX(${swipe.offset}px)` }
-              : undefined
-          }
-          className={`relative flex flex-col gap-1 bg-background ${swipe.swiping ? "" : "transition-transform duration-200"}`}
+          className={`flex gap-2 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
         >
-          <div
-            className={`flex gap-2 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
-          >
-            <span className={firstLine}>
-              <input
-                type="checkbox"
-                id={itemCheckboxId(item.id)}
-                checked={item.is_checked}
-                aria-label={shown.name}
-                // 前回チェックした日も、チェック欄の説明として読み上げる（D-122）
-                aria-describedby={[
-                  hasMemo && memoId,
-                  lastChecked && lastCheckedId,
-                  checker && checkerId,
-                  errorId,
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                // D-146：押した瞬間に表示を変え、保存は裏で送る（ListDetail）
-                onChange={() => onToggleCheck(item)}
-                // D-135・D-153：文字の大きさが「中」「大」のときは、チェック欄も大きくする（20・24・28px）
-                className="size-5 shrink-0 large:size-6 xlarge:size-7"
+          <span className={firstLine}>
+            <input
+              type="checkbox"
+              id={itemCheckboxId(item.id)}
+              checked={item.is_checked}
+              aria-label={shown.name}
+              // 前回チェックした日も、チェック欄の説明として読み上げる（D-122）
+              aria-describedby={[
+                hasMemo && memoId,
+                lastChecked && lastCheckedId,
+                checker && checkerId,
+                errorId,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              // D-146：押した瞬間に表示を変え、保存は裏で送る（ListDetail）
+              onChange={() => onToggleCheck(item)}
+              // D-135・D-153：文字の大きさが「中」「大」のときは、チェック欄も大きくする（20・24・28px）
+              className="size-5 shrink-0 large:size-6 xlarge:size-7"
+            />
+          </span>
+          {editing ? (
+            // D-141：名前の欄の下にメモの欄。名前の欄は1行目の高さ（44px）の中央に置き、チェック欄・「…」とそろえる
+            <div
+              ref={editRef}
+              className="min-w-0 flex-1 pt-1 pb-2 large:pt-1.5 xlarge:pt-2.5"
+            >
+              <ItemNameField
+                {...focusOnTapProps}
+                ref={nameFieldRef}
+                value={draft}
+                maxChars={ITEM_NAME_MAX_LENGTH}
+                aria-label="項目名"
+                aria-invalid={Boolean(error) && errorField === "name"}
+                aria-describedby={errorId}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  setError(null);
+                }}
+                onKeyDown={handleKeyDown}
+                onEnterKey={() => saveEdit()}
+                onBlur={handleEditBlur}
+                // D-142：長い名前も折り返して全部見えるよう、書いた分だけ縦に伸びる欄にする
+                className={ITEM_NAME_FIELD}
               />
-            </span>
-            {editing ? (
-              // D-141：名前の欄の下にメモの欄。名前の欄は1行目の高さ（44px）の中央に置き、チェック欄・「…」とそろえる
-              <div
-                ref={editRef}
-                className="min-w-0 flex-1 pt-1 pb-2 large:pt-1.5 xlarge:pt-2.5"
-              >
-                <ItemNameField
-                  {...focusOnTapProps}
-                  ref={nameFieldRef}
-                  value={draft}
-                  maxChars={ITEM_NAME_MAX_LENGTH}
-                  aria-label="項目名"
-                  aria-invalid={Boolean(error) && errorField === "name"}
-                  aria-describedby={errorId}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                    setError(null);
-                  }}
-                  onKeyDown={handleKeyDown}
-                  onEnterKey={() => saveEdit()}
-                  onBlur={handleEditBlur}
-                  // D-142：長い名前も折り返して全部見えるよう、書いた分だけ縦に伸びる欄にする
-                  className={ITEM_NAME_FIELD}
-                />
-                {/* D-145：文字数は欄の中の右端に出すので、欄の下には行を使わない（ItemNameField）。
+              {/* D-145：文字数は欄の中の右端に出すので、欄の下には行を使わない（ItemNameField）。
                     名前の入力エラーは、その欄のすぐ下に出す（利用者の指示） */}
-                {error && errorField === "name" && (
-                  <p
-                    id={errorId}
-                    role="alert"
-                    className="mt-1 text-sm text-danger"
-                  >
-                    {error}
-                  </p>
-                )}
-                <MemoField
-                  {...focusOnTapProps}
-                  ref={memoFieldRef}
-                  value={memoDraft}
-                  placeholder="メモを追加"
-                  aria-label="メモ"
-                  aria-invalid={Boolean(error) && errorField === "memo"}
-                  aria-describedby={errorId}
-                  onChange={(event) => {
-                    setMemoDraft(event.target.value);
-                    setError(null);
-                  }}
-                  onKeyDown={handleMemoKeyDown}
-                  onFocus={() => setMemoFocused(true)}
-                  onBlur={(event) => {
-                    setMemoFocused(false);
-                    handleEditBlur(event);
-                  }}
-                  // D-141（利用者の指示）：メモが空で入力していない間は、追加欄と同じく「メモを追加」を小さく薄い文字で
-                  // 出すだけにし、枠を出さない。枠の太さ・余白は同じにして、押して枠が出ても文字の位置と高さを変えない
-                  className={`mt-1 min-h-9 px-2 py-1 large:min-h-10 ${memoFocused || memoDraft !== "" || (error && errorField === "memo") ? "field" : "rounded-[0.625rem] border-[1.5px] border-transparent bg-transparent outline-none placeholder:text-sm placeholder:text-faint"}`}
-                />
-                {error && errorField === "memo" && (
-                  <p
-                    id={errorId}
-                    role="alert"
-                    className="mt-1 text-sm text-danger"
-                  >
-                    {error}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="min-w-0 flex-1">
-                <button
-                  type="button"
-                  onClick={() => startEditing("name")}
-                  // D-135・D-153：文字の大きさ（アカウント設定で選ぶ）。小は16px・行44px、中（初め）は18px・52px、大は20px・60px。
-                  // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く
-                  className={`block w-full cursor-grab text-left wrap-break-word large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
+              {error && errorField === "name" && (
+                <p
+                  id={errorId}
+                  role="alert"
+                  className="mt-1 text-sm text-danger"
                 >
-                  {shown.name}
-                </button>
-                {hasMemo && (
-                  // D-141：名前のすぐ下に、名前と左端をそろえて小さめの薄い文字で出す。改行はそのまま、長くても全文を出す。
-                  // 押すとメモの欄にカーソルを入れて編集する
-                  <button
-                    type="button"
-                    id={memoId}
-                    onClick={() => startEditing("memo")}
-                    className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word large:pb-3 large:text-base xlarge:pb-4 xlarge:text-lg"
-                  >
-                    <span className="sr-only">メモ：</span>
-                    {shown.memo}
-                  </button>
-                )}
-              </div>
-            )}
-            {/* D-122：繰り返し利用のグループだけ、名前の右に前回チェックした日を小さく出す。
-                名前を入力している間は、入力欄を広く使うので出さない。
-                サーバーとブラウザで日付の境目がずれても、ブラウザの表示を使う */}
-            {lastChecked && !editing && (
-              // 幅の狭いスマホでは日付と「n日前」を2行に重ねて名前の幅を残し、640px以上では「・」でつないで1行にする
-              <span className={firstLine}>
-                <span
-                  id={lastCheckedId}
-                  suppressHydrationWarning
-                  className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row large:text-sm large:leading-5 xlarge:text-base xlarge:leading-6"
+                  {error}
+                </p>
+              )}
+              <MemoField
+                {...focusOnTapProps}
+                ref={memoFieldRef}
+                value={memoDraft}
+                placeholder="メモを追加"
+                aria-label="メモ"
+                aria-invalid={Boolean(error) && errorField === "memo"}
+                aria-describedby={errorId}
+                onChange={(event) => {
+                  setMemoDraft(event.target.value);
+                  setError(null);
+                }}
+                onKeyDown={handleMemoKeyDown}
+                onFocus={() => setMemoFocused(true)}
+                onBlur={(event) => {
+                  setMemoFocused(false);
+                  handleEditBlur(event);
+                }}
+                // D-141（利用者の指示）：メモが空で入力していない間は、追加欄と同じく「メモを追加」を小さく薄い文字で
+                // 出すだけにし、枠を出さない。枠の太さ・余白は同じにして、押して枠が出ても文字の位置と高さを変えない
+                className={`mt-1 min-h-9 px-2 py-1 large:min-h-10 ${memoFocused || memoDraft !== "" || (error && errorField === "memo") ? "field" : "rounded-[0.625rem] border-[1.5px] border-transparent bg-transparent outline-none placeholder:text-sm placeholder:text-faint"}`}
+              />
+              {error && errorField === "memo" && (
+                <p
+                  id={errorId}
+                  role="alert"
+                  className="mt-1 text-sm text-danger"
                 >
-                  <span suppressHydrationWarning>{lastChecked.date}</span>
-                  {lastChecked.ago && (
-                    <span suppressHydrationWarning>
-                      <span className="hidden sm:inline">・</span>
-                      {lastChecked.ago}
-                    </span>
-                  )}
-                </span>
-              </span>
-            )}
-
-            {/* D-130：チェックした人の表示名。持ち物名の幅を優先し、長い名前は「…」で省く（全体は title で見られる）。
-                スマホ・PC で同じ出し方。名前を入力している間は出さない */}
-            {checker && !editing && (
-              <span className={`${firstLine} min-w-0`}>
-                <span
-                  id={checkerId}
-                  title={checker}
-                  className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm xlarge:max-w-28 xlarge:text-base"
-                >
-                  <span className="sr-only">
-                    {item.is_checked
-                      ? "チェックした人："
-                      : "前回チェックした人："}
-                  </span>
-                  {checker}
-                </span>
-              </span>
-            )}
-
-            <div ref={menuContainer} data-no-drag className="relative">
-              <button
-                type="button"
-                aria-label={`${shown.name}の操作`}
-                // D-134：開いている間に一覧の下の空きを押しても、メニューを閉じるだけにする（AddItemRow）
-                data-menu-trigger
-                aria-expanded={menuOpen}
-                aria-controls={menuId}
-                onClick={() => setMenuOpen((open) => !open)}
-                // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 large:min-h-13 xlarge:min-h-15"
-              >
-                …
-              </button>
-              {/* SC-07-10 */}
-              {menuOpen && (
-                <ul
-                  ref={menu}
-                  id={menuId}
-                  className="absolute right-0 z-10 mt-1 w-60 menu py-1 data-up:bottom-full data-up:mt-0 data-up:mb-1"
-                >
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onSaveAsFavorite(shown);
-                      }}
-                      className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press"
-                    >
-                      <Icon name="save" className="size-5 text-muted" />
-                      <span>よく使う項目に保存</span>
-                    </button>
-                  </li>
-                  {/* D-166（利用者が案から選んだ）：項目の名前で空のグループを作る。中へ入れるのは長押しで行う。
-                      「未分類」の名前のグループは作れない（V-14）ので、その名前の項目には出さない */}
-                  {shown.name !== RESERVED_GROUP_NAME && (
-                    <li>
-                      <button
-                        type="button"
-                        // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
-                        disabled={sortDisabled}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onConvertToGroup(item);
-                        }}
-                        className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press disabled:opacity-50"
-                      >
-                        <Icon name="group-add" className="size-5 text-muted" />
-                        <span>グループにする</span>
-                      </button>
-                    </li>
-                  )}
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => deleteItem()}
-                      className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-danger press"
-                    >
-                      <Icon name="trash" />
-                      <span>削除</span>
-                    </button>
-                  </li>
-                </ul>
+                  {error}
+                </p>
               )}
             </div>
-          </div>
-
-          {/* 欄に関係しないエラー（削除・通信の失敗など）は行の下に出す。D-150：入力中は欄を直しているので出さない */}
-          {editError !== null && !editing && (
-            // D-150（利用者が案から選んだ）：書いた内容のまま行を残し、「もう一度保存」「取り消す」を選んでもらう（D-149 と同じ形）
-            <div className={isDragging ? "opacity-0" : ""}>
-              <SaveFailedNotice
-                id={errorId}
-                error={editError}
-                retryLabel="もう一度保存"
-                onRetry={() => onRetryEdit(item)}
-                onDiscard={() => onDiscardEdit(item)}
-              />
+          ) : (
+            <div className="min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => startEditing("name")}
+                // D-135・D-153：文字の大きさ（アカウント設定で選ぶ）。小は16px・行44px、中（初め）は18px・52px、大は20px・60px。
+                // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く
+                className={`block w-full cursor-grab text-left wrap-break-word large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
+              >
+                {shown.name}
+              </button>
+              {hasMemo && (
+                // D-141：名前のすぐ下に、名前と左端をそろえて小さめの薄い文字で出す。改行はそのまま、長くても全文を出す。
+                // 押すとメモの欄にカーソルを入れて編集する
+                <button
+                  type="button"
+                  id={memoId}
+                  onClick={() => startEditing("memo")}
+                  className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word large:pb-3 large:text-base xlarge:pb-4 xlarge:text-lg"
+                >
+                  <span className="sr-only">メモ：</span>
+                  {shown.memo}
+                </button>
+              )}
             </div>
           )}
-          {deleteError && editError === null && !editing && (
-            // D-150（利用者が案から選んだ）：削除に失敗したら、行を元の位置に戻してその行の下に理由を出す（D-140）。
-            // 編集の失敗（SaveFailedNotice）と同じく、名前と左端をそろえ、下の線との間を空ける
-            <p
-              id={errorId}
-              role="alert"
-              className={`pb-2 pl-7 text-sm text-danger large:pl-8 xlarge:pl-9 ${isDragging ? "opacity-0" : ""}`}
-            >
-              {deleteError}
-            </p>
+          {/* D-122：繰り返し利用のグループだけ、名前の右に前回チェックした日を小さく出す。
+                名前を入力している間は、入力欄を広く使うので出さない。
+                サーバーとブラウザで日付の境目がずれても、ブラウザの表示を使う */}
+          {lastChecked && !editing && (
+            // 幅の狭いスマホでは日付と「n日前」を2行に重ねて名前の幅を残し、640px以上では「・」でつないで1行にする
+            <span className={firstLine}>
+              <span
+                id={lastCheckedId}
+                suppressHydrationWarning
+                className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row large:text-sm large:leading-5 xlarge:text-base xlarge:leading-6"
+              >
+                <span suppressHydrationWarning>{lastChecked.date}</span>
+                {lastChecked.ago && (
+                  <span suppressHydrationWarning>
+                    <span className="hidden sm:inline">・</span>
+                    {lastChecked.ago}
+                  </span>
+                )}
+              </span>
+            </span>
           )}
+
+          {/* D-130：チェックした人の表示名。持ち物名の幅を優先し、長い名前は「…」で省く（全体は title で見られる）。
+                スマホ・PC で同じ出し方。名前を入力している間は出さない */}
+          {checker && !editing && (
+            <span className={`${firstLine} min-w-0`}>
+              <span
+                id={checkerId}
+                title={checker}
+                className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm xlarge:max-w-28 xlarge:text-base"
+              >
+                <span className="sr-only">
+                  {item.is_checked
+                    ? "チェックした人："
+                    : "前回チェックした人："}
+                </span>
+                {checker}
+              </span>
+            </span>
+          )}
+
+          <RowMenu
+            label={`${shown.name}の操作`}
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）。行の高さは文字の大きさに合わせる（D-135）
+            triggerClassName="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 large:min-h-13 xlarge:min-h-15"
+            items={[
+              {
+                key: "save",
+                label: "よく使う項目に保存",
+                icon: "save",
+                onSelect: () => onSaveAsFavorite(shown),
+              },
+              // D-166（利用者が案から選んだ）：項目の名前で空のグループを作る。中へ入れるのは長押しで行う。
+              // 「未分類」の名前のグループは作れない（V-14）ので、その名前の項目には出さない
+              ...(shown.name !== RESERVED_GROUP_NAME
+                ? [
+                    {
+                      key: "group",
+                      label: "グループにする",
+                      icon: "group-add" as const,
+                      // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
+                      disabled: sortDisabled,
+                      onSelect: () => onConvertToGroup(item),
+                    },
+                  ]
+                : []),
+              {
+                key: "delete",
+                label: "削除",
+                icon: "trash",
+                danger: true,
+                onSelect: () => deleteItem(),
+              },
+            ]}
+          />
         </div>
-      </div>
+
+        {/* 欄に関係しないエラー（削除・通信の失敗など）は行の下に出す。D-150：入力中は欄を直しているので出さない */}
+        {editError !== null && !editing && (
+          // D-150（利用者が案から選んだ）：書いた内容のまま行を残し、「もう一度保存」「取り消す」を選んでもらう（D-149 と同じ形）
+          <div className={isDragging ? "opacity-0" : ""}>
+            <SaveFailedNotice
+              id={errorId}
+              error={editError}
+              retryLabel="もう一度保存"
+              onRetry={() => onRetryEdit(item)}
+              onDiscard={() => onDiscardEdit(item)}
+            />
+          </div>
+        )}
+        {deleteError && editError === null && !editing && (
+          // D-150（利用者が案から選んだ）：削除に失敗したら、行を元の位置に戻してその行の下に理由を出す（D-140）。
+          // 編集の失敗（SaveFailedNotice）と同じく、名前と左端をそろえ、下の線との間を空ける
+          <p
+            id={errorId}
+            role="alert"
+            className={`pb-2 pl-7 text-sm text-danger large:pl-8 xlarge:pl-9 ${isDragging ? "opacity-0" : ""}`}
+          >
+            {deleteError}
+          </p>
+        )}
+      </SwipeDeleteRow>
     </li>
   );
 }

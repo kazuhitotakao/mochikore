@@ -5,7 +5,6 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useRouter } from "next/navigation";
 import {
-  useCallback,
   useEffect,
   useId,
   useRef,
@@ -15,8 +14,7 @@ import {
 } from "react";
 import { Icon } from "@/components/Icon";
 import { LimitedInput } from "@/components/LimitedInput";
-import { useDismiss } from "@/components/useDismiss";
-import { useMenuPlacement } from "@/components/useMenuPlacement";
+import { RowMenu } from "@/components/RowMenu";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import {
@@ -28,8 +26,7 @@ import type { GroupCheckMode, PackingListGroup } from "@/types/api";
 import { isNotFound, itemErrorMessage } from "./itemErrors";
 import { ITEM_NAME_FIELD } from "./ItemRow";
 import { sectionId } from "./itemSorting";
-import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
-import { useSwipeToDelete } from "./useSwipeToDelete";
+import { SwipeDeleteRow } from "./SwipeDeleteRow";
 
 type Props = {
   // null は未分類
@@ -118,15 +115,9 @@ function SortableGroupSection({
   const renameInFlight = useRef(false);
   // Enter・Esc で入力を終えたときだけ名前のボタンへカーソルを戻す。欄外を押したときは移った先を保つ
   const focusNameAfterEdit = useRef(false);
-  // D-166（利用者が案から選んだ）：たたむ矢印の左のボタンは、「チェックの動き」「項目にする」のメニューを開く。
-  // 外を押す・Esc で閉じ、下に入りきらないときは上に開く（持ち物の行の「…」と同じ、SC-07-10）
-  const menuId = useId();
+  // D-166（利用者が案から選んだ）：たたむ矢印の左のボタンは、「グループの種類」「項目にする」のメニューを開く
+  // （持ち物の行の「…」と同じ components/RowMenu、SC-07-10）
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuContainer = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLUListElement>(null);
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
-  useDismiss(menuContainer, menuOpen, closeMenu);
-  useMenuPlacement(menuOpen, menu, menuContainer);
 
   useEffect(() => {
     if (editing || !focusNameAfterEdit.current) return;
@@ -217,16 +208,6 @@ function SortableGroupSection({
     disabled: sortDisabled || editing,
     attributes: { role: "heading", roleDescription: "並べ替えできるグループ" },
   });
-  // ドラッグ中・並べ替えの保存中・送信中は横に引かない
-  const swipeContainer = useRef<HTMLDivElement>(null);
-  const swipe = useSwipeToDelete({
-    container: swipeContainer,
-    disabled:
-      swipeDisabled || sortDisabled || editing || menuOpen || active !== null,
-    open: swipeOpen,
-    onOpenChange: onSwipeOpenChange,
-    onDelete: onSwipeDelete,
-  });
 
   return (
     <section
@@ -238,169 +219,131 @@ function SortableGroupSection({
     >
       {/* 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる。
           赤い「削除」を見出しの薄い背景と同じ幅・角丸にそろえる */}
-      <div
-        ref={swipeContainer}
-        className={`relative -mx-2 touch-pan-y touch-pinch-zoom rounded-lg ${swipe.offset < 0 ? "overflow-hidden" : ""}`}
+      {/* 見出しだけを薄く塗り、持ち物の行と見分けられるようにする（利用者の指示）。
+          持ち物の行と同じ高さ（文字の大きさが小のときは44px、中は52px、大は60px、D-135・D-153）にし、赤い「削除」の縦幅もそろえる（D-105）。
+          ドラッグ中・並べ替えの保存中・送信中・名前の入力中・メニューを開いている間は横に引かない */}
+      <SwipeDeleteRow
+        open={swipeOpen}
+        onOpenChange={onSwipeOpenChange}
+        disabled={
+          swipeDisabled ||
+          sortDisabled ||
+          editing ||
+          menuOpen ||
+          active !== null
+        }
+        label={`${title}と中の項目を削除`}
+        onDelete={onSwipeDelete}
+        className="-mx-2 touch-pan-y touch-pinch-zoom rounded-lg"
+        contentClassName="flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-2 large:min-h-13 xlarge:min-h-15"
       >
-        <SwipeDeleteLayer
-          visible={swipe.offset < 0}
-          open={swipe.isOpen}
-          label={`${title}と中の項目を削除`}
-          // 確認を出す前に閉じる。確認で「キャンセル」を押したときに、開いたまま残さない
-          onDelete={() => {
-            onSwipeOpenChange(false);
-            onSwipeDelete();
-          }}
+        <GroupCheckbox
+          title={title}
+          checked={allChecked}
+          disabled={checkDisabled}
+          onToggle={onToggleCheck}
         />
-        {/* 見出しだけを薄く塗り、持ち物の行と見分けられるようにする（利用者の指示）。
-            持ち物の行と同じ高さ（文字の大きさが小のときは44px、中は52px、大は60px、D-135・D-153）にし、赤い「削除」の縦幅もそろえる（D-105） */}
-        <div
-          {...swipe.handlers}
-          style={
-            swipe.offset < 0
-              ? { transform: `translateX(${swipe.offset}px)` }
-              : undefined
-          }
-          className={`relative flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-2 large:min-h-13 xlarge:min-h-15 ${swipe.swiping ? "" : "transition-transform duration-200"}`}
+        {/* 見出しそのものを持ち手にする。持ち手のマークは出さない（D-03） */}
+        <Heading
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          aria-level={headingLevel}
+          className={`flex min-w-0 flex-1 cursor-grab touch-pan-y touch-pinch-zoom items-center gap-1 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${HEADING}`}
         >
-          <GroupCheckbox
-            title={title}
-            checked={allChecked}
-            disabled={checkDisabled}
-            onToggle={onToggleCheck}
-          />
-          {/* 見出しそのものを持ち手にする。持ち手のマークは出さない（D-03） */}
-          <Heading
-            ref={setActivatorNodeRef}
-            {...attributes}
-            {...listeners}
-            aria-level={headingLevel}
-            className={`flex min-w-0 flex-1 cursor-grab touch-pan-y touch-pinch-zoom items-center gap-1 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${HEADING}`}
-          >
-            {editing ? (
-              // D-143：上限を超える文字は入らない。名前を押して始めた編集なので、カーソルは入れる
-              <LimitedInput
-                maxChars={GROUP_NAME_MAX_LENGTH}
-                type="text"
-                value={draft}
-                autoFocus
-                // 送信中は書き換えさせず、保存した名前と入力がずれないようにする
-                readOnly={renaming}
-                aria-label="グループ名"
-                aria-invalid={Boolean(nameError)}
-                aria-describedby={errorId}
-                onChange={(event) => {
-                  setDraft(event.target.value);
-                  setNameError(null);
-                }}
-                onKeyDown={handleNameKeyDown}
-                // エラーを出している間は、ほかを押しただけでは送り直さない
-                onBlur={() => {
-                  if (!nameError) void saveName(false);
-                }}
-                className={`${ITEM_NAME_FIELD} font-bold`}
-              />
-            ) : (
-              // D-109：持ち物の名前（SC-07-8）と同じく、押すと入力欄になる。押したまま動かすと並べ替え
-              <button
-                ref={nameButton}
-                type="button"
-                onClick={startEditing}
-                className="min-w-0 cursor-grab text-left font-bold wrap-break-word large:text-lg xlarge:text-xl"
-              >
-                {title}
-                <span className="sr-only">（名前を変更）</span>
-              </button>
-            )}
-            {/* D-110（利用者の指示）：件数は、中の持ち物が見えないたたんだときだけ薄い色で出す。
+          {editing ? (
+            // D-143：上限を超える文字は入らない。名前を押して始めた編集なので、カーソルは入れる
+            <LimitedInput
+              maxChars={GROUP_NAME_MAX_LENGTH}
+              type="text"
+              value={draft}
+              autoFocus
+              // 送信中は書き換えさせず、保存した名前と入力がずれないようにする
+              readOnly={renaming}
+              aria-label="グループ名"
+              aria-invalid={Boolean(nameError)}
+              aria-describedby={errorId}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setNameError(null);
+              }}
+              onKeyDown={handleNameKeyDown}
+              // エラーを出している間は、ほかを押しただけでは送り直さない
+              onBlur={() => {
+                if (!nameError) void saveName(false);
+              }}
+              className={`${ITEM_NAME_FIELD} font-bold`}
+            />
+          ) : (
+            // D-109：持ち物の名前（SC-07-8）と同じく、押すと入力欄になる。押したまま動かすと並べ替え
+            <button
+              ref={nameButton}
+              type="button"
+              onClick={startEditing}
+              className="min-w-0 cursor-grab text-left font-bold wrap-break-word large:text-lg xlarge:text-xl"
+            >
+              {title}
+              <span className="sr-only">（名前を変更）</span>
+            </button>
+          )}
+          {/* D-110（利用者の指示）：件数は、中の持ち物が見えないたたんだときだけ薄い色で出す。
                 開いているときは持ち物が並んでいるので出さない。
                 右のボタンと矢印は h2 の外にあるので、件数の有無で位置は変わらない */}
-            {collapsed && (
-              <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint large:text-base xlarge:text-lg">
-                （{count}件）
-              </span>
-            )}
-          </Heading>
-          {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
+          {collapsed && (
+            <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint large:text-base xlarge:text-lg">
+              （{count}件）
+            </span>
+          )}
+        </Heading>
+        {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
               くり返しの矢印を白い丸に入れた印にする（色だけでなく形でも見分けられる）。
               D-166：押すと「グループの種類」（SC-07-25 を開く）と「項目にする」のメニューを出す */}
-          <div
-            ref={menuContainer}
-            data-no-drag
-            className="relative -mr-2 shrink-0"
-          >
-            <button
-              type="button"
-              aria-label={`${title}の操作（グループの種類は${checkMode === "repeat" ? "繰り返し利用" : "通常"}）`}
-              // D-134：開いている間に一覧の下の空きを押しても、メニューを閉じるだけにする（AddItemRow）
-              data-menu-trigger
-              aria-expanded={menuOpen}
-              aria-controls={menuId}
-              onClick={() => setMenuOpen((open) => !open)}
-              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-            >
-              {checkMode === "repeat" ? (
-                <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft">
-                  <Icon name="repeat" className="size-4.5" />
-                </span>
-              ) : (
-                "…"
-              )}
-            </button>
-            {menuOpen && (
-              <ul
-                ref={menu}
-                id={menuId}
-                className="absolute right-0 z-10 mt-1 w-60 menu py-1 font-normal data-up:bottom-full data-up:mt-0 data-up:mb-1"
-              >
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onOpenCheckMode();
-                    }}
-                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press"
-                  >
-                    <Icon name="repeat" className="size-5 text-muted" />
-                    <span>グループの種類</span>
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
-                    disabled={sortDisabled}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onConvertToItem();
-                    }}
-                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press disabled:opacity-50"
-                  >
-                    <Icon name="item" className="size-5 text-muted" />
-                    <span>項目にする</span>
-                  </button>
-                </li>
-              </ul>
-            )}
-          </div>
-          {/* D-110（利用者の指示）：名前を押すと名前の編集になるので、たたむ操作は右端の矢印に分ける。
+        <RowMenu
+          label={`${title}の操作（グループの種類は${checkMode === "repeat" ? "繰り返し利用" : "通常"}）`}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          className="-mr-2 shrink-0"
+          triggerClassName="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          trigger={
+            checkMode === "repeat" ? (
+              <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft">
+                <Icon name="repeat" className="size-4.5" />
+              </span>
+            ) : undefined
+          }
+          items={[
+            {
+              key: "kind",
+              label: "グループの種類",
+              icon: "repeat",
+              onSelect: onOpenCheckMode,
+            },
+            {
+              key: "item",
+              label: "項目にする",
+              icon: "item",
+              // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
+              disabled: sortDisabled,
+              onSelect: onConvertToItem,
+            },
+          ]}
+        />
+        {/* D-110（利用者の指示）：名前を押すと名前の編集になるので、たたむ操作は右端の矢印に分ける。
               持ち物の行の「…」と同じ列・大きさ（44px）。開いているときは下向き、たたんだときは右向き */}
-          <button
-            type="button"
-            aria-expanded={!collapsed}
-            aria-controls={contentId}
-            aria-label={collapsed ? `${title}を開く` : `${title}をたたむ`}
-            onClick={onToggleCollapsed}
-            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-          >
-            <Icon
-              name="chevron"
-              className={`size-5 transition-transform duration-200 ${collapsed ? "-rotate-90" : ""}`}
-            />
-          </button>
-        </div>
-      </div>
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-controls={contentId}
+          aria-label={collapsed ? `${title}を開く` : `${title}をたたむ`}
+          onClick={onToggleCollapsed}
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <Icon
+            name="chevron"
+            className={`size-5 transition-transform duration-200 ${collapsed ? "-rotate-90" : ""}`}
+          />
+        </button>
+      </SwipeDeleteRow>
       {nameError && (
         <p id={errorId} role="alert" className="px-2 text-sm text-danger">
           {nameError}

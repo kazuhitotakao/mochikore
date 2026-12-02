@@ -91,7 +91,7 @@ export function allItems(draft: PasteDraft): PasteItem[] {
   return [...draft.groups.flatMap((group) => group.items), ...draft.ungrouped];
 }
 
-/** 項目が入っているグループの番号（グループなしは null）。見つからなければ undefined */
+/** 項目が入っているグループの番号（未分類は null）。見つからなければ undefined */
 export function groupOfItem(
   draft: PasteDraft,
   itemId: number,
@@ -102,8 +102,8 @@ export function groupOfItem(
   )?.id;
 }
 
-// 項目からグループを作ったときに、送れる形へ直す。
-// 「未分類」の名前のグループは作れない（V-14）ので、中の項目をグループなしへ移す。同じ名前のグループは1つにまとめる
+// 重ねてグループにしたときに、送れる形へ直す。
+// 「未分類」の名前のグループは作れない（V-14）ので、中の項目を未分類へ移す。同じ名前のグループは1つにまとめる
 function normalized(draft: PasteDraft): PasteDraft {
   const groups: PasteGroup[] = [];
   const ungrouped = [...draft.ungrouped];
@@ -173,45 +173,39 @@ export function renameGroup(
 }
 
 /**
- * 「グループにする」。その項目を見出しにし、同じ所（グループかグループなし）でその下に続く項目を中に入れる
- * （「衣類:」のように見出しと読めなかった行を、1回で見出しに直せるように、D-161）。
- * グループの中から作ったらそのグループのすぐ下、グループなしから作ったらグループの最後（グループなしのすぐ上）に置く
+ * 「グループにする」。D-167（利用者が案から選んだ）：SC-07（D-166）と同じく、その項目の名前で空のグループを作り、
+ * 項目は見出しに変わる。ほかの項目は動かさない（中へは長押しで入れる。今までは下に続く項目も中に入れていた）。
+ * グループの中から作ったらそのグループのすぐ下、未分類から作ったらグループの最後（未分類のすぐ上）に置く。
+ * 「未分類」・プレビューのほかのグループと同じ名前では作れない（V-14）ので、呼ぶ側で validateGroupName で確かめる
  */
 export function makeGroup(draft: PasteDraft, itemId: number): PasteDraft {
   const from = groupOfItem(draft, itemId);
-  if (from === undefined) return draft;
-  const section =
-    from === null
-      ? draft.ungrouped
-      : (draft.groups.find((group) => group.id === from)?.items ?? []);
-  const index = section.findIndex((item) => item.id === itemId);
-  const item = section[index];
-  // 「未分類」の名前のグループは作れない（V-14）。画面ではこの名前の項目に「グループにする」を出さない
-  if (item.name === UNGROUPED_NAME) return draft;
+  const item = findItem(draft, itemId);
+  if (from === undefined || !item) return draft;
+  if (
+    item.name === UNGROUPED_NAME ||
+    draft.groups.some((group) => group.name === item.name)
+  )
+    return draft;
   const created: PasteGroup = {
     id: item.id,
     name: item.name,
     truncated: item.truncated,
-    items: section.slice(index + 1),
+    items: [],
   };
-  const kept = section.slice(0, index);
-  if (from === null) {
-    return normalized({
-      groups: [...draft.groups, created],
-      ungrouped: kept,
-    });
-  }
-  return normalized({
-    ...draft,
-    groups: draft.groups.flatMap((group) =>
-      group.id === from ? [{ ...group, items: kept }, created] : [group],
+  const rest = withoutItem(draft, itemId);
+  if (from === null) return { ...rest, groups: [...rest.groups, created] };
+  return {
+    ...rest,
+    groups: rest.groups.flatMap((group) =>
+      group.id === from ? [group, created] : [group],
     ),
-  });
+  };
 }
 
 /**
- * 見出しをやめる。mode が "item" なら見出しを項目にし、中の項目と一緒にグループなしの最後へ移す（見出しの項目が先）。
- * "removeAll" なら中の項目ごと外す（D-164・D-165）
+ * 見出しをやめる。mode が "item" なら見出しを項目にし、中の項目と一緒に未分類の最後へ移す（見出しの項目が先）。
+ * "removeAll" なら中の項目ごと削除する（D-164・D-165・D-168）
  */
 export function dropGroup(
   draft: PasteDraft,
@@ -239,8 +233,8 @@ export function dropGroup(
 }
 
 /**
- * D-165：グループなしの項目に重ねて離したら、重ねられた項目の名前のグループにし、重ねた項目を中に入れる。
- * 新しいグループはグループの最後（グループなしのすぐ上）に置く（SC-07 の D-111 と同じ）
+ * D-165：未分類の項目に重ねて離したら、重ねられた項目の名前のグループにし、重ねた項目を中に入れる。
+ * 新しいグループはグループの最後（未分類のすぐ上）に置く（SC-07 の D-111 と同じ）
  */
 export function combineItems(
   draft: PasteDraft,
@@ -267,7 +261,7 @@ export function combineItems(
   });
 }
 
-/** 項目を、指定したグループ（null はグループなし）の index の位置へ動かす */
+/** 項目を、指定したグループ（null は未分類）の index の位置へ動かす */
 export function moveItem(
   draft: PasteDraft,
   itemId: number,
@@ -290,7 +284,7 @@ export function moveItem(
   };
 }
 
-/** 同じ所（グループかグループなし）の中で、項目を相手の項目の位置へ動かす */
+/** 同じ所（グループか未分類）の中で、項目を相手の項目の位置へ動かす */
 export function reorderItem(
   draft: PasteDraft,
   itemId: number,

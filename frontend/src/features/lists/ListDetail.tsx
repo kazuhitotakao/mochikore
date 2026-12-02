@@ -6,7 +6,6 @@ import {
   MeasuringStrategy,
   type Active,
   type DragEndEvent,
-  type DragMoveEvent,
   type DragOverEvent,
   type DragStartEvent,
   type Over,
@@ -75,6 +74,8 @@ import {
   itemErrorMessage,
 } from "./itemErrors";
 import { enqueueItemSave } from "./itemSaveQueue";
+import { useCombineDwell } from "./useCombineDwell";
+import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
 import {
   moveItemToGroup,
@@ -84,7 +85,6 @@ import {
 import { useDelayedHide } from "./useDelayedHide";
 import { applyItemDragPreview, type ItemDragPreview } from "./itemDragPreview";
 import {
-  combineTargetOf,
   detectSortTarget,
   groupIdOfSection,
   isSectionId,
@@ -127,9 +127,6 @@ type OwnTransferMode = Exclude<TransferMode, "import">;
 
 // SC-07-7：チェックで最後の行が隠れたときに、カーソルを移す先（隠れた持ち物を出し直せるスイッチ）
 const SHOW_CHECKED_SWITCH_ID = "show-checked-switch";
-
-// D-152（利用者の指示）：持ち物を未分類の持ち物の真ん中に重ねてから、グループにする相手にするまで待つ長さ
-const COMBINE_DWELL_MS = 500;
 
 // 離した相手がどのグループか（未分類は null）。分からなければ undefined
 function targetGroupOf(over: Over): number | null | undefined {
@@ -296,10 +293,13 @@ export function ListDetail({
   const [itemPreview, setItemPreview] = useState<ItemDragPreview | null>(null);
   const itemPreviewRef = useRef<ItemDragPreview | null>(null);
   // D-111：持ち物を重ねている未分類の持ち物。離すとこの持ち物の名前のグループになる。
-  // D-152：重ねてから待つ間（combineDwell）はまだ相手にしない。離したときに読むので ref にも持つ
-  const [combineTargetId, setCombineTargetId] = useState<number | null>(null);
-  const combineTargetRef = useRef<number | null>(null);
-  const combineDwell = useRef<{ id: number; timer: number } | null>(null);
+  // D-152：重ねてから0.5秒たつまでは相手にしない（まとめて追加のプレビューと共通の useCombineDwell、D-168）
+  const {
+    combineTargetId,
+    combineTargetRef,
+    handleDragMove,
+    resetCombineTarget,
+  } = useCombineDwell();
   // F-35：リスト名・説明・カテゴリーは、共同編集の所有者が変えるとメンバーの画面でも変わるので、状態として持つ
   const [meta, setMeta] = useState({
     title: initial.title,
@@ -387,7 +387,7 @@ export function ListDetail({
   // 固定した帯がキーボードの上に浮いて、入力欄や持ち物に重なるのを防ぐ
   const [typingOnTouch, setTypingOnTouch] = useState(false);
   // D-105：左スワイプで「削除」を出している行（持ち物は item-ID、グループは group-ID）。開けるのは1行だけ
-  const [swipeOpenKey, setSwipeOpenKey] = useState<string | null>(null);
+  const { setSwipeOpenKey, swipeProps } = useSwipeOpenRow();
   // D-105：見出しを左スワイプして削除しようとしているグループ。確認してから中の持ち物ごと消す
   const [swipeDeleteGroup, setSwipeDeleteGroup] = useState<{
     id: number;
@@ -1033,44 +1033,9 @@ export function ListDetail({
     setItemPreview(preview);
   }
 
-  function setCombineTarget(id: number | null) {
-    combineTargetRef.current = id;
-    setCombineTargetId(id);
-  }
-
-  function cancelCombineDwell() {
-    if (combineDwell.current) window.clearTimeout(combineDwell.current.timer);
-    combineDwell.current = null;
-  }
-
-  // D-111：重ねている相手を、緑の枠で示すために画面の状態へ移す。
-  // D-152（利用者の指示）：行の真ん中に重ねてから0.5秒たつまでは相手にしない（通り過ぎただけでグループにならないように）。
-  // 待つ間は印を出さず、周りの行も動かさない。その間に離したら、今までどおり並べ替えとして扱う（今見えている位置に置く）
-  function handleDragMove({ collisions }: DragMoveEvent) {
-    const hovered = combineTargetOf(collisions);
-    // 同じ持ち物に重ねたまま（相手にした後・待っている間）なら何もしない。外れたら待つのをやめる
-    if (
-      hovered !== null &&
-      (hovered === combineTargetRef.current ||
-        hovered === combineDwell.current?.id)
-    )
-      return;
-    cancelCombineDwell();
-    if (combineTargetRef.current !== null) setCombineTarget(null);
-    if (hovered === null) return;
-    combineDwell.current = {
-      id: hovered,
-      timer: window.setTimeout(() => {
-        combineDwell.current = null;
-        setCombineTarget(hovered);
-      }, COMBINE_DWELL_MS),
-    };
-  }
-
   function clearDragState() {
     setItemDropAllowed(false);
-    cancelCombineDwell();
-    setCombineTarget(null);
+    resetCombineTarget();
     itemPreviewRef.current = null;
     setItemPreview(null);
     setDraggingItemId(null);
@@ -1487,6 +1452,14 @@ export function ListDetail({
               onSaveAsFavorite={setSavingItem}
               onConvertToGroup={handleConvertToGroup}
               sortDisabled={reordering}
+              sinks={sinksInRepeat(item)}
+              repeatSide={
+                isRepeatGroup(item.group_id)
+                  ? sinksInRepeat(item)
+                    ? "bottom"
+                    : "top"
+                  : undefined
+              }
               // D-111：重ねている間はすき間の枠を出さず、重ねられた行だけを枠で示す
               dropAllowed={itemDropAllowed && combineTargetId === null}
               combineTarget={item.id === combineTargetId}
@@ -1883,17 +1856,6 @@ export function ListDetail({
     });
   }
 
-  // D-105：左スワイプで「削除」を出せるのは1行だけ。別の行を引いたら前の行は閉じる
-  function swipeProps(key: string) {
-    return {
-      swipeOpen: swipeOpenKey === key,
-      onSwipeOpenChange: (open: boolean) =>
-        setSwipeOpenKey((current) =>
-          open ? key : current === key ? null : current,
-        ),
-    };
-  }
-
   // D-105（利用者の指示）：見出しの左スワイプで消すグループは、中の全有効持ち物（隠れたチェック済みも含む）ごと消す。
   // 「選んで削除」でグループを選んだときと同じで、元に戻せない（D-100）
   const swipeDeleteItemIds = swipeDeleteGroup
@@ -1904,10 +1866,7 @@ export function ListDetail({
 
   function swipeDeleteMessage(): string {
     if (!swipeDeleteGroup) return "";
-    const count = swipeDeleteItemIds.length;
-    return count === 0
-      ? `「${swipeDeleteGroup.name}」を削除しますか？元に戻せません。`
-      : `「${swipeDeleteGroup.name}」と中の項目（${count}件）を削除しますか？元に戻せません。`;
+    return groupDeleteMessage(swipeDeleteGroup.name, swipeDeleteItemIds.length);
   }
 
   async function handleSwipeGroupDelete() {
@@ -2362,8 +2321,18 @@ export function ListDetail({
             />
           )}
 
-          {/* 空のリストや選ぶ表示へ変わっても同じ入力行を残し、下書きと連続入力のカーソルを保つ。 */}
-          <div className={selecting ? "hidden" : "flex flex-col gap-3"}>
+          {/* 空のリストや選ぶ表示へ変わっても同じ入力行を残し、下書きと連続入力のカーソルを保つ。
+            D-168：項目を動かしている間は、この中を Chrome の scroll anchoring の基準にしない（[overflow-anchor:none]）。
+            上のグループの最後が画面の外にあるときにそこへ移すと、Chrome が見えている行を保とうとして上側をずらし、
+            指の下が元のグループのままになって、移す・戻すを止まらずに繰り返す（描き直しの上限を超えてエラー画面になる）。
+            ふだんは切らない（ほかの人の追加などで上が伸びたときに、見ている位置を保つため） */}
+          <div
+            className={
+              selecting
+                ? "hidden"
+                : `flex flex-col gap-3 ${draggingItemId !== null ? "[overflow-anchor:none]" : ""}`
+            }
+          >
             {/* SC-07-11・D-101（利用者の指示）：全部チェック済みで何も見えなくなっても案内の文は出さない。
               リスト名の横の「チェック済みを表示（n件）」で隠していることが分かり、文が重なるため */}
             <DndContext

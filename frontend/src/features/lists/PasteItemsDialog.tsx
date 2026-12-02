@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -13,14 +14,35 @@ import { PastePreviewList } from "./PastePreviewList";
 import {
   allItems,
   draftFromRows,
+  dropGroup,
   toPastePayload,
   type PasteDraft,
+  type PasteGroup,
 } from "./pasteDraft";
 import { MAX_PASTED_ITEMS, parsePastedText } from "./pasteText";
+import { groupDeleteMessage } from "./SwipeDeleteRow";
 
 // 1つのリストのグループ（D-57・V-14）と、削除していない項目（D-97）の上限。Laravel と同じ
 const MAX_GROUPS = 20;
 const MAX_ITEMS_PER_LIST = 2000;
+
+// D-167：ダイアログの高さは画面の上下に16pxずつ空けた残り。大きな画面でも720pxまでにする
+const DIALOG_MARGIN = 16;
+const MAX_DIALOG_HEIGHT = 720;
+
+type DialogFrame = { top: number; height: number; width: number };
+
+function dialogFrame(): DialogFrame {
+  const height = Math.min(
+    window.innerHeight - 2 * DIALOG_MARGIN,
+    MAX_DIALOG_HEIGHT,
+  );
+  return {
+    top: Math.max(DIALOG_MARGIN, (window.innerHeight - height) / 2),
+    height,
+    width: window.innerWidth,
+  };
+}
 
 type Props = {
   listId: number;
@@ -38,8 +60,9 @@ type Props = {
 
 /**
  * SC-07-26・D-161（利用者の指示）：追加欄に2行以上を貼り付けたときの「まとめて追加」。
- * 読み取ったグループと項目を SC-07 と同じ形（グループが上・グループなしが下、D-165）で並べ、
- * 長押しで動かす・重ねてグループにする・名前を押して変える・行の「…」（「グループにする／項目にする」「外す」）で直してから、
+ * 読み取ったグループと項目を SC-07 と同じ形（グループが上・未分類が下、D-165）で並べ、
+ * 長押しで動かす・重ねてグループにする・名前を押して変える・左スワイプで削除・行の「…」（「グループにする／項目にする」「削除」）で直してから
+ * （SC-07 と同じ操作感、D-168）、
  * API-74 で1回で追加する。保存できてから一覧に出す（グループも作るので待たずには出さない）。
  * 外枠を押しても閉じない（直した内容をなくさないため、D-164）。
  */
@@ -57,7 +80,6 @@ export function PasteItemsDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const summaryId = useId();
-  const keepHintId = useId();
   const [draft, setDraft] = useState<PasteDraft>(() =>
     draftFromRows(parsePastedText(text)),
   );
@@ -68,48 +90,54 @@ export function PasteItemsDialog({
   const [error, setError] = useState<string | null>(null);
   // D-163（利用者の指示）：行の頭のチェック済みの印（☑ など）をチェック状態として引き継ぐか。初めはオフ（全部チェックなし）
   const [keepChecks, setKeepChecks] = useState(false);
+  // D-168：中の項目ごと削除しようとしているグループ（SC-07 の見出しの左スワイプと同じく、確認してから消す）
+  const [deletingGroup, setDeletingGroup] = useState<PasteGroup | null>(null);
   // D-165：行を動かしている間か。その間の Esc は並べ替えだけをやめ、ダイアログは閉じない
   const dragging = useRef(false);
-  const escapedWhileDragging = useRef(false);
+  // D-168：行の「…」のメニューを開いているか。メニュー（RowMenu）は Esc を受けると自分で閉じるので、
+  // ダイアログに Esc が届くころには「何も開いていない」ように見える。押した時点で開いていたかを覚えておく
+  const menuOpen = useRef(false);
+  useEffect(() => {
+    menuOpen.current = openKey !== null;
+  }, [openKey]);
+  // 行を動かしている間・メニューを開いている間の Esc（それぞれが取りやめるので、ダイアログは閉じない）
+  const escapeHandledByRow = useRef(false);
 
-  // D-165（利用者の報告）：開いたときの上端の位置。中身が増えたり減ったりしても上端を動かさず、下の端だけを動かす
-  // （真ん中に置き直すと、動かしている行や押した行がずれて見えるため）
-  const [anchor, setAnchor] = useState<{ top: number; width: number } | null>(
-    null,
+  // D-167（利用者の指示）：ダイアログの大きさ（高さと位置）は、操作や中身にかかわらず変えない。
+  // 開いたときに画面の高さから決め、一覧（PastePreviewList）が残りの高さを使う。中身が増えたり減ったりしても、
+  // 動かしている行や押した行がずれて見えない（D-165 で上端だけ止めていたが、下の端が動いて見えた）
+  // 貼り付けた後にだけ開く（サーバーでは描かない）ので、開いたときの画面の大きさで決める
+  const [frame, setFrame] = useState<DialogFrame | null>(() =>
+    typeof window === "undefined" ? null : dialogFrame(),
   );
 
   useLayoutEffect(() => {
     openModal(ref.current);
   }, []);
 
-  // 開いた直後（真ん中に置いた位置）と、画面の幅が変わった（向きを変えた）後に測る。
-  // 文字の欄でキーボードが出入りしても幅は変わらないので、測り直さない
-  useLayoutEffect(() => {
-    if (anchor !== null || !ref.current?.open) return;
-    setAnchor({
-      top: ref.current.getBoundingClientRect().top,
-      width: window.innerWidth,
-    });
-  }, [anchor]);
-
+  // 画面の幅が変わった（向きを変えた）ときだけ決め直す。
+  // 文字の欄でキーボードが出入りしても幅は変わらないので、決め直さない（大きさを変えないため）
   useEffect(() => {
-    if (anchor === null) return;
-    const { width } = anchor;
     function remeasure() {
-      if (window.innerWidth !== width) setAnchor(null);
+      setFrame((current) =>
+        current && current.width === window.innerWidth
+          ? current
+          : dialogFrame(),
+      );
     }
     window.addEventListener("resize", remeasure);
     return () => window.removeEventListener("resize", remeasure);
-  }, [anchor]);
+  }, []);
 
-  // 並べ替え（dnd-kit）が Esc を受け取ってやめる前に覚えておく。ダイアログの cancel はその後に同じ処理の中で届く。
+  // 並べ替え（dnd-kit）・メニュー（RowMenu）が Esc を受け取ってやめる前に覚えておく。ダイアログの cancel はその後に同じ処理の中で届く。
   // マウスで動かしている間はカーソルがダイアログの外（body）にあることがあるので、window で先に受ける
   useEffect(() => {
     function rememberEscape(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape" || !dragging.current) return;
-      escapedWhileDragging.current = true;
+      if (event.key !== "Escape") return;
+      if (!dragging.current && !menuOpen.current) return;
+      escapeHandledByRow.current = true;
       window.setTimeout(() => {
-        escapedWhileDragging.current = false;
+        escapeHandledByRow.current = false;
       }, 0);
     }
     window.addEventListener("keydown", rememberEscape, true);
@@ -138,9 +166,9 @@ export function PasteItemsDialog({
   // V-34：サーバーと同じ条件を先に確かめ、超えるときは理由を出して「追加」を押せなくする（利用者の指示）
   const problem =
     adding > MAX_PASTED_ITEMS
-      ? `一度に追加できるのは${MAX_PASTED_ITEMS}件までです（今は${adding}件）。要らない行を外してください。`
+      ? `一度に追加できるのは${MAX_PASTED_ITEMS}件までです（今は${adding}件）。要らない行を削除してください。`
       : groupNames.length + newGroups > MAX_GROUPS
-        ? `グループは${MAX_GROUPS}個までです。新しいグループを${groupNames.length + newGroups - MAX_GROUPS}つ減らしてください（「項目にする」か「外す」）。`
+        ? `グループは${MAX_GROUPS}個までです。新しいグループを${groupNames.length + newGroups - MAX_GROUPS}つ減らしてください（「項目にする」か「削除」）。`
         : itemCount + adding > MAX_ITEMS_PER_LIST
           ? ITEM_LIMIT_MESSAGE
           : null;
@@ -176,73 +204,73 @@ export function PasteItemsDialog({
   }
 
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      aria-describedby={summaryId}
-      onCancel={(event) => {
-        event.preventDefault();
-        // 行を動かしている間の Esc は、並べ替えだけをやめる（動かす前に戻る）
-        if (escapedWhileDragging.current) {
-          escapedWhileDragging.current = false;
-          return;
+    <>
+      <dialog
+        ref={ref}
+        aria-labelledby={titleId}
+        aria-describedby={summaryId}
+        onCancel={(event) => {
+          event.preventDefault();
+          // 行を動かしている間の Esc は並べ替えだけをやめ（動かす前に戻る）、メニューを開いている間の Esc はメニューだけを閉じる
+          if (escapeHandledByRow.current) {
+            escapeHandledByRow.current = false;
+            return;
+          }
+          // 名前を変えている間の Esc は、名前の変更だけを取りやめる
+          if (editingKey !== null) {
+            setEditingKey(null);
+            return;
+          }
+          // D-164：行の操作を出している間の Esc は、操作の並びだけを閉じる（直した内容をなくさないため）
+          if (openKey !== null) {
+            setOpenKey(null);
+            return;
+          }
+          if (!sending) onCancel();
+        }}
+        // D-164（利用者の指示）：プレビューで直した内容をなくさないよう、外枠を押しても閉じない（共通5の例外）。
+        // 閉じるのは「キャンセル」と Esc だけ
+        style={
+          frame
+            ? {
+                marginTop: frame.top,
+                marginBottom: "auto",
+                height: frame.height,
+                maxHeight: "none",
+              }
+            : undefined
         }
-        // 名前を変えている間の Esc は、名前の変更だけを取りやめる
-        if (editingKey !== null) {
-          setEditingKey(null);
-          return;
-        }
-        // D-164：行の操作を出している間の Esc は、操作の並びだけを閉じる（直した内容をなくさないため）
-        if (openKey !== null) {
-          setOpenKey(null);
-          return;
-        }
-        if (!sending) onCancel();
-      }}
-      // D-164（利用者の指示）：プレビューで直した内容をなくさないよう、外枠を押しても閉じない（共通5の例外）。
-      // 閉じるのは「キャンセル」と Esc だけ
-      style={
-        anchor
-          ? {
-              marginTop: anchor.top,
-              marginBottom: "auto",
-              maxHeight: `calc(100dvh - ${anchor.top}px - 1rem)`,
-            }
-          : undefined
-      }
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
-    >
-      <div className="flex flex-col gap-3">
-        <h2 id={titleId} className="text-lg font-bold">
-          まとめて追加
-        </h2>
-        <p id={summaryId} role="status">
-          {empty ? (
-            "追加する項目がありません。"
-          ) : adding > 0 ? (
-            <>
-              {adding}件を追加します。
-              {/* 内訳は次の行に小さく出す（狭い画面で途中で折り返したり、はみ出したりしないように） */}
-              {details.length > 0 && (
-                <span className="block text-sm text-muted">
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+      >
+        <div className="flex h-full min-h-0 flex-col gap-3">
+          <h2 id={titleId} className="text-lg font-bold">
+            まとめて追加
+          </h2>
+          <p id={summaryId} role="status">
+            {empty ? (
+              "追加する項目がありません。"
+            ) : adding > 0 ? (
+              <>
+                {adding}件を追加します。
+                {/* 内訳は次の行に小さく出す（狭い画面で途中で折り返したり、はみ出したりしないように）。
+                  D-167：内訳がないときも行の高さを取り、グループを作ったときなどに下の一覧の位置を動かさない */}
+                <span className="block min-h-5 text-sm text-muted">
                   {details.join("・")}
                 </span>
-              )}
-            </>
-          ) : (
-            `新しいグループを${newGroups}つ作ります。`
-          )}
-        </p>
-        {problem && <p className="text-sm text-danger">{problem}</p>}
+              </>
+            ) : (
+              `新しいグループを${newGroups}つ作ります。`
+            )}
+          </p>
+          {problem && <p className="text-sm text-danger">{problem}</p>}
 
-        {/* D-163（利用者の指示）：チェック済みの印のある行があるときだけ出す。押すとすぐプレビューの四角と件数が変わる */}
-        {hasCheckedMarks && (
-          <div className="flex flex-col">
+          {/* D-163（利用者の指示）：チェック済みの印のある行があるときだけ出す。押すとすぐプレビューの四角と件数が変わる。
+              スイッチだけにし、印の説明文は出さない（利用者の指示） */}
+          {hasCheckedMarks && (
             <button
               type="button"
               role="switch"
               aria-checked={keepChecks}
-              aria-describedby={keepHintId}
               disabled={sending}
               onClick={() => {
                 setError(null);
@@ -253,71 +281,91 @@ export function PasteItemsDialog({
               <span>チェック状態を引き継ぐ</span>
               <SwitchIndicator on={keepChecks} />
             </button>
-            <p id={keepHintId} className="text-sm text-muted">
-              行の頭が「☑」「✓」「-
-              [x]」などの項目を、チェック済みで追加します。
+          )}
+
+          {/* 読み取った構成。SC-07 と同じく見出しは薄い緑の地、グループの中の項目は1段右（D-73）。未分類は下（D-165） */}
+          {(draft.groups.length > 0 || draft.ungrouped.length > 0) && (
+            <PastePreviewList
+              draft={draft}
+              onChange={changeDraft}
+              groupNames={groupNames}
+              showSquares={hasCheckedMarks}
+              keep={keep}
+              disabled={sending}
+              openKey={openKey}
+              onOpenKeyChange={setOpenKey}
+              editingKey={editingKey}
+              onEditingKeyChange={setEditingKey}
+              onDraggingChange={(value) => {
+                dragging.current = value;
+              }}
+              onError={setError}
+              onDeleteGroup={setDeletingGroup}
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={onPasteAsOne}
+            disabled={sending}
+            // 一覧がないとき（全部外した）も、下のボタンの位置を変えない
+            className="tap-target mt-auto self-start text-link text-sm"
+          >
+            分けずに1件として貼る
+          </button>
+
+          {error && (
+            <p role="alert" className="text-sm text-danger">
+              {error}
             </p>
+          )}
+
+          <div className="mt-1 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={sending}
+              className="btn-outline"
+            >
+              キャンセル
+            </button>
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={sending || Boolean(problem) || empty}
+              className="btn-primary"
+            >
+              {sending
+                ? "追加中…"
+                : adding > 0
+                  ? `${adding}件を追加`
+                  : "グループを作る"}
+            </button>
           </div>
-        )}
-
-        {/* 読み取った構成。SC-07 と同じく見出しは薄い緑の地、グループの中の項目は1段右（D-73）。グループなしは下（D-165） */}
-        {(draft.groups.length > 0 || draft.ungrouped.length > 0) && (
-          <PastePreviewList
-            draft={draft}
-            onChange={changeDraft}
-            groupNames={groupNames}
-            showSquares={hasCheckedMarks}
-            keep={keep}
-            disabled={sending}
-            openKey={openKey}
-            onOpenKeyChange={setOpenKey}
-            editingKey={editingKey}
-            onEditingKeyChange={setEditingKey}
-            onDraggingChange={(value) => {
-              dragging.current = value;
-            }}
-          />
-        )}
-
-        <button
-          type="button"
-          onClick={onPasteAsOne}
-          disabled={sending}
-          className="tap-target self-start text-link text-sm"
-        >
-          分けずに1件として貼る
-        </button>
-
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
-
-        <div className="mt-1 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={sending}
-            className="btn-outline"
-          >
-            キャンセル
-          </button>
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={sending || Boolean(problem) || empty}
-            className="btn-primary"
-          >
-            {sending
-              ? "追加中…"
-              : adding > 0
-                ? `${adding}件を追加`
-                : "グループを作る"}
-          </button>
         </div>
-      </div>
-    </dialog>
+      </dialog>
+      {/* D-168：SC-07 と同じ確認（D-105）。このダイアログの外に置く（中に置くと、確認の Esc が外側のダイアログの
+        キャンセルとしても届き、まとめて追加ごと閉じてしまうため） */}
+      <ConfirmDialog
+        open={deletingGroup !== null}
+        message={
+          deletingGroup
+            ? groupDeleteMessage(deletingGroup.name, deletingGroup.items.length)
+            : ""
+        }
+        confirmLabel="削除する"
+        cancelLabel="キャンセル"
+        destructive
+        onConfirm={() => {
+          if (deletingGroup) {
+            const { id } = deletingGroup;
+            changeDraft((current) => dropGroup(current, id, "removeAll"));
+          }
+          setDeletingGroup(null);
+        }}
+        onCancel={() => setDeletingGroup(null)}
+      />
+    </>
   );
 }
 

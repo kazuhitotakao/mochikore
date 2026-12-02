@@ -8,7 +8,6 @@ import {
   useDroppable,
   type Announcements,
   type DragEndEvent,
-  type DragMoveEvent,
   type DragOverEvent,
   type DragStartEvent,
   type UniqueIdentifier,
@@ -30,11 +29,12 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { LimitedInput } from "@/components/LimitedInput";
+import { RowMenu, type RowMenuItem } from "@/components/RowMenu";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { validateGroupName } from "@/features/grouping/validation";
+import { CombineTargetFrame, DragInsertionMark } from "./dragMarks";
 import {
-  combineTargetOf,
-  detectSortTarget,
+  detectPreviewSortTarget,
   groupIdOfSection,
   isSectionId,
   restrictToScrollArea,
@@ -60,10 +60,13 @@ import {
   type PasteItem,
 } from "./pasteDraft";
 import { UNGROUPED_NAME } from "./pasteText";
+import { SwipeDeleteRow, useSwipeOpenRow } from "./SwipeDeleteRow";
+import { useCombineDwell } from "./useCombineDwell";
+import {
+  animateLayoutChangesAfterDrop,
+  useSlideOnRegroup,
+} from "./useSlideOnRegroup";
 import { ITEM_NAME_MAX_LENGTH } from "./validation";
-
-// D-152：項目をグループなしの項目の真ん中に重ねてから、グループにする相手にするまで待つ長さ（SC-07 と同じ）
-const COMBINE_DWELL_MS = 500;
 
 // 持ち上げた行を一覧の枠の中に留め、端に近づけたら枠の中をスクロールする（ダイアログの外へ出さない）
 const DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToScrollArea];
@@ -94,13 +97,18 @@ type Props = {
   onEditingKeyChange: (key: string | null) => void;
   // 行を動かし始めた・終えた（ダイアログが、動かしている間の Esc で閉じないように）
   onDraggingChange: (dragging: boolean) => void;
+  // 行の操作ができなかった理由（同じ名前のグループがあるなど）。ダイアログの下に出す
+  onError: (message: string) => void;
+  // D-168：グループを中の項目ごと削除する（見出しの左スワイプ・「…」の「削除」）。確認はダイアログが出す（SC-07 と同じ）
+  onDeleteGroup: (group: PasteGroup) => void;
 };
 
 /**
- * SC-07-26・D-165（利用者が案から選んだ）：まとめて追加のプレビュー。SC-07 と同じく、グループが上・グループなしが下。
+ * SC-07-26・D-165（利用者が案から選んだ）：まとめて追加のプレビュー。SC-07 と同じく、グループが上・未分類が下。
  * SC-07 と同じように、行を長押し（パソコンは押したまま動かす）で並べ替え・別のグループへ移し、見出しを動かすとグループごと動く。
- * グループなしの項目の真ん中に重ねて0.5秒待つと、重ねられた項目の名前のグループになる（D-111・D-152）。
- * 「…」の操作（D-161・D-164）も残す（パソコンのキーボード・名前を変えるため）
+ * 未分類の項目の真ん中に重ねて0.5秒待つと、重ねられた項目の名前のグループになる（D-111・D-152）。
+ * D-168（利用者の指示）：SC-07 と同じ操作感にする。行の「…」は SC-07 と同じメニュー（components/RowMenu）、
+ * スマホの左スワイプで削除（SwipeDeleteRow）、重ねる待ち時間（useCombineDwell）と印（dragMarks）も SC-07 と共通の部品を使う
  */
 export function PastePreviewList({
   draft,
@@ -114,6 +122,8 @@ export function PastePreviewList({
   editingKey,
   onEditingKeyChange,
   onDraggingChange,
+  onError,
+  onDeleteGroup,
 }: Props) {
   const dndId = useId();
   const sensors = useItemSortSensors();
@@ -121,11 +131,19 @@ export function PastePreviewList({
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
   // 動かし始めたときの構成。外へ離した・Esc でやめたときに戻す
   const beforeDrag = useRef<PasteDraft | null>(null);
-  // D-111・D-152：重ねている相手（0.5秒待った後）と、待っている間の相手
-  const [combineTargetId, setCombineTargetId] = useState<number | null>(null);
-  const combineTargetRef = useRef<number | null>(null);
-  const combineDwell = useRef<{ id: number; timer: number } | null>(null);
-  // 操作でグループなしの下などへ移した行を、描いた後に見える所まで動かす
+  // D-111・D-152：重ねている相手（0.5秒待った後）。SC-07 と共通（D-168）
+  const {
+    combineTargetId,
+    combineTargetRef,
+    handleDragMove,
+    resetCombineTarget,
+  } = useCombineDwell();
+  // D-105：左スワイプで「削除」を出している行（1行だけ）
+  const { swipeProps } = useSwipeOpenRow();
+  // 動かしている行が別のグループ（未分類も）へ入ったとき、ずれた行・見出し・「未分類」の字を跳ばさずに滑らせる
+  // （境目でガタガタに見えた、利用者の報告）。対象は data-slide-key を付けた要素
+  const slideNextChange = useSlideOnRegroup(listRef, activeId !== null, draft);
+  // 操作で未分類の下などへ移した行を、描いた後に見える所まで動かす
   const revealKey = useRef<string | null>(null);
 
   useEffect(() => {
@@ -159,9 +177,13 @@ export function PastePreviewList({
     setActiveId(active.id);
   }
 
-  // 別のグループ（グループなしも）へ入った時点で、その中へ移す。同じグループの中は、周りの行をずらして見せる
+  // 別のグループ（未分類も）へ入った時点で、その中へ移す。同じグループの中は、周りの行をずらして見せる
   function handleDragOver({ active, over }: DragOverEvent) {
     if (isSectionId(active.id) || !over || over.id === active.id) return;
+    // 項目のない未分類（置き場所の枠）の上では、まだ移さない。枠に色を付けるだけにして、離したときに移す。
+    // 入った時点で移すと、枠の上に行が入って「枠に入れたいのに、その上に追加される」ように見えた（利用者の報告）。
+    // 枠を消して入れ替えると、境目で枠が消えたり出たりしてガタガタに見えた（同じく利用者の報告）
+    if (over.id === sectionId(null)) return;
     const itemId = Number(active.id);
     const dragged = active.rect.current.translated;
     onChange((current) => {
@@ -188,40 +210,8 @@ export function PastePreviewList({
     });
   }
 
-  function setCombineTarget(id: number | null) {
-    combineTargetRef.current = id;
-    setCombineTargetId(id);
-  }
-
-  function cancelCombineDwell() {
-    if (combineDwell.current) window.clearTimeout(combineDwell.current.timer);
-    combineDwell.current = null;
-  }
-
-  // D-152：行の真ん中に重ねてから0.5秒たつまでは相手にしない（SC-07 の handleDragMove と同じ）
-  function handleDragMove({ collisions }: DragMoveEvent) {
-    const hovered = combineTargetOf(collisions);
-    if (
-      hovered !== null &&
-      (hovered === combineTargetRef.current ||
-        hovered === combineDwell.current?.id)
-    )
-      return;
-    cancelCombineDwell();
-    if (combineTargetRef.current !== null) setCombineTarget(null);
-    if (hovered === null) return;
-    combineDwell.current = {
-      id: hovered,
-      timer: window.setTimeout(() => {
-        combineDwell.current = null;
-        setCombineTarget(hovered);
-      }, COMBINE_DWELL_MS),
-    };
-  }
-
   function clearDragState() {
-    cancelCombineDwell();
-    setCombineTarget(null);
+    resetCombineTarget();
     beforeDrag.current = null;
     onDraggingChange(false);
     setActiveId(null);
@@ -254,6 +244,15 @@ export function PastePreviewList({
       }
       return;
     }
+    // 置き場所の枠の上で離した。ここで未分類へ移し、上へ詰まる「未分類」の字は滑らせる
+    if (over.id === sectionId(null)) {
+      const itemId = Number(active.id);
+      slideNextChange(itemKey(itemId));
+      onChange((current) =>
+        moveItem(current, itemId, null, current.ungrouped.length),
+      );
+      return;
+    }
     if (!isSectionId(over.id) && over.id !== active.id) {
       onChange((current) =>
         reorderItem(current, Number(active.id), Number(over.id)),
@@ -271,7 +270,7 @@ export function PastePreviewList({
     if (isSectionId(id)) {
       const groupId = groupIdOfSection(id);
       return groupId === null
-        ? "「グループなし」"
+        ? "「未分類」"
         : `「${draft.groups.find((group) => group.id === groupId)?.name ?? ""}」`;
     }
     return items.find((item) => item.id === id)?.name ?? "";
@@ -322,16 +321,54 @@ export function PastePreviewList({
     );
   }
 
-  // 行の「…」の操作を押したら、操作の並びを閉じてから変える
-  function act(update: (current: PasteDraft) => PasteDraft, reveal?: string) {
-    onOpenKeyChange(null);
-    change(update, reveal);
+  // 「…」のメニューを開いている行（1行だけ）。メニューを閉じるのは RowMenu（外を押す・Esc・選んだとき）
+  function menuProps(key: string) {
+    return {
+      menuOpen: openKey === key,
+      onMenuOpenChange: (open: boolean) => onOpenKeyChange(open ? key : null),
+    };
   }
 
   // D-165（利用者の指示）：移す操作（グループから外す・別のグループへ入れる）は長押しで動かすだけにし、
-  // 「…」には長押しではできない操作（グループにする・項目にする・外す）だけを置く
+  // 「…」には長押しではできない操作だけを置く。D-168（利用者の指示）：SC-07 と同じアイコン付きのメニューで、
+  // 「外す」は「削除」にする（SC-07-10 と同じく赤い字とごみ箱）
   function renderItem(item: PasteItem, group: PasteGroup | null) {
     const key = itemKey(item.id);
+    const remove = () => change((current) => removeItem(current, item.id));
+    const menuItems: RowMenuItem[] = [
+      // 「未分類」の名前のグループは作れない（V-14）ので、その名前の項目には出さない（SC-07 と同じ）
+      ...(item.name !== UNGROUPED_NAME
+        ? [
+            {
+              key: "group",
+              label: "グループにする",
+              icon: "group-add" as const,
+              onSelect: () => {
+                // D-167：SC-07 と同じく、プレビューに同じ名前のグループがあれば作らずに理由を出す（V-14）
+                const invalid = validateGroupName(
+                  item.name,
+                  draft.groups.map((other) => other.name),
+                );
+                if (invalid) {
+                  onError(invalid);
+                  return;
+                }
+                change(
+                  (current) => makeGroup(current, item.id),
+                  groupKey(item.id),
+                );
+              },
+            },
+          ]
+        : []),
+      {
+        key: "delete",
+        label: "削除",
+        icon: "trash",
+        danger: true,
+        onSelect: remove,
+      },
+    ];
     return (
       <PreviewItemRow
         key={item.id}
@@ -341,30 +378,14 @@ export function PastePreviewList({
         keep={keep}
         disabled={disabled}
         combineTarget={combineTargetId === item.id}
-        menuOpen={openKey === key}
-        onToggleMenu={() => onOpenKeyChange(openKey === key ? null : key)}
+        {...menuProps(key)}
+        menuItems={menuItems}
+        {...swipeProps(key)}
+        onDelete={remove}
         editing={editingKey === key}
         onStartEditing={() => startEditing(key)}
         onCommitRename={(value) => commitRename(key, value)}
-      >
-        {item.name !== UNGROUPED_NAME && (
-          <MenuChip
-            disabled={disabled}
-            onClick={() =>
-              act((current) => makeGroup(current, item.id), groupKey(item.id))
-            }
-          >
-            グループにする
-          </MenuChip>
-        )}
-        <MenuChip
-          disabled={disabled}
-          danger
-          onClick={() => act((current) => removeItem(current, item.id))}
-        >
-          外す
-        </MenuChip>
-      </PreviewItemRow>
+      />
     );
   }
 
@@ -374,8 +395,8 @@ export function PastePreviewList({
     <DndContext
       id={dndId}
       sensors={sensors}
-      collisionDetection={detectSortTarget}
-      // グループなしの欄の大きさが動かしている間に変わるので、移動先として測り直す（SC-07 と同じ）
+      collisionDetection={detectPreviewSortTarget}
+      // 未分類の欄の大きさが動かしている間に変わるので、移動先として測り直す（SC-07 と同じ）
       measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       modifiers={DRAG_MODIFIERS}
       accessibility={{ announcements, screenReaderInstructions }}
@@ -385,20 +406,16 @@ export function PastePreviewList({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
+      <MeasureOnRegroup draft={draft} dragging={draggingItem !== null} />
       <div
         ref={listRef}
-        // 行を押したら（「…」と操作のボタンは除く）、開いている操作の並びを先に閉じる。開いたまま長押しすると、
-        // 並びの分だけ背の高い行として持ち上げてから縮み、重ねる位置の判定が下にずれるため
-        onPointerDownCapture={(event) => {
-          if (openKey === null) return;
-          if (
-            event.target instanceof Element &&
-            event.target.closest("[data-row-action]")
-          )
-            return;
-          onOpenKeyChange(null);
-        }}
-        className="flex max-h-[45dvh] flex-col overflow-y-auto overscroll-contain rounded-xl border border-line p-1"
+        // D-167（利用者の指示）：ダイアログの大きさは変えず、残りの高さをこの一覧が使う。中身が増減しても、
+        // 縦のスクロールバーが出入りしても幅が変わらないよう、スクロールバーの場所をいつも空けておく。
+        // Chrome の scroll anchoring は切る（overflow-anchor）：一覧がスクロールしているときに項目を別のグループへ移すと、
+        // 見えている行を保とうとして1行分スクロールし直し、指の下が元のグループに戻って移し直す、を止まらずに繰り返した
+        // （画面が描き直しの上限を超えて止まり、共通のエラー画面が出た。利用者の報告）。
+        // relative は、滑らせる行の位置を測る基準にするため（useSlideOnRegroup）
+        className="relative flex min-h-24 flex-1 flex-col overflow-y-auto overscroll-contain rounded-xl border border-line p-1 scrollbar-gutter-stable [overflow-anchor:none]"
       >
         <SortableContext
           items={draft.groups.map((group) => sectionId(group.id))}
@@ -416,44 +433,34 @@ export function PastePreviewList({
                     : "新しいグループ"
                 }
                 disabled={disabled}
-                menuOpen={openKey === key}
-                onToggleMenu={() =>
-                  onOpenKeyChange(openKey === key ? null : key)
-                }
+                {...menuProps(key)}
+                {...swipeProps(key)}
+                onDelete={() => onDeleteGroup(group)}
                 editing={editingKey === key}
                 onStartEditing={() => startEditing(key)}
                 otherGroupNames={draft.groups
                   .filter((other) => other.id !== group.id)
                   .map((other) => other.name)}
                 onCommitRename={(value) => commitRename(key, value)}
-                menu={
-                  <>
-                    <MenuChip
-                      disabled={disabled}
-                      onClick={() =>
-                        act(
-                          (current) => dropGroup(current, group.id, "item"),
-                          itemKey(group.id),
-                        )
-                      }
-                    >
-                      項目にする
-                    </MenuChip>
-                    <MenuChip
-                      disabled={disabled}
-                      danger
-                      onClick={() =>
-                        act((current) =>
-                          dropGroup(current, group.id, "removeAll"),
-                        )
-                      }
-                    >
-                      {group.items.length > 0
-                        ? `項目ごと外す（${group.items.length}件）`
-                        : "外す"}
-                    </MenuChip>
-                  </>
-                }
+                menuItems={[
+                  {
+                    key: "item",
+                    label: "項目にする",
+                    icon: "item",
+                    onSelect: () =>
+                      change(
+                        (current) => dropGroup(current, group.id, "item"),
+                        itemKey(group.id),
+                      ),
+                  },
+                  {
+                    key: "delete",
+                    label: "削除",
+                    icon: "trash",
+                    danger: true,
+                    onSelect: () => onDeleteGroup(group),
+                  },
+                ]}
               >
                 {group.items.map((item) => renderItem(item, group))}
               </PreviewGroupSection>
@@ -462,10 +469,14 @@ export function PastePreviewList({
         </SortableContext>
         <UngroupedArea
           ids={draft.ungrouped.map((item) => item.id)}
-          // グループがあるときだけ「グループなし」と出す。空でも置き場所をいつも出す
-          // （動かし始めてから出すと、ダイアログが伸びて真ん中に置き直され、行がずれて見えるため。利用者の報告）
+          // グループがあるときだけ「未分類」と出す。空でも置き場所をいつも出す
+          // （動かし始めてから出すと、ダイアログが伸びて真ん中に置き直され、行がずれて見えるため。利用者の報告）。
+          // 動かしている間は、未分類にほかの項目がなければ出したままにする（境目で消えたり出たりすると、
+          // ガタガタに見える。利用者の報告）。未分類のただ1つの項目を動かし始めたときも、その下に出す
           label={hasGroups}
-          placeholder={hasGroups && draft.ungrouped.length === 0}
+          placeholder={
+            hasGroups && draft.ungrouped.every((item) => item.id === activeId)
+          }
           dragging={draggingItem !== null}
         >
           {draft.ungrouped.map((item) => renderItem(item, null))}
@@ -503,28 +514,36 @@ function PreviewGroupSection({
   label,
   disabled,
   menuOpen,
-  onToggleMenu,
+  onMenuOpenChange,
+  menuItems,
+  swipeOpen,
+  onSwipeOpenChange,
+  onDelete,
   editing,
   onStartEditing,
   otherGroupNames,
   onCommitRename,
-  menu,
   children,
 }: {
   group: PasteGroup;
   label: string;
   disabled: boolean;
   menuOpen: boolean;
-  onToggleMenu: () => void;
+  onMenuOpenChange: (open: boolean) => void;
+  menuItems: readonly RowMenuItem[];
+  swipeOpen: boolean;
+  onSwipeOpenChange: (open: boolean) => void;
+  // 中の項目ごと削除する（確認はダイアログが出す）
+  onDelete: () => void;
   editing: boolean;
   onStartEditing: () => void;
   // プレビューのほかのグループの名前（同じ名前にはできない、V-14）
   otherGroupNames: readonly string[];
   onCommitRename: (value: string) => void;
-  menu: ReactNode;
   children: ReactNode;
 }) {
   const {
+    active,
     attributes,
     listeners,
     setNodeRef,
@@ -549,49 +568,65 @@ function PreviewGroupSection({
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={`mt-1 flex flex-col rounded-lg bg-background first:mt-0 ${isDragging ? "relative z-10 shadow-md" : ""}`}
     >
-      <div
-        ref={setActivatorNodeRef}
-        {...attributes}
-        {...listeners}
-        // ブラウザには縦のスクロールと拡大だけを任せる（長押しの後は並べ替え）
-        className="flex min-h-11 cursor-grab touch-pan-y touch-pinch-zoom items-center gap-2 rounded-lg bg-brand-soft pl-3 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-      >
-        {editing ? (
-          <span className="flex min-w-0 flex-1 flex-col py-1">
-            <RenameField
-              label="グループ名"
-              name={group.name}
-              bold
-              validate={(value) => validateGroupName(value, otherGroupNames)}
-              onCommit={onCommitRename}
-            />
-            <span className="text-xs text-muted">{label}</span>
-          </span>
-        ) : (
-          <span className="flex min-w-0 flex-1 flex-col py-2">
-            {/* SC-07 と同じく、名前を押すと入力欄になる。押したまま動かすと並べ替え（D-109） */}
-            <button
-              type="button"
+      {/* D-168：SC-07 と同じく、見出しを左にスワイプすると赤い「削除」（中の項目ごと。確認してから消す、D-105）。
+          名前の入力中・メニューを開いている間・追加している間・ドラッグ中は横に引かない。
+          見出しは、項目が別のグループへ移ってずれたときに滑らせる（useSlideOnRegroup。グループごと動かすと中の項目と二重になる） */}
+      <div data-slide-key={`head-${group.id}`}>
+        <SwipeDeleteRow
+          open={swipeOpen}
+          onOpenChange={onSwipeOpenChange}
+          disabled={disabled || editing || menuOpen || active !== null}
+          label={`${group.name}と中の項目を削除`}
+          onDelete={onDelete}
+          className="rounded-lg"
+          contentClassName="rounded-lg bg-brand-soft"
+        >
+          <div
+            ref={setActivatorNodeRef}
+            {...attributes}
+            {...listeners}
+            // ブラウザには縦のスクロールと拡大だけを任せる（横は左スワイプ、長押しの後は並べ替え）
+            className="flex min-h-11 cursor-grab touch-pan-y touch-pinch-zoom items-center gap-2 rounded-lg pl-3 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            {editing ? (
+              <span className="flex min-w-0 flex-1 flex-col py-1">
+                <RenameField
+                  label="グループ名"
+                  name={group.name}
+                  bold
+                  validate={(value) =>
+                    validateGroupName(value, otherGroupNames)
+                  }
+                  onCommit={onCommitRename}
+                />
+                <span className="text-xs text-muted">{label}</span>
+              </span>
+            ) : (
+              <span className="flex min-w-0 flex-1 flex-col py-2">
+                {/* SC-07 と同じく、名前を押すと入力欄になる。押したまま動かすと並べ替え（D-109） */}
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onStartEditing}
+                  className="cursor-grab text-left font-bold wrap-break-word"
+                >
+                  {group.name}
+                  <span className="sr-only">（名前を変更）</span>
+                </button>
+                <span className="text-xs text-muted">{label}</span>
+                {group.truncated && <TruncatedNote />}
+              </span>
+            )}
+            <RowMenu
+              label={`${group.name}の操作`}
+              open={menuOpen}
+              onOpenChange={onMenuOpenChange}
               disabled={disabled}
-              onClick={onStartEditing}
-              className="cursor-grab text-left font-bold wrap-break-word"
-            >
-              {group.name}
-              <span className="sr-only">（名前を変更）</span>
-            </button>
-            <span className="text-xs text-muted">{label}</span>
-            {group.truncated && <TruncatedNote />}
-          </span>
-        )}
-        <MenuButton
-          name={group.name}
-          open={menuOpen}
-          disabled={disabled}
-          onClick={onToggleMenu}
-        />
+              items={menuItems}
+            />
+          </div>
+        </SwipeDeleteRow>
       </div>
-      {/* 一覧の中で動かすので、重ねるメニューではなく行のすぐ下に出す（ダイアログの端で切れないように） */}
-      {menuOpen && <div className="flex flex-wrap gap-2 py-2 pl-3">{menu}</div>}
       <SortableContext
         items={group.items.map((item) => item.id)}
         strategy={verticalListSortingStrategy}
@@ -600,6 +635,30 @@ function PreviewGroupSection({
       </SortableContext>
     </section>
   );
+}
+
+// 項目を動かしている間に並びが変わったら（別の区切りへ移った）、全部の行と区切りの位置を測り直す。
+// dnd-kit が測り直すのは、項目が出入りした区切りの行と、大きさが変わった区切りだけ。間にあって位置だけがずれた
+// グループは古い位置のまま判定される。動かし始めにも測る（未分類のただ1つの項目を動かし始めると、置き場所が出て
+// 未分類の欄が伸びる。動かし始める前に測った大きさのままでは、伸びた所に置けない）
+function MeasureOnRegroup({
+  draft,
+  dragging,
+}: {
+  draft: PasteDraft;
+  dragging: boolean;
+}) {
+  const { measureDroppableContainers } = useDndContext();
+  useEffect(() => {
+    if (!dragging) return;
+    // 番号を渡さずに呼ぶと、同じときに dnd-kit が出す「この行だけ測る」と合わさって、その行だけになる
+    measureDroppableContainers([
+      sectionId(null),
+      ...draft.groups.map((group) => sectionId(group.id)),
+      ...allItems(draft).map((item) => item.id),
+    ]);
+  }, [draft, dragging, measureDroppableContainers]);
+  return null;
 }
 
 // グループに入れない項目。SC-07 の未分類と同じく、いちばん下に置く。空でも項目の置き場所になる
@@ -616,26 +675,26 @@ function UngroupedArea({
   dragging: boolean;
   children: ReactNode;
 }) {
-  const { setNodeRef } = useDroppable({
+  // isOver になるのは、項目のない未分類の上へ項目を動かしているときだけ（detectPreviewSortTarget）
+  const { setNodeRef, isOver } = useDroppable({
     id: sectionId(null),
     data: { groupId: null },
   });
-  const { measureDroppableContainers } = useDndContext();
-  // 動かしている間に最後の項目を別のグループへ移すと、置き場所が出る。出たらこの欄の大きさを測り直す
-  // （dnd-kit は動かし始めたときに測った大きさで判定するので、測り直さないと置けない）
   const dropHint = placeholder && dragging;
-  useEffect(() => {
-    if (dropHint) measureDroppableContainers([sectionId(null)]);
-  }, [dropHint, measureDroppableContainers]);
   return (
     <section
       ref={setNodeRef}
-      aria-label="グループなしの項目"
-      className="flex flex-col pt-1"
+      aria-label="未分類の項目"
+      // 一覧の残りの高さまで広げ、置き場所の枠より下の空いた所で離しても未分類に入るようにする
+      className="flex grow flex-col pt-1"
     >
       {label && (
-        <p className="px-3 pt-2 pb-1 text-xs text-muted" aria-hidden="true">
-          グループなし
+        <p
+          data-slide-key="ungrouped-label"
+          className="px-3 pt-2 pb-1 text-xs text-muted"
+          aria-hidden="true"
+        >
+          未分類
         </p>
       )}
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -643,11 +702,13 @@ function UngroupedArea({
       </SortableContext>
       {placeholder && (
         // 項目の行（44px＋下の線1px）と同じ高さにし、項目と入れ替わっても一覧の高さを変えない。
-        // 動かしている間は緑の点線にするだけで、文と大きさは変えない
+        // 動かしている間は緑の点線にし、ここへ置ける所まで動かしたら薄い緑で塗る（離すとここへ入る）。文と大きさは変えない
         <p
-          className={`mx-1 flex min-h-11.25 items-center rounded-lg border-2 border-dashed px-3 text-sm ${dropHint ? "border-brand/60 text-muted" : "border-line text-faint"}`}
+          data-slide-key="ungrouped-placeholder"
+          data-drop-ready={isOver || undefined}
+          className={`mx-1 flex min-h-11.25 items-center rounded-lg border-2 border-dashed px-3 text-sm ${isOver ? "border-brand bg-brand-soft/70 text-foreground" : dropHint ? "border-brand/60 text-muted" : "border-line text-faint"}`}
         >
-          ここに置くとグループに入れません
+          ここに置くと未分類になります
         </p>
       )}
     </section>
@@ -662,27 +723,34 @@ function PreviewItemRow({
   disabled,
   combineTarget,
   menuOpen,
-  onToggleMenu,
+  onMenuOpenChange,
+  menuItems,
+  swipeOpen,
+  onSwipeOpenChange,
+  onDelete,
   editing,
   onStartEditing,
   onCommitRename,
-  children,
 }: {
   item: PasteItem;
-  // 入っているグループ（グループなしは null）。どのグループの中で並べ替えるかの判定に使う（SC-07 と同じ）
+  // 入っているグループ（未分類は null）。どのグループの中で並べ替えるかの判定に使う（SC-07 と同じ）
   groupId: number | null;
   showSquare: boolean;
   keep: boolean;
   disabled: boolean;
   combineTarget: boolean;
   menuOpen: boolean;
-  onToggleMenu: () => void;
+  onMenuOpenChange: (open: boolean) => void;
+  menuItems: readonly RowMenuItem[];
+  swipeOpen: boolean;
+  onSwipeOpenChange: (open: boolean) => void;
+  onDelete: () => void;
   editing: boolean;
   onStartEditing: () => void;
   onCommitRename: (value: string) => void;
-  children: ReactNode;
 }) {
   const {
+    active,
     attributes,
     listeners,
     setNodeRef,
@@ -690,11 +758,14 @@ function PreviewItemRow({
     transform,
     transition,
     isDragging,
+    over,
   } = useSortable({
     id: item.id,
     data: { groupId },
     disabled: disabled || editing,
     attributes: { role: "listitem", roleDescription: "並べ替えできる項目" },
+    // 動かしている間に別のグループへ入ってずれた行は useSlideOnRegroup が滑らせるので、dnd-kit では滑らせない
+    animateLayoutChanges: animateLayoutChangesAfterDrop,
   });
   // 行そのものを持ち手にする。キーボードは行にカーソルがあるときだけ持ち上げ、中のボタン・入力欄では持ち上げない
   const setRowRef = useCallback(
@@ -711,70 +782,68 @@ function PreviewItemRow({
       {...attributes}
       {...listeners}
       data-paste-key={itemKey(item.id)}
+      data-slide-key={itemKey(item.id)}
       style={{ transform: CSS.Translate.toString(transform), transition }}
+      // 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる
       className={`relative flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${combineTarget ? "z-10" : ""}`}
     >
-      {combineTarget && (
-        // D-111：すき間の点線と見分けられるよう、重ねられた行は実線の緑の枠で囲む（SC-07 と同じ）
-        <div
-          aria-hidden="true"
-          data-combine-target
-          className="pointer-events-none absolute -inset-1 z-10 rounded-xl border-2 border-brand bg-brand-soft/40"
-        />
-      )}
-      {isDragging && (
-        // 動かしている行の元の場所は、緑の点線の枠で収まる場所を示す（SC-07 と同じ）
-        <div
-          aria-hidden="true"
-          data-drag-insertion
-          className="pointer-events-none absolute inset-x-0 inset-y-1 z-10 rounded-lg border-2 border-dashed border-brand/60 bg-brand-soft/70"
-        />
-      )}
-      <div
-        className={`flex min-h-11 items-center gap-2 ${groupId !== null ? "pl-7" : "pl-3"} ${isDragging ? "opacity-0" : ""}`}
+      {combineTarget && <CombineTargetFrame />}
+      {/* 動かしている行の元の場所は、緑の点線の枠で収まる場所を示す（SC-07 と同じ）。
+          置き場所の枠の上にあるときは、離すと枠へ入るので、元の場所の印は出さない */}
+      {isDragging && over?.id !== sectionId(null) && <DragInsertionMark />}
+      {/* D-168：SC-07 と同じく、左にスワイプすると赤い「削除」。名前の入力中・メニューを開いている間・ドラッグ中は横に引かない */}
+      <SwipeDeleteRow
+        open={swipeOpen}
+        onOpenChange={onSwipeOpenChange}
+        disabled={disabled || editing || menuOpen || active !== null}
+        label={`${item.name}を削除`}
+        onDelete={onDelete}
+        contentClassName="bg-background"
       >
-        {showSquare && (
-          <span
-            aria-hidden="true"
-            className={`check-square ${keep && item.checked ? "check-square-on" : ""}`}
-          />
-        )}
-        {editing ? (
-          <span className="flex min-w-0 flex-1 flex-col py-1">
-            <RenameField
-              label="項目名"
-              name={item.name}
-              onCommit={onCommitRename}
+        <div
+          className={`flex min-h-11 items-center gap-2 ${groupId !== null ? "pl-7" : "pl-3"} ${isDragging ? "opacity-0" : ""}`}
+        >
+          {showSquare && (
+            <span
+              aria-hidden="true"
+              className={`check-square ${keep && item.checked ? "check-square-on" : ""}`}
             />
-          </span>
-        ) : (
-          <span className="flex min-w-0 flex-1 flex-col py-2">
-            {/* SC-07 と同じく、名前を押すと入力欄になる。押したまま動かすと並べ替え（SC-07-8） */}
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onStartEditing}
-              className="cursor-grab text-left wrap-break-word"
-            >
-              {item.name}
-              {keep && item.checked && (
-                <span className="sr-only">（チェック済み）</span>
-              )}
-              <span className="sr-only">（名前を変更）</span>
-            </button>
-            {item.truncated && <TruncatedNote />}
-          </span>
-        )}
-        <MenuButton
-          name={item.name}
-          open={menuOpen}
-          disabled={disabled}
-          onClick={onToggleMenu}
-        />
-      </div>
-      {menuOpen && !isDragging && (
-        <div className="flex flex-wrap gap-2 py-2 pl-3">{children}</div>
-      )}
+          )}
+          {editing ? (
+            <span className="flex min-w-0 flex-1 flex-col py-1">
+              <RenameField
+                label="項目名"
+                name={item.name}
+                onCommit={onCommitRename}
+              />
+            </span>
+          ) : (
+            <span className="flex min-w-0 flex-1 flex-col py-2">
+              {/* SC-07 と同じく、名前を押すと入力欄になる。押したまま動かすと並べ替え（SC-07-8） */}
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onStartEditing}
+                className="cursor-grab text-left wrap-break-word"
+              >
+                {item.name}
+                {keep && item.checked && (
+                  <span className="sr-only">（チェック済み）</span>
+                )}
+                <span className="sr-only">（名前を変更）</span>
+              </button>
+              {item.truncated && <TruncatedNote />}
+            </span>
+          )}
+          <RowMenu
+            label={`${item.name}の操作`}
+            open={menuOpen}
+            onOpenChange={onMenuOpenChange}
+            disabled={disabled}
+            items={menuItems}
+          />
+        </div>
+      </SwipeDeleteRow>
     </li>
   );
 }
@@ -847,56 +916,5 @@ function TruncatedNote() {
     <span className="text-xs text-muted">
       {ITEM_NAME_MAX_LENGTH}文字までにしました
     </span>
-  );
-}
-
-function MenuButton({
-  name,
-  open,
-  disabled,
-  onClick,
-}: {
-  name: string;
-  open: boolean;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      data-row-action
-      aria-label={`${name}の操作`}
-      aria-expanded={open}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-xl text-muted press hover:bg-sunken"
-    >
-      …
-    </button>
-  );
-}
-
-// 行の「…」で出す操作のボタン。押せる範囲は44px（tap-target）。外す操作は赤い文字。追加している間は押せない
-function MenuChip({
-  danger = false,
-  disabled = false,
-  onClick,
-  children,
-}: {
-  danger?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      data-row-action
-      onClick={onClick}
-      disabled={disabled}
-      className={`tap-target rounded-full border border-line px-3 py-1 text-sm press disabled:opacity-50 ${danger ? "text-danger" : ""}`}
-    >
-      {children}
-    </button>
   );
 }
