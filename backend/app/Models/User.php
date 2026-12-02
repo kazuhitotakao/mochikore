@@ -43,6 +43,8 @@ class User extends Authenticatable implements MustVerifyEmail
             'password' => 'hashed',
             // D-170：自分のリスト一覧の並び順
             'list_sort' => ListSort::class,
+            // D-171：まとめ表示のカードの並び順（リスト一覧とは別に選ぶ）
+            'combined_view_sort' => ListSort::class,
         ];
     }
 

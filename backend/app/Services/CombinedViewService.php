@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\ApiErrorCode;
+use App\Enums\ListSort;
 use App\Exceptions\ApiException;
 use App\Models\CombinedView;
 use App\Models\PackingList;
@@ -72,6 +73,70 @@ class CombinedViewService
 
             return $locked;
         });
+    }
+
+    /**
+     * API-79 まとめ表示のカードの並び順を変える（D-171）。決まりはリスト一覧の並び順（ListOrderService::changeSort、D-170）と同じ。
+     * 「手動で並べ替え」に切り替えたときは、まだ並べていないまとめ表示を、それまでの並び順のまま一番上に入れる。
+     * 同じ人の並べ替え（API-80）と重なっても順番が混ざらないよう、本人の行をロックしてから行う。
+     */
+    public function changeSort(User $user, ListSort $sort): void
+    {
+        DB::transaction(function () use ($user, $sort) {
+            $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $previous = $locked->combined_view_sort;
+            if ($previous === $sort) {
+                return;
+            }
+
+            if ($sort === ListSort::Custom) {
+                $views = $locked->combinedViews()
+                    ->select('id', 'sort_order', 'created_at', 'updated_at')
+                    ->inIndexOrder($previous)
+                    ->get();
+                [$placed, $unplaced] = $views->partition(fn (CombinedView $view) => $view->sort_order !== null);
+                $this->writeOrder($locked, $unplaced->pluck('id')
+                    ->concat($placed->sortBy('sort_order')->pluck('id'))
+                    ->all());
+            }
+
+            $locked->combined_view_sort = $sort;
+            $locked->save();
+        });
+    }
+
+    /**
+     * API-80 まとめ表示を手動で並べた順を保存する（D-171）。本人のものでない・もうないまとめ表示（ほかの端末で消したなど）は外し、
+     * 残りを送られた順にする。送られなかった本人のまとめ表示は、まだ並べていないもの（一番上）になる。
+     *
+     * @param  list<int>  $viewIds
+     */
+    public function reorder(User $user, array $viewIds): void
+    {
+        DB::transaction(function () use ($user, $viewIds) {
+            $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $own = $locked->combinedViews()->whereIn('id', $viewIds)->pluck('id')->flip();
+
+            $this->writeOrder($locked, array_values(array_filter(
+                $viewIds,
+                fn (int $id) => $own->has($id),
+            )));
+        });
+    }
+
+    /**
+     * 本人のまとめ表示の位置をすべて書き直す。並べたものは上から 0, 1, 2… にする。
+     * 位置だけを変え、更新日時は変えない（Eloquent の update は updated_at も書くので、toBase で書く）。
+     *
+     * @param  list<int>  $viewIds
+     */
+    private function writeOrder(User $user, array $viewIds): void
+    {
+        CombinedView::where('user_id', $user->id)->toBase()->update(['sort_order' => null]);
+
+        foreach ($viewIds as $index => $viewId) {
+            CombinedView::whereKey($viewId)->toBase()->update(['sort_order' => $index]);
+        }
     }
 
     /**

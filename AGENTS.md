@@ -48,7 +48,7 @@ frontend（Next.js 16）と backend（Laravel 13 + MySQL 8.4）を1つのリポ�
 | グループの種類（D-166 で「チェックの動き」から変えた） | `packing_list_groups.check_mode`。`normal`＝通常（チェックしたら隠す）、`repeat`＝繰り返し利用（隠さず、チェック済みをグループの下に並べ、前回チェックした日 `packing_list_items.last_checked_at` を出す。チェックは自動では外れず、利用者が外す、D-122） |
 | 写真 | `user_avatars` / `UserAvatar`。本人の写真1枚（D-128）。ブラウザで256px四方のJPEGに作り直し、data URLの文字で送る・返す。本人と共同編集のメンバーにだけ見せ、公開リストには出さない |
 | 公開内容 | `public_lists` / `PublicList`（グループは `public_list_groups`、持ち物は `public_list_items`）。公開した時点のリストの写しで、元のリストを変えても変わらない。「公開内容を更新」で置き換える。公開中かは写しがあるかで決める（`packing_lists.is_public` はない、D-136）。限定公開のリンクは元のリストを見せる |
-| 一覧の並び順 | `users.list_sort`（値は `App\Enums\ListSort`）。自分のリスト一覧（SC-05）の並び順で、アカウントに覚える。「手動で並べ替え」（`custom`）の位置は `packing_list_sort_orders` / `PackingListSortOrder` に人ごとに持つ。参加しているリストを並べても、ほかのメンバーの一覧は変えない（D-170） |
+| 一覧の並び順 | `users.list_sort`（値は `App\Enums\ListSort`）。自分のリスト一覧（SC-05）の並び順で、アカウントに覚える。「手動で並べ替え」（`custom`）の位置は `packing_list_sort_orders` / `PackingListSortOrder` に人ごとに持つ。参加しているリストを並べても、ほかのメンバーの一覧は変えない（D-170）。まとめ表示のカードの並び順は `users.combined_view_sort`（値は同じ）で別に選び、手動の位置は `combined_views.sort_order` に持つ（本人だけのものなので別の表にしない、D-171） |
 
 カテゴリーとグループは別物。混同しない。テーブル・カラム名は設計書のとおりにする。
 

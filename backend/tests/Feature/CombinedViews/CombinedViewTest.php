@@ -98,6 +98,8 @@ class CombinedViewTest extends ListApiTestCase
                 ['id' => $this->mine->id, 'title' => '自分の買い物'],
             ],
             'updated_at' => now()->toJSON(),
+            'created_at' => now()->toJSON(),
+            'sort_order' => null,
         ]]);
         $this->assertSame($this->me->id, $view->user_id);
 
@@ -253,6 +255,8 @@ class CombinedViewTest extends ListApiTestCase
                         ['id' => $this->mine->id, 'title' => '自分の買い物'],
                     ],
                     'updated_at' => now()->toJSON(),
+                    'created_at' => now()->toJSON(),
+                    'sort_order' => null,
                 ],
                 [
                     'id' => $old->id,
@@ -262,8 +266,10 @@ class CombinedViewTest extends ListApiTestCase
                         ['id' => $this->family->id, 'title' => '家族の買い物'],
                     ],
                     'updated_at' => now()->subHour()->toJSON(),
+                    'created_at' => now()->toJSON(),
+                    'sort_order' => null,
                 ],
-            ]]);
+            ], 'meta' => ['combined_view_sort' => 'updated_newest']]);
     }
 
     public function test_1件を読むと、選んだ順にリストを返す(): void
@@ -291,7 +297,7 @@ class CombinedViewTest extends ListApiTestCase
             $this->getJson("/api/combined-views/{$view->id}")->assertNotFound()->assertExactJson(self::NOT_FOUND);
             $this->patchJson("/api/combined-views/{$view->id}", ['name' => '乗っ取り'])->assertNotFound()->assertExactJson(self::NOT_FOUND);
             $this->deleteJson("/api/combined-views/{$view->id}")->assertNotFound()->assertExactJson(self::NOT_FOUND);
-            $this->getJson('/api/combined-views')->assertOk()->assertExactJson(['data' => []]);
+            $this->getJson('/api/combined-views')->assertOk()->assertExactJson(['data' => [], 'meta' => ['combined_view_sort' => 'updated_newest']]);
         }
         $this->actingAsUser($this->me)->getJson("/api/combined-views/{$missing}")->assertNotFound()->assertExactJson(self::NOT_FOUND);
 
@@ -413,6 +419,8 @@ class CombinedViewTest extends ListApiTestCase
                     ['id' => $this->family->id, 'title' => '家族の買い物'],
                 ],
                 'updated_at' => now()->toJSON(),
+                'created_at' => now()->toJSON(),
+                'sort_order' => null,
             ]]);
         $this->assertSame(2, DB::table('combined_view_lists')->where('combined_view_id', $view->id)->count());
     }

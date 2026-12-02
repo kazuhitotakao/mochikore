@@ -4,17 +4,23 @@ import { Icon } from "@/components/Icon";
 import { readAsUser } from "@/features/auth/requireUser";
 import { OwnListIndex } from "@/features/lists/OwnListIndex";
 import { MAX_LISTS } from "@/features/lists/validation";
-import type { CombinedView, MyAvatar, PackingListIndex } from "@/types/api";
+import type {
+  CombinedViewIndex,
+  MyAvatar,
+  PackingListIndex,
+} from "@/types/api";
 
 // SC-05 自分のリスト一覧
 export default async function ListsPage(props: PageProps<"/lists">) {
   // D-19：メール未認証なら Laravel が403を返し、SC-04へ移動する。
   // D-124：本人のまとめ表示（API-65）も同時に読み、1件以上あるときだけ一覧の上に出す。
   // D-128：右上のアカウント設定の入口に出す写真（API-70）も同時に読む
-  // D-170：一覧は本人が選んだ並び順で届き、その並び順も meta で一緒に届く
+  // D-170・D-171：一覧とまとめ表示は本人が選んだ並び順で届き、その並び順も meta で一緒に届く
   const [{ data: lists, meta }, combinedViews, { avatar }] = await Promise.all([
     readAsUser<PackingListIndex>("/lists", "/lists", { includeMeta: true }),
-    readAsUser<CombinedView[]>("/combined-views", "/lists"),
+    readAsUser<CombinedViewIndex>("/combined-views", "/lists", {
+      includeMeta: true,
+    }),
     readAsUser<MyAvatar>("/me/avatar", "/lists"),
   ]);
   const searchParams = await props.searchParams;
@@ -48,7 +54,8 @@ export default async function ListsPage(props: PageProps<"/lists">) {
       <OwnListIndex
         lists={lists}
         listSort={meta.list_sort}
-        combinedViews={combinedViews}
+        combinedViews={combinedViews.data}
+        combinedViewSort={combinedViews.meta.combined_view_sort}
         renderId={crypto.randomUUID()}
       >
         {/* SC-05-3（D-73）：利用者の指示で、リストの一覧の下に置く。100件のときは押せない */}

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { AppLink } from "@/components/AppLink";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -31,6 +33,8 @@ type Props = {
   onSwipeOpenChange: (open: boolean) => void;
   onRemoved: (reason: CombinedViewRemovedReason) => void;
   onSaved: () => void;
+  // D-171：「手動で並べ替え」のときだけ、カードを押したまま上下に動かして並べ替えられる（リストのカードと同じ）
+  sortable: boolean;
 };
 
 // カードと中のリンクの角丸（globals.css の card と同じ）。左スワイプで出す赤い「削除」の角もそろえる
@@ -48,6 +52,7 @@ export function CombinedViewCard({
   onSwipeOpenChange,
   onRemoved,
   onSaved,
+  sortable,
 }: Props) {
   const redirectIfAuthError = useAuthErrorRedirect();
   const menuId = useId();
@@ -61,12 +66,40 @@ export function CombinedViewCard({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const focusAfterReopen = useRef<MenuItemKey | null>(null);
+  // 「…」を開いている間・確認や編集のダイアログを出している間は、並べ替えも横に引くこともしない
+  const busy = menuOpen || confirming !== null || editing || sending;
+  // D-171：カードそのものを持ち手にする（リストのカード OwnListCard と同じ、D-170）。キーボードはカードにカーソルがあるときだけ持ち上げ、
+  // 中のリンク・「…」での Enter・スペースキーは、それぞれの操作に使う
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: view.id,
+    disabled: !sortable || busy,
+    attributes: {
+      role: "listitem",
+      roleDescription: "並べ替えできるまとめ表示",
+    },
+  });
+  const setCardRef = useCallback(
+    (node: HTMLLIElement | null) => {
+      setNodeRef(node);
+      setActivatorNodeRef(node);
+    },
+    [setNodeRef, setActivatorNodeRef],
+  );
   const swipeContainer = useRef<HTMLDivElement>(null);
   const swipe = useSwipeToDelete({
     container: swipeContainer,
-    disabled: menuOpen || confirming !== null || editing || sending,
-    // SC-05 は並べ替えがないので、押してから少し間をおいて引いても横に動かす
-    dragOnHold: false,
+    disabled: busy,
+    // D-171：手動で並べ替えでは、リストのカードと同じく0.1秒押してから動かすと並べ替えにする。
+    // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
+    dragOnHold: sortable,
     open: swipeOpen,
     onOpenChange: onSwipeOpenChange,
     onDelete: () => openConfirm("swipe"),
@@ -113,7 +146,15 @@ export function CombinedViewCard({
   }
 
   return (
-    <li>
+    <li
+      ref={setCardRef}
+      // 並べ替えられるときだけ、カードにカーソルを置けるようにし、持ち上げる操作を受ける
+      {...(sortable ? { ...attributes, ...listeners } : {})}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      // D-171：動かしている間は、ほかのカードより手前に出して影を付ける。
+      // 長押しで動かすので、iPhone のリンクのプレビューと文字の選択を出さない
+      className={`${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${sortable ? "select-none [-webkit-touch-callout:none]" : ""} ${isDragging ? "relative z-20 shadow-md" : ""}`}
+    >
       {/* 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる */}
       <div
         ref={swipeContainer}
@@ -136,7 +177,7 @@ export function CombinedViewCard({
               : undefined
           }
           // D-151：押している間はカード全体の地を濃くする。スワイプで動かしている間は付けない
-          className={`relative flex items-start card hover:border-line-strong ${swipe.swiping ? "" : "press-card"}`}
+          className={`relative flex items-start card hover:border-line-strong ${swipe.swiping || isDragging ? "" : "press-card"}`}
         >
           {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
               骨組みの見出しには、押したまとめ表示の名前を出す */}

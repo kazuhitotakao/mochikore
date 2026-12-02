@@ -305,6 +305,16 @@ export type CombinedView = {
   name: string;
   lists: { id: number; title: string }[];
   updated_at: string;
+  // D-171：作成日の並び順に使う
+  created_at: string;
+  // D-171：「手動で並べ替え」での位置（上から0〜）。まだ並べていなければ null
+  sort_order: number | null;
+};
+
+// API-65（D-171）。まとめ表示は本人が選んだ並び順で届き、その並び順も meta で届く
+export type CombinedViewIndex = {
+  data: CombinedView[];
+  meta: { combined_view_sort: ListSort };
 };
 
 // 06_API一覧「エラーコード一覧」のうち Laravel が返す22種類と、Next.js の窓口だけが返す origin_not_allowed
