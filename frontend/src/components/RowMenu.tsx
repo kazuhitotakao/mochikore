@@ -69,10 +69,11 @@ export function RowMenu({
         {trigger}
       </button>
       {open && (
+        // D-172：いちばん長い「よく使うグループに保存」が1行に収まる幅（一覧のカードの「…」と同じ w-64）
         <ul
           ref={menu}
           id={menuId}
-          className="absolute right-0 z-10 mt-1 w-60 menu py-1 font-normal data-up:bottom-full data-up:mt-0 data-up:mb-1"
+          className="absolute right-0 z-10 mt-1 w-64 menu py-1 font-normal data-up:bottom-full data-up:mt-0 data-up:mb-1"
         >
           {items.map((item) => (
             <li key={item.key}>

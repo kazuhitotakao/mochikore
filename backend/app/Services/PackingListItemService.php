@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Enums\ApiErrorCode;
+use App\Enums\GroupCheckMode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
+use App\Models\SavedGroupItem;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -300,16 +302,45 @@ class PackingListItemService
     }
 
     /**
-     * API-34 よく使う項目から一括追加（F-22、D-68）。選んだ順に、新しい持ち物として未チェック・未分類で末尾へ入れる。
+     * API-34 よく使う項目・よく使うグループから一括追加（F-22・F-28、D-68・D-172）。
+     * 項目は選んだ順に、新しい持ち物として未チェック・未分類で末尾へ入れる。
+     * グループは、同じ名前のグループがあればその最後へ中の項目を足し、なければ名前付きグループの最後に、
+     * 覚えたグループの種類で作る（貼り付けてまとめて追加 API-74 と同じ決まり、D-161）。
      * 保存元の候補は変えない（名前を複製する、D-66）。全件を確かめてから入れ、途中だけ追加しない。
      *
      * @param  list<int>  $savedItemIds
-     * @return array{grouping_revision: int, items: Collection<int, PackingListItem>}
+     * @param  list<int>  $savedGroupIds
+     * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>}
      */
-    public function addFromSavedItems(PackingList $list, User $user, array $savedItemIds, int $baseRevision): array
+    public function addFromSaved(PackingList $list, User $user, array $savedItemIds, array $savedGroupIds, int $baseRevision): array
     {
-        // D-97：選んだ件数を、本人の1時間の件数に数える。超えるときは1件も追加しない
-        return $this->additionLimiter->attempt($user->id, count($savedItemIds), fn () => DB::transaction(function () use ($list, $user, $savedItemIds, $baseRevision) {
+        // V-12：本人の、今ある候補だけ。他人の候補・削除済み・存在しない候補が1つでもあれば全体を拒否する。
+        // D-97 で数える件数にグループの中の項目も入るので、数える前に読む（候補を変えられるのは本人だけ）
+        $savedItems = $user->savedItems()->whereKey($savedItemIds)->get()->keyBy('id');
+        if ($savedItems->count() !== count($savedItemIds)) {
+            throw ValidationException::withMessages([
+                'saved_item_ids' => [__('validation.custom.saved_item_ids.list')],
+            ]);
+        }
+        $savedGroups = $user->savedGroups()->whereKey($savedGroupIds)->with('items')->get()->keyBy('id');
+        if ($savedGroups->count() !== count($savedGroupIds)) {
+            throw ValidationException::withMessages([
+                'saved_group_ids' => [__('validation.custom.saved_item_ids.list')],
+            ]);
+        }
+
+        // D-172：足す項目はチェックなし・メモなし。今あるグループに足すときも、そのグループの種類は変えない
+        $items = array_map(fn (int $id) => ['name' => $savedItems[$id]->name, 'is_checked' => false], $savedItemIds);
+        $groups = array_map(fn (int $id) => [
+            'name' => $savedGroups[$id]->name,
+            'check_mode' => $savedGroups[$id]->check_mode,
+            'items' => $savedGroups[$id]->items
+                ->map(fn (SavedGroupItem $item) => ['name' => $item->name, 'is_checked' => false])
+                ->all(),
+        ], $savedGroupIds);
+
+        // D-97：足す項目の件数（グループの中も）を、足した本人の1時間の件数に数える。超えるときは1件も追加しない
+        return $this->additionLimiter->attempt($user->id, $this->countItems($items, $groups), fn () => DB::transaction(function () use ($user, $list, $items, $groups, $baseRevision) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // V-13：パネルを開いた後にリストが変わっていたら上書きしない。応答が届かずに同じ値で送り直されたときも、
@@ -318,38 +349,13 @@ class PackingListItemService
                 throw new ApiException(ApiErrorCode::GroupingConflict, 'リストが変更されています。読み直してください。');
             }
 
-            // V-12：本人の、今ある候補だけ。他人の候補・削除済み・存在しない候補が1つでもあれば全体を拒否する
-            $savedItems = $user->savedItems()->whereKey($savedItemIds)->get()->keyBy('id');
-            if ($savedItems->count() !== count($savedItemIds)) {
-                throw ValidationException::withMessages([
-                    'saved_item_ids' => [__('validation.custom.saved_item_ids.list')],
-                ]);
-            }
-            $this->ensureRoom($locked, count($savedItemIds));
-
-            $nextSortOrder = (int) $locked->items()->max('sort_order') + 1;
-            $createdIds = [];
-            foreach ($savedItemIds as $index => $savedItemId) {
-                $createdIds[] = $locked->items()->create([
-                    'name' => $savedItems[$savedItemId]->name,
-                    'sort_order' => $nextSortOrder + $index,
-                ])->id;
-            }
-
-            // increment は updated_at も新しくするので、追加したリストは一覧の上に戻る（D-24）
-            $locked->increment('grouping_revision');
-
-            return [
-                'grouping_revision' => $locked->grouping_revision,
-                // is_checked・group_id などのDBの既定値も返すため、選んだ順（sort_order）でまとめて読み直す
-                'items' => PackingListItem::whereKey($createdIds)->orderBy('sort_order')->get(),
-            ];
+            return $this->insertWithGroups($user, $locked, $items, $groups);
         }));
     }
 
     /**
      * API-74 貼り付けた文から、グループと項目をまとめて追加する（F-40、D-161、V-34）。
-     * 同じ名前（完全一致）のグループがあればその最後へ入れ、なければ名前付きグループの最後に送った順で作る。
+     * 同じ名前（完全一致）のグループがあればその最後へ入れ、なければ名前付きグループの最後に送った順で作る（チェックの動きは通常）。
      * $items はグループに入れずに末尾へ。メモなしで、全部を確かめてから1回で入れる（部分追加しない）。
      * D-163：is_checked が true の項目はチェック済みで入れ、手でチェックしたときと同じく、付けた日時と付けた人を記録する。
      *
@@ -359,93 +365,121 @@ class PackingListItemService
      */
     public function addPasted(User $user, PackingList $list, array $items, array $groups): array
     {
-        $count = count($items) + array_sum(array_map(fn (array $group) => count($group['items']), $groups));
+        $groups = array_map(fn (array $group) => [...$group, 'check_mode' => GroupCheckMode::Normal], $groups);
 
         // D-97：足す項目の件数を、足した本人の1時間の件数に数える。超えるときは1件も足さない
-        return $this->additionLimiter->attempt($user->id, $count, fn () => DB::transaction(function () use ($user, $list, $items, $groups, $count) {
+        return $this->additionLimiter->attempt($user->id, $this->countItems($items, $groups), fn () => DB::transaction(function () use ($user, $list, $items, $groups) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
-            // V-14：同名は照合順序に頼らず、PHP で完全一致を比べる（API-30・44・45 と同じ）
-            $existing = $locked->groups()->get(['id', 'name']);
-            $findExisting = fn (string $name) => $existing->first(fn (PackingListGroup $group) => $group->name === $name);
-            $newNames = array_values(array_filter(
-                array_map(fn (array $group) => $group['name'], $groups),
-                fn (string $name) => $findExisting($name) === null,
-            ));
-            if ($existing->count() + count($newNames) > PackingListGroup::MAX_PER_LIST) {
-                throw ValidationException::withMessages([
-                    '_form' => [__('validation.paste_items.group_limit')],
-                ]);
-            }
-            $this->ensureRoom($locked, $count);
-
-            // 新しいグループは名前付きグループの最後に、送った順で置く。sort_order は0から（API-30・36・45 と同じ）
-            $nextGroupOrder = (int) ($locked->groups()->max('sort_order') ?? -1) + 1;
-            $createdGroups = new Collection;
-            $groupIds = [];
-            foreach ($groups as $group) {
-                $target = $findExisting($group['name']);
-                if ($target === null) {
-                    $target = $locked->groups()->create(['name' => $group['name'], 'sort_order' => $nextGroupOrder++]);
-                    $createdGroups->push($target);
-                }
-                $groupIds[] = $target->id;
-            }
-
-            // 全体の順番の最後から、items → groups の順に送った順で振る。グループの中の並びは全体の順番で決まるので、
-            // 今あるグループに入れた項目もそのグループの最後に並ぶ
-            $now = now();
-            $nextSortOrder = (int) $locked->items()->max('sort_order') + 1;
-            $rows = [];
-            $add = function (array $item, ?int $groupId) use (&$rows, &$nextSortOrder, $locked, $now, $user) {
-                $checked = $item['is_checked'];
-                $rows[] = [
-                    'packing_list_id' => $locked->id,
-                    'group_id' => $groupId,
-                    'name' => $item['name'],
-                    'sort_order' => $nextSortOrder++,
-                    'is_checked' => $checked,
-                    // D-122・D-130：チェック済みで入れる項目は、今チェックしたものとして日時と人を記録する（前回の値はない）
-                    'last_checked_at' => $checked ? $now : null,
-                    'checked_by' => $checked ? $user->id : null,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ];
-            };
-            foreach ($items as $item) {
-                $add($item, null);
-            }
-            foreach ($groups as $index => $group) {
-                foreach ($group['items'] as $item) {
-                    $add($item, $groupIds[$index]);
-                }
-            }
-            $firstSortOrder = $nextSortOrder - count($rows);
-            if ($rows !== []) {
-                PackingListItem::insert($rows);
-            }
-
-            // D-106：空だったグループに項目が入ったら、空のときのチェックの記録を外す
-            $filledGroupIds = [];
-            foreach ($groups as $index => $group) {
-                if ($group['items'] !== []) {
-                    $filledGroupIds[] = $groupIds[$index];
-                }
-            }
-            if ($filledGroupIds !== []) {
-                $locked->groups()->whereKey($filledGroupIds)->update(['is_checked' => false]);
-            }
-
-            // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
-            $locked->increment('grouping_revision');
-
-            return [
-                'grouping_revision' => $locked->grouping_revision,
-                'groups' => $createdGroups->map(fn (PackingListGroup $group) => $group->refresh()),
-                // is_checked・last_checked_at などのDBの既定値も返すため、足した順（sort_order）で読み直す
-                'items' => $locked->items()->where('sort_order', '>=', $firstSortOrder)->orderBy('sort_order')->get(),
-            ];
+            return $this->insertWithGroups($user, $locked, $items, $groups);
         }));
+    }
+
+    /**
+     * @param  list<array{name: string, is_checked: bool}>  $items
+     * @param  list<array{items: list<array{name: string, is_checked: bool}>}>  $groups
+     */
+    private function countItems(array $items, array $groups): int
+    {
+        return count($items) + array_sum(array_map(fn (array $group) => count($group['items']), $groups));
+    }
+
+    /**
+     * API-34・74 で共通の、グループと項目をまとめて入れる処理（D-161・D-172）。親リストをロックした後に呼ぶ。
+     * 同じ名前（完全一致）のグループがあればその最後へ入れ、なければ名前付きグループの最後に送った順で作る。
+     * 送る中に同じ名前が2つあれば1つのグループにまとめる（別のカテゴリーのよく使うグループなど。設定は先のもの）。
+     *
+     * @param  list<array{name: string, is_checked: bool}>  $items
+     * @param  list<array{name: string, check_mode: GroupCheckMode, items: list<array{name: string, is_checked: bool}>}>  $groups
+     * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>}
+     */
+    private function insertWithGroups(User $user, PackingList $locked, array $items, array $groups): array
+    {
+        // V-14：同名は照合順序に頼らず、PHP で完全一致を比べる（API-30・44・45 と同じ）
+        $existing = $locked->groups()->get(['id', 'name']);
+        $findExisting = fn (string $name) => $existing->first(fn (PackingListGroup $group) => $group->name === $name);
+        $newNames = array_values(array_unique(array_filter(
+            array_map(fn (array $group) => $group['name'], $groups),
+            fn (string $name) => $findExisting($name) === null,
+        )));
+        if ($existing->count() + count($newNames) > PackingListGroup::MAX_PER_LIST) {
+            throw ValidationException::withMessages([
+                '_form' => [__('validation.paste_items.group_limit')],
+            ]);
+        }
+        $this->ensureRoom($locked, $this->countItems($items, $groups));
+
+        // 新しいグループは名前付きグループの最後に、送った順で置く。sort_order は0から（API-30・36・45 と同じ）
+        $nextGroupOrder = (int) ($locked->groups()->max('sort_order') ?? -1) + 1;
+        $createdGroups = new Collection;
+        $groupIds = [];
+        foreach ($groups as $group) {
+            $target = $findExisting($group['name'])
+                ?? $createdGroups->first(fn (PackingListGroup $created) => $created->name === $group['name']);
+            if ($target === null) {
+                $target = $locked->groups()->create([
+                    'name' => $group['name'],
+                    'sort_order' => $nextGroupOrder++,
+                    'check_mode' => $group['check_mode'],
+                ]);
+                $createdGroups->push($target);
+            }
+            $groupIds[] = $target->id;
+        }
+
+        // 全体の順番の最後から、items → groups の順に送った順で振る。グループの中の並びは全体の順番で決まるので、
+        // 今あるグループに入れた項目もそのグループの最後に並ぶ
+        $now = now();
+        $nextSortOrder = (int) $locked->items()->max('sort_order') + 1;
+        $rows = [];
+        $add = function (array $item, ?int $groupId) use (&$rows, &$nextSortOrder, $locked, $now, $user) {
+            $checked = $item['is_checked'];
+            $rows[] = [
+                'packing_list_id' => $locked->id,
+                'group_id' => $groupId,
+                'name' => $item['name'],
+                'sort_order' => $nextSortOrder++,
+                'is_checked' => $checked,
+                // D-122・D-130：チェック済みで入れる項目は、今チェックしたものとして日時と人を記録する（前回の値はない）
+                'last_checked_at' => $checked ? $now : null,
+                'checked_by' => $checked ? $user->id : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        };
+        foreach ($items as $item) {
+            $add($item, null);
+        }
+        foreach ($groups as $index => $group) {
+            foreach ($group['items'] as $item) {
+                $add($item, $groupIds[$index]);
+            }
+        }
+        $firstSortOrder = $nextSortOrder - count($rows);
+        if ($rows !== []) {
+            PackingListItem::insert($rows);
+        }
+
+        // D-106：空だったグループに項目が入ったら、空のときのチェックの記録を外す
+        $filledGroupIds = [];
+        foreach ($groups as $index => $group) {
+            if ($group['items'] !== []) {
+                $filledGroupIds[] = $groupIds[$index];
+            }
+        }
+        if ($filledGroupIds !== []) {
+            $locked->groups()->whereKey($filledGroupIds)->update(['is_checked' => false]);
+        }
+
+        // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
+        $locked->increment('grouping_revision');
+
+        return [
+            'grouping_revision' => $locked->grouping_revision,
+            'groups' => $createdGroups->map(fn (PackingListGroup $group) => $group->refresh()),
+            // is_checked・last_checked_at などのDBの既定値も返すため、足した順（sort_order）で読み直す
+            'items' => $locked->items()->where('sort_order', '>=', $firstSortOrder)->orderBy('sort_order')->get(),
+        ];
     }
 
     /**

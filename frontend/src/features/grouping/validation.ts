@@ -26,3 +26,21 @@ export function validateGroupName(
 
   return undefined;
 }
+
+/**
+ * V-21：よく使うグループの名前。グループ名（V-14）と同じ条件で、空欄だけ専用の文にする。
+ * 同じ名前の候補は上書きするので、同名は確かめない（D-122・D-172）。
+ */
+export function validateSavedGroupName(value: string): string | undefined {
+  const basic = validateName(
+    value,
+    "グループ名",
+    GROUP_NAME_MAX_LENGTH,
+    "保存するグループ名を入力してください。",
+  );
+  if (basic) return basic;
+
+  return trimLikeLaravel(value) === RESERVED_GROUP_NAME
+    ? "このグループ名は使用できません。"
+    : undefined;
+}

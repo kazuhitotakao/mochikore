@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreBulkItemsRequest;
+use App\Http\Resources\PackingListGroupResource;
 use App\Http\Resources\PackingListItemResource;
 use App\Models\PackingList;
 use App\Services\PackingListItemService;
@@ -12,23 +13,27 @@ use Illuminate\Support\Facades\Gate;
 class BulkAddItemsController extends Controller
 {
     /**
-     * API-34 よく使う項目から一括追加（F-22）。追加した持ち物と、増えた grouping_revision を返す。
+     * API-34 よく使う項目・よく使うグループから一括追加（F-22・F-28、D-172）。
+     * 新しく作ったグループと、追加した持ち物と、増えた grouping_revision を返す。
      */
     public function __invoke(StoreBulkItemsRequest $request, PackingList $list, PackingListItemService $service): JsonResponse
     {
         // 追加先のリストの所有者・メンバーでなければ、存在しないリストと同じ404（V-12・D-119）
         Gate::authorize('editContents', $list);
 
-        $result = $service->addFromSavedItems(
+        $result = $service->addFromSaved(
             $list,
             $request->user(),
             $request->validated('saved_item_ids'),
+            $request->validated('saved_group_ids') ?? [],
             $request->validated('base_revision'),
         );
 
         return response()->json([
             'data' => [
                 'grouping_revision' => $result['grouping_revision'],
+                // D-172：作ったグループだけ。同じ名前の今あるグループに足したときは入らない（API-74 と同じ）
+                'groups' => PackingListGroupResource::collection($result['groups'])->resolve($request),
                 'items' => PackingListItemResource::collection($result['items'])->resolve($request),
             ],
         ], 201);

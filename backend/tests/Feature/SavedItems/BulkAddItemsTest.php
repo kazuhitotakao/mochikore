@@ -60,6 +60,7 @@ class BulkAddItemsTest extends ListApiTestCase
         $response->assertCreated()->assertExactJson([
             'data' => [
                 'grouping_revision' => 4,
+                'groups' => [],
                 'items' => [
                     ['id' => $added[0]->id, 'name' => '卵', 'memo' => null, 'group_id' => null, 'sort_order' => 6, 'is_checked' => false, 'last_checked_at' => null],
                     ['id' => $added[1]->id, 'name' => '牛乳', 'memo' => null, 'group_id' => null, 'sort_order' => 7, 'is_checked' => false, 'last_checked_at' => null],

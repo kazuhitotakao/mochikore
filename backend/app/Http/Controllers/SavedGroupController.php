@@ -22,7 +22,8 @@ class SavedGroupController extends Controller
         $categoryId = $request->categoryId();
 
         $savedGroups = $request->user()->savedGroups()
-            ->with('category')
+            // D-172：よく使う項目から追加（SC-08）で、グループの中の件数と項目を見せる（最大100件×200項目）
+            ->with(['category', 'items'])
             ->when($categoryId !== null, fn ($query) => $query->where('category_id', $categoryId))
             // D-102：新しく保存した順。同じ日時なら新しく作った順
             ->orderByDesc('created_at')
@@ -34,6 +35,7 @@ class SavedGroupController extends Controller
 
     /**
      * API-40 よく使うグループの保存（F-28）。新しく作ったら201、同じカテゴリーの同名があれば200で既存を返す（設定は新しいもので上書き、D-122）。
+     * D-172：中の項目（items）を送ったときは、中の項目も新しい内容で上書きする。送らなければ変えない。
      */
     public function store(StoreSavedGroupRequest $request, SavedGroupService $service): SavedGroupResource
     {
@@ -42,9 +44,10 @@ class SavedGroupController extends Controller
             $request->validated('name'),
             $request->validated('category_id'),
             GroupCheckMode::from($request->validated('check_mode')),
+            $request->validated('items'),
         );
 
-        return new SavedGroupResource($savedGroup->load('category'));
+        return new SavedGroupResource($savedGroup->load(['category', 'items']));
     }
 
     /**
