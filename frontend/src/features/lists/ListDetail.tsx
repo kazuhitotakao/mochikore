@@ -39,9 +39,11 @@ import {
 } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { CheckModeDialog } from "@/features/grouping/CheckModeDialog";
+import { SaveGroupDialog } from "@/features/saved-items/SaveGroupDialog";
 import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
 import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
 import type {
+  BulkAddResult,
   Category,
   GroupFromItemResult,
   GroupToItemResult,
@@ -374,6 +376,8 @@ export function ListDetail({
   );
   // SC-07-17：よく使う項目に保存しようとしている持ち物。null なら保存のダイアログを出さない
   const [savingItem, setSavingItem] = useState<PackingListItem | null>(null);
+  // SC-07-27・D-172：よく使うグループに保存しようとしているグループ。null なら保存のダイアログを出さない
+  const [savingGroupId, setSavingGroupId] = useState<number | null>(null);
   // SC-07-25・D-122：「チェックの動き」のダイアログを開いているグループ。null なら出さない
   const [checkModeGroupId, setCheckModeGroupId] = useState<number | null>(null);
   // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、
@@ -543,6 +547,8 @@ export function ListDetail({
   const draggingItem = items.find((item) => item.id === draggingItemId);
   // 「チェックの動き」のダイアログの対象。ほかのメンバーがグループを消したら、ダイアログも出さない
   const checkModeGroup = groups.find((group) => group.id === checkModeGroupId);
+  // 「よく使うグループに保存」の対象。ほかのメンバーがグループを消したら、ダイアログも出さない
+  const savingGroup = groups.find((group) => group.id === savingGroupId);
   const checkedItemIds = items.filter(hidesWhenChecked).map((item) => item.id);
   const checkedCount = checkedItemIds.length;
   // D-139（利用者の指示）：隠すもの（チェック済みの持ち物と、チェックを付けた空のグループ、D-132）があるときだけ
@@ -762,10 +768,10 @@ export function ListDetail({
     );
   }
 
-  // API-74・D-161：貼り付けた文からまとめて追加できた。新しいグループは名前付きグループの最後に、項目は全体の末尾に入った。
+  // API-34・74（D-161・D-172）：グループと項目をまとめて追加できた。新しいグループは名前付きグループの最後に、
+  // 項目は全体の末尾（同じ名前の今あるグループに入れた項目もそのグループの最後）に入った。
   // D-106：空だったグループに項目が入ったら、空のときのチェックの記録は外れる。読み直しで先に届いていた分は二重に足さない
-  function handlePasted(result: PasteItemsResult) {
-    flushSync(() => setPastedText(null));
+  function applyAddedWithGroups(result: PasteItemsResult | BulkAddResult) {
     const filled = new Set(result.items.map((item) => item.group_id));
     setGroups((current) => [
       ...current.map((group) =>
@@ -783,6 +789,12 @@ export function ListDetail({
         (item) => !current.some((existing) => existing.id === item.id),
       ),
     ]);
+  }
+
+  // API-74・D-161：貼り付けた文からまとめて追加できた
+  function handlePasted(result: PasteItemsResult) {
+    flushSync(() => setPastedText(null));
+    applyAddedWithGroups(result);
     // D-163：チェック済みで足した項目は、チェック済みを隠している間はすぐ隠れるので、足りなく見えないよう件数を添える
     const hidden = showChecked
       ? 0
@@ -1936,6 +1948,10 @@ export function ListDetail({
         onConvertToItem={() => {
           if (groupId !== null) handleConvertToItem(groupId);
         }}
+        // D-172：同じメニューの「よく使うグループに保存」。未分類には見出しがないので使わない
+        onSaveAsFavorite={() => {
+          if (groupId !== null) setSavingGroupId(groupId);
+        }}
         collapsed={collapsed}
         onToggleCollapsed={() => {
           if (groupId !== null) collapsedGroups.toggle(groupId);
@@ -2435,9 +2451,10 @@ export function ListDetail({
               listCategoryId={meta.category.id}
               categories={categories}
               onClose={() => setPanelOpen(false)}
-              onAdded={(added) => {
-                // API-34：選んだ順に末尾へ入った。SC-08-6：成功したらパネルを閉じて SC-07 に足す
-                setItems((current) => [...current, ...added]);
+              onAdded={(result) => {
+                // API-34：項目は選んだ順に末尾へ、よく使うグループは同じ名前のグループの最後か新しいグループに入った（D-172）。
+                // SC-08-6：成功したらパネルを閉じて SC-07 に足す
+                applyAddedWithGroups(result);
                 setPanelOpen(false);
               }}
               onListReloaded={(latest) => {
@@ -2477,6 +2494,31 @@ export function ListDetail({
                 groupCheckUndo.current.delete(checkModeGroup.id);
                 for (const item of saved) cancelSink(item.id);
                 applySavedChecks(saved);
+              }}
+            />
+          )}
+
+          {savingGroup && (
+            <SaveGroupDialog
+              key={savingGroup.id}
+              group={savingGroup}
+              // D-172：中の項目は保存した順に、隠れているチェック済みも入れる。保存中・失敗した名前の編集は
+              // 行と同じく書いた名前で入れ、まだ保存できていない追加（D-149）は入れない（テキストでコピー、D-160 と同じ）
+              itemNames={items
+                .filter((item) => item.group_id === savingGroup.id)
+                .sort(byListOrder)
+                .map(
+                  (item) =>
+                    withUnsavedEdit(item, unsavedChanges.edits.get(item.id))
+                      .name,
+                )}
+              categories={categories}
+              defaultCategoryId={meta.category.id}
+              onClose={() => setSavingGroupId(null)}
+              onSaved={() => {
+                setSavingGroupId(null);
+                // SC-07-27・共通4：保存できたら知らせる。グループそのものは変わらない（D-66）
+                setNotice("保存しました");
               }}
             />
           )}

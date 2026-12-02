@@ -44,6 +44,7 @@ class StoreSavedGroupTest extends ListApiTestCase
                 'id' => $savedGroup->id,
                 'name' => '冷蔵',
                 'check_mode' => 'normal',
+                'items' => [],
                 'category' => ['id' => $categoryId, 'name' => '買い物'],
             ],
         ]);
@@ -217,6 +218,120 @@ class StoreSavedGroupTest extends ListApiTestCase
             ->assertJsonPath("errors.{$field}", [$message]);
 
         $this->assertSame(0, SavedGroup::count());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function itemNames(SavedGroup $savedGroup): array
+    {
+        return $savedGroup->items()->pluck('name')->all();
+    }
+
+    public function test_中の項目を送ると、名前を送った順に保存して返す(): void
+    {
+        // D-172：リストの内容（SC-07）から保存するとき。同じ名前の項目も別々に持つ
+        $this->save(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり'), 'items' => [' 歯ブラシ ', 'タオル', 'タオル']])
+            ->assertCreated()
+            ->assertJsonPath('data.items', ['歯ブラシ', 'タオル', 'タオル']);
+
+        $this->assertSame(['歯ブラシ', 'タオル', 'タオル'], $this->itemNames(SavedGroup::sole()));
+    }
+
+    public function test_同じ名前を保存し直すと、中の項目も新しい内容で上書きする(): void
+    {
+        // D-172：確認なしで上書きする（D-122 のチェックの動きの上書きと同じ）
+        $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
+        $existing->items()->createMany([['name' => '石けん', 'sort_order' => 0], ['name' => 'タオル', 'sort_order' => 1]]);
+
+        $this->save(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり'), 'check_mode' => 'repeat', 'items' => ['歯ブラシ', '歯みがき粉']])
+            ->assertOk()
+            ->assertJsonPath('data.id', $existing->id)
+            ->assertJsonPath('data.check_mode', 'repeat')
+            ->assertJsonPath('data.items', ['歯ブラシ', '歯みがき粉']);
+
+        $this->assertSame(1, SavedGroup::count());
+        $this->assertSame(['歯ブラシ', '歯みがき粉'], $this->itemNames($existing));
+    }
+
+    public function test_中の項目を0件で送ると、中の項目を空にする(): void
+    {
+        $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
+        $existing->items()->create(['name' => '石けん', 'sort_order' => 0]);
+
+        $this->save(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり'), 'items' => []])
+            ->assertOk()
+            ->assertJsonPath('data.items', []);
+
+        $this->assertSame([], $this->itemNames($existing));
+    }
+
+    public function test_中の項目を送らなければ、同じ名前の候補の中の項目は変えない(): void
+    {
+        // D-172：グループ整理（SC-09）の保存は名前と種類だけ
+        $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
+        $existing->items()->createMany([['name' => '石けん', 'sort_order' => 0], ['name' => 'タオル', 'sort_order' => 1]]);
+
+        $this->save(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり'), 'check_mode' => 'repeat'])
+            ->assertOk()
+            ->assertJsonPath('data.check_mode', 'repeat')
+            ->assertJsonPath('data.items', ['石けん', 'タオル']);
+
+        $this->assertSame(['石けん', 'タオル'], $this->itemNames($existing));
+    }
+
+    public function test_中の項目は200件まで保存でき、201件なら422で保存しない(): void
+    {
+        $category = $this->categoryId('旅行・お泊まり');
+        $this->save(['name' => '200件', 'category_id' => $category, 'items' => array_fill(0, 200, '項目')])
+            ->assertCreated()
+            ->assertJsonCount(200, 'data.items');
+
+        $existing = SavedGroup::sole();
+        $this->save(['name' => '200件', 'category_id' => $category, 'items' => array_fill(0, 201, '項目')])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.items', ['よく使うグループに保存できる項目は200件までです。']);
+        $this->save(['name' => '201件', 'category_id' => $category, 'items' => array_fill(0, 201, '項目')])
+            ->assertUnprocessable();
+
+        $this->assertSame(1, SavedGroup::count());
+        $this->assertCount(200, $this->itemNames($existing));
+    }
+
+    /**
+     * @return array<string, array{mixed, string, string}>
+     */
+    public static function invalidItems(): array
+    {
+        $invalid = '保存する項目の情報が正しくありません。リストを読み直してください。';
+
+        return [
+            'null' => [null, 'items', $invalid],
+            '配列でない' => ['歯ブラシ', 'items', $invalid],
+            'キーのある配列' => [['a' => '歯ブラシ'], 'items', $invalid],
+            '空の名前' => [['歯ブラシ', ''], 'items.1', '項目名を入力してください。'],
+            '空白だけの名前' => [[" \u{3000}"], 'items.0', '項目名を入力してください。'],
+            '名前が文字でない' => [[1], 'items.0', '項目名を文字で入力してください。'],
+            '名前が101文字' => [[str_repeat('あ', 101)], 'items.0', '項目名は100文字以内で入力してください。'],
+            '名前の途中に改行' => [["歯\nブラシ"], 'items.0', '項目名は改行せずに入力してください。'],
+        ];
+    }
+
+    #[DataProvider('invalidItems')]
+    public function test_中の項目が正しくなければ422で、何も変えない(mixed $items, string $field, string $message): void
+    {
+        $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
+        $existing->items()->create(['name' => '石けん', 'sort_order' => 0]);
+
+        $response = $this->save(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり'), 'check_mode' => 'repeat', 'items' => $items])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'validation_error');
+
+        // 項目パス（items.0 など）は点を含むので、assertJsonPath ではなくキーで読む
+        $this->assertSame([$message], $response->json('errors')[$field] ?? null);
+
+        $this->assertSame(GroupCheckMode::Normal, $existing->fresh()->check_mode);
+        $this->assertSame(['石けん'], $this->itemNames($existing));
     }
 
     public function test_100文字はコードポイントで数えて受け付ける(): void

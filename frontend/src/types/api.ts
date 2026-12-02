@@ -160,6 +160,8 @@ export type SavedGroup = {
   id: number;
   name: string;
   check_mode: GroupCheckMode;
+  // D-172：中の項目の名前（保存した順）。グループ整理（SC-09）で保存したもの・今までに保存したものは空
+  items: string[];
   category: CategorySummary;
 };
 
@@ -183,6 +185,8 @@ export type GroupingSaveResult = GroupingState & {
 // API-34 一括追加の結果。追加した持ち物は選んだ順
 export type BulkAddResult = {
   grouping_revision: number;
+  // D-172：よく使うグループから新しく作ったグループだけ。同じ名前の今あるグループに足したときは入らない
+  groups: PackingListGroup[];
   items: PackingListItem[];
 };
 

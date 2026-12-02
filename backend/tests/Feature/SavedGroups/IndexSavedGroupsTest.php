@@ -31,14 +31,17 @@ class IndexSavedGroupsTest extends ListApiTestCase
         // 同じ日時なら、新しく作った（idが大きい）順
         $sameTime = SavedGroup::factory()->for($this->user)->create(['name' => '洗面', 'category_id' => $travel, 'created_at' => $old->created_at]);
         SavedGroup::factory()->create(['name' => 'ほかの人の候補']);
+        // D-172：リストの内容から保存した候補は、中の項目の名前も保存した順に返す
+        // 作った順ではなく、保存した順（sort_order）で返す
+        $old->items()->createMany([['name' => '卵', 'sort_order' => 1], ['name' => '牛乳', 'sort_order' => 0]]);
 
         $this->actingAsUser($this->user)->getJson('/api/saved-groups')
             ->assertOk()
             ->assertExactJson([
                 'data' => [
-                    ['id' => $new->id, 'name' => '薬局', 'check_mode' => 'repeat', 'category' => ['id' => $shopping, 'name' => '買い物']],
-                    ['id' => $sameTime->id, 'name' => '洗面', 'check_mode' => 'normal', 'category' => ['id' => $travel, 'name' => '旅行・お泊まり']],
-                    ['id' => $old->id, 'name' => '冷蔵', 'check_mode' => 'normal', 'category' => ['id' => $shopping, 'name' => '買い物']],
+                    ['id' => $new->id, 'name' => '薬局', 'check_mode' => 'repeat', 'items' => [], 'category' => ['id' => $shopping, 'name' => '買い物']],
+                    ['id' => $sameTime->id, 'name' => '洗面', 'check_mode' => 'normal', 'items' => [], 'category' => ['id' => $travel, 'name' => '旅行・お泊まり']],
+                    ['id' => $old->id, 'name' => '冷蔵', 'check_mode' => 'normal', 'items' => ['牛乳', '卵'], 'category' => ['id' => $shopping, 'name' => '買い物']],
                 ],
             ]);
     }

@@ -55,6 +55,8 @@ type Props = {
   onOpenCheckMode?: () => void;
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
+  // D-172：同じメニューの「よく使うグループに保存」。名前・グループの種類・中の項目を保存するダイアログ（SC-07-27）を開く
+  onSaveAsFavorite?: () => void;
   // D-110：見出しの右端の矢印でたたむ・開く。たたんだときに出さない持ち物は、親が children から外す
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
@@ -95,6 +97,7 @@ function SortableGroupSection({
   checkMode = "normal",
   onOpenCheckMode = () => {},
   onConvertToItem = () => {},
+  onSaveAsFavorite = () => {},
   collapsed = false,
   onToggleCollapsed = () => {},
   headingLevel = 2,
@@ -297,7 +300,8 @@ function SortableGroupSection({
         </Heading>
         {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
               くり返しの矢印を白い丸に入れた印にする（色だけでなく形でも見分けられる）。
-              D-166：押すと「グループの種類」（SC-07-25 を開く）と「項目にする」のメニューを出す */}
+              D-166：押すと「グループの種類」（SC-07-25 を開く）と「項目にする」のメニューを出す。
+              D-172：3つ目に「よく使うグループに保存」（項目の「よく使う項目に保存」と同じしおりのアイコン） */}
         <RowMenu
           label={`${title}の操作（グループの種類は${checkMode === "repeat" ? "繰り返し利用" : "通常"}）`}
           open={menuOpen}
@@ -325,6 +329,12 @@ function SortableGroupSection({
               // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
               disabled: sortDisabled,
               onSelect: onConvertToItem,
+            },
+            {
+              key: "save",
+              label: "よく使うグループに保存",
+              icon: "save",
+              onSelect: onSaveAsFavorite,
             },
           ]}
         />

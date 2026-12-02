@@ -2,8 +2,11 @@
 
 namespace App\Http\Requests;
 
+use App\Models\PackingListGroup;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreBulkItemsRequest extends FormRequest
 {
@@ -21,7 +24,7 @@ class StoreBulkItemsRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
-     * ここでは形だけを確かめる。本人の候補か・revision が最新かは、
+     * ここでは形だけを確かめる。本人の候補か・revision が最新か・グループの数は、
      * 親リストをロックした後に PackingListItemService で確かめる。
      *
      * @return array<string, ValidationRule|array<mixed>|string>
@@ -29,11 +32,56 @@ class StoreBulkItemsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // V-12：1〜200個の正の整数の配列。重複はだめ。空の配列は required で「1件以上」のエラーになる
-            'saved_item_ids' => ['bail', 'required', 'array', 'list', 'max:200'],
+            // V-12：0〜200個の正の整数の配列。重複はだめ。
+            // D-172：グループを選んでいないときは1件以上（空の配列・null は required で「1件以上」のエラーになる）
+            'saved_item_ids' => [
+                'bail', Rule::requiredIf(fn () => $this->savedGroupIdsAreEmpty()), 'present', 'array', 'list', 'max:200',
+            ],
             'saved_item_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
+            // D-172：よく使うグループの ID。省略は []。数が多すぎるときは after() で「グループは20個まで」にする
+            'saved_group_ids' => ['bail', 'sometimes', 'array', 'list'],
+            'saved_group_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
             // V-13：0以上の JSON の整数。"1"・1.5・null は変換せずに拒否する
             'base_revision' => ['bail', 'required', 'integer:strict', 'min:0', 'max:'.self::MAX_SAFE_INTEGER],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        $choose = __('validation.custom.saved_item_ids.array');
+
+        return [
+            'saved_item_ids.present' => $choose,
+            'saved_group_ids.array' => $choose,
+            'saved_group_ids.list' => $choose,
+            'saved_group_ids.*.integer' => $choose,
+            'saved_group_ids.*.min' => $choose,
+            'saved_group_ids.*.distinct' => $choose,
+        ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [function (Validator $validator) {
+            // D-172：1つのリストのグループは20個までなので、それより多く選んでも足せない。
+            // 選び直しではなく、選んだまま理由を出す（API-74 と同じ errors._form）
+            $savedGroupIds = $this->input('saved_group_ids');
+            if (is_array($savedGroupIds) && count($savedGroupIds) > PackingListGroup::MAX_PER_LIST) {
+                $validator->errors()->add('_form', __('validation.paste_items.group_limit'));
+            }
+        }];
+    }
+
+    private function savedGroupIdsAreEmpty(): bool
+    {
+        $savedGroupIds = $this->input('saved_group_ids');
+
+        return $savedGroupIds === null || $savedGroupIds === [];
     }
 }

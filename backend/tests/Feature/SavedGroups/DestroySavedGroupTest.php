@@ -5,6 +5,7 @@ namespace Tests\Feature\SavedGroups;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\SavedGroup;
+use App\Models\SavedGroupItem;
 use App\Models\User;
 use Tests\Feature\Lists\ListApiTestCase;
 
@@ -17,12 +18,15 @@ class DestroySavedGroupTest extends ListApiTestCase
     {
         $user = User::factory()->create();
         $savedGroup = SavedGroup::factory()->for($user)->create(['name' => '冷蔵']);
+        $savedGroup->items()->create(['name' => '牛乳', 'sort_order' => 0]);
         // D-102：候補から足したグループは名前を複製しているので、候補を消しても残る
         $group = PackingListGroup::factory()->for(PackingList::factory()->for($user))->create(['name' => '冷蔵']);
 
         $this->actingAsUser($user)->deleteJson("/api/saved-groups/{$savedGroup->id}")->assertNoContent();
 
         $this->assertModelMissing($savedGroup);
+        // D-172：中の項目も一緒に消える
+        $this->assertSame(0, SavedGroupItem::count());
         $this->assertModelExists($group);
     }
 

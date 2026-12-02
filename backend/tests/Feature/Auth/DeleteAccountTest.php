@@ -62,8 +62,11 @@ class DeleteAccountTest extends TestCase
         $copyItem = PackingListItem::factory()->for($otherCopy)->create(['group_id' => $copyGroup->id, 'is_checked' => true]);
         $savedItem = SavedItem::factory()->for($user)->create();
         $savedGroup = SavedGroup::factory()->for($user)->create();
+        // D-172：よく使うグループの中の項目も一緒に消える
+        $savedGroupItem = $savedGroup->items()->create(['name' => '牛乳', 'sort_order' => 0]);
         $otherItem = SavedItem::factory()->for($other)->create();
         $otherGroup = SavedGroup::factory()->for($other)->create();
+        $otherGroupItem = $otherGroup->items()->create(['name' => '牛乳', 'sort_order' => 0]);
         foreach ([$user, $other] as $account) {
             DB::table('password_reset_tokens')->insert(['email' => $account->email, 'token' => 'test-reset', 'created_at' => now()]);
         }
@@ -73,13 +76,13 @@ class DeleteAccountTest extends TestCase
 
         $this->deleteJson('/api/me', ['password' => 'Password1!'])->assertNoContent()->assertContent('');
 
-        foreach ([$user, $list, $group, $item, $deletedItem, $report, $ownCopy, $savedItem, $savedGroup] as $model) {
+        foreach ([$user, $list, $group, $item, $deletedItem, $report, $ownCopy, $savedItem, $savedGroup, $savedGroupItem] as $model) {
             $this->assertDatabaseMissing($model->getTable(), ['id' => $model->id]);
         }
         $this->assertDatabaseMissing('personal_access_tokens', ['tokenable_id' => $user->id, 'tokenable_type' => User::class]);
         $this->assertDatabaseMissing('password_reset_tokens', ['email' => $user->email]);
         $this->assertDatabaseHas('password_reset_tokens', ['email' => $other->email]);
-        foreach ([$other, $original, $otherCopy, $copyGroup, $copyItem, $otherItem, $otherGroup] as $model) {
+        foreach ([$other, $original, $otherCopy, $copyGroup, $copyItem, $otherItem, $otherGroup, $otherGroupItem] as $model) {
             $this->assertModelExists($model);
         }
         $this->assertNull($otherCopy->fresh()->source_list_id);
