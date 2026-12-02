@@ -48,14 +48,17 @@ const SORT_ITEM =
 type Props = {
   sort: ListSort;
   onChange: (sort: ListSort) => void;
+  // D-171：同じ画面にリストとまとめ表示の2つを置くので、読み上げの名前で分ける（「まとめ表示の並び順」）
+  label?: string;
 };
 
 /**
  * SC-05-11・D-170（利用者が案から選んだ）：自分のリスト一覧の上の右端に置く、並び順の切り替え。
+ * まとめ表示のカードにも、「まとめ表示」の見出しの右端に同じものを置く（SC-05-9・D-171）。
  * 押すとメニューを開き、更新日・作成日（それぞれ新しい順・古い順）と手動で並べ替えから選ぶ。
- * 選んだら閉じて、一覧はすぐ並べ直す（保存は OwnListIndex が裏で送る）。
+ * 選んだら閉じて、カードはすぐ並べ直す（保存は OwnListIndex が裏で送る）。
  */
-export function ListSortMenu({ sort, onChange }: Props) {
+export function ListSortMenu({ sort, onChange, label = "並び順" }: Props) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -104,7 +107,7 @@ export function ListSortMenu({ sort, onChange }: Props) {
         className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-muted press hover:bg-sunken"
       >
         <Icon name="sort" className="size-4" />
-        <span className="sr-only">並び順：</span>
+        <span className="sr-only">{label}：</span>
         {LIST_SORT_LABELS[sort]}
       </button>
       {open && (
@@ -112,7 +115,7 @@ export function ListSortMenu({ sort, onChange }: Props) {
         <div
           id={menuId}
           role="radiogroup"
-          aria-label="並び順"
+          aria-label={label}
           onKeyDown={handleKeyDown}
           className="absolute right-0 z-30 mt-1 flex w-44 flex-col menu py-1"
         >

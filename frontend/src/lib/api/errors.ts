@@ -56,6 +56,6 @@ export async function parseApiResponse<T>(
     );
   }
 
-  // D-53：ページ分割するAPI-15と、並び順を meta で返すAPI-05（D-170）ではdataだけにせず、metaとlinksもそのまま読む
+  // D-53：ページ分割するAPI-15と、並び順を meta で返すAPI-05・65（D-170・D-171）ではdataだけにせず、metaとlinksもそのまま読む
   return includePagination ? (body as T) : (body as { data: T }).data;
 }

@@ -82,6 +82,9 @@ Route::middleware('auth:sanctum')->group(function () {
         // API-77・78・D-170：自分のリスト一覧の並び順と、自分で並べた順。本人だけのものなので NotifyListChange は付けない
         Route::put('/me/list-sort', [ListOrderController::class, 'updateSort']);
         Route::put('/me/list-order', [ListOrderController::class, 'reorder']);
+        // API-79・80・D-171：まとめ表示のカードの並び順と、手動で並べた順。リスト一覧とは別に選ぶ
+        Route::put('/me/combined-view-sort', [ListOrderController::class, 'updateCombinedViewSort']);
+        Route::put('/me/combined-view-order', [ListOrderController::class, 'reorderCombinedViews']);
         // API-70〜72・D-128：本人の写真。共同編集のメンバーに見せるのは API-58 で行う
         Route::get('/me/avatar', [AvatarController::class, 'show']);
         Route::put('/me/avatar', [AvatarController::class, 'update']);

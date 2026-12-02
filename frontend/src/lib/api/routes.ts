@@ -49,6 +49,9 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   // API-77・78・D-170：自分のリスト一覧の並び順を変える・自分で並べた順を保存する
   { method: "PUT", path: /^\/me\/list-sort$/ },
   { method: "PUT", path: /^\/me\/list-order$/ },
+  // API-79・80・D-171：まとめ表示のカードの並び順を変える・手動で並べた順を保存する
+  { method: "PUT", path: /^\/me\/combined-view-sort$/ },
+  { method: "PUT", path: /^\/me\/combined-view-order$/ },
   // API-71・72・D-128：写真を載せる・削除する。読むとき（API-70）は Server Component から
   { method: "PUT", path: /^\/me\/avatar$/ },
   { method: "DELETE", path: /^\/me\/avatar$/ },

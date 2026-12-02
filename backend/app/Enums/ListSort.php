@@ -2,7 +2,8 @@
 
 namespace App\Enums;
 
-// D-170：自分のリスト一覧（SC-05）の並び順。利用者ごとに users.list_sort に覚える
+// D-170：自分のリスト一覧（SC-05）の並び順。利用者ごとに users.list_sort に覚える。
+// まとめ表示のカードの並び順（D-171、users.combined_view_sort）も同じ値を使う
 enum ListSort: string
 {
     // 更新が新しい順（D-24、初め）。同じ日時なら新しく作った順

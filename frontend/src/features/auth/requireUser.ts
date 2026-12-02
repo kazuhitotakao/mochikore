@@ -24,7 +24,7 @@ export async function requireUser(currentPath: string): Promise<User> {
 export async function readAsUser<T>(
   apiPath: string,
   currentPath: string,
-  // D-170：data だけでなく meta も読むとき（API-05 の並び順）
+  // D-170・D-171：data だけでなく meta も読むとき（API-05・65 の並び順）
   { includeMeta = false }: { includeMeta?: boolean } = {},
 ): Promise<T> {
   const next = encodeURIComponent(currentPath);

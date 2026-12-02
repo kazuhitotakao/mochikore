@@ -25,6 +25,11 @@ class CombinedViewResource extends JsonResource
                 'title' => $list->title,
             ])->values(),
             'updated_at' => $this->updated_at,
+            // D-171：作成日の並び順のため
+            'created_at' => $this->created_at,
+            // D-171：「手動で並べ替え」での位置（上から0〜）。まだ並べていなければ null。
+            // 並び順を切り替えた瞬間に、画面だけで並べ直せるように返す
+            'sort_order' => $this->sort_order,
         ];
     }
 }

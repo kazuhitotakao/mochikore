@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\CombinedViews;
 
+use App\Enums\ListSort;
 use App\Exceptions\ApiException;
 use App\Models\CombinedView;
 use App\Models\PackingList;
@@ -16,6 +17,7 @@ use Tests\TestCase;
 
 /**
  * まとめ表示の1人10件の上限を、同時の作成でも守る（F-37、D-124、C-05）。
+ * 手動で並べた順（D-171）も、同時に保存して混ざらない。
  */
 class CombinedViewConcurrencyTest extends TestCase
 {
@@ -49,6 +51,39 @@ class CombinedViewConcurrencyTest extends TestCase
 
         $this->assertSame(['combined_view_limit_reached', 'created'], $results);
         $this->assertSame(CombinedView::MAX_PER_USER, $user->combinedViews()->count());
+    }
+
+    public function test_手動の並べ替えを同時に2つ保存しても、どちらかの順番がそのまま残る(): void
+    {
+        $this->seed(CategorySeeder::class);
+        $user = User::factory()->create(['combined_view_sort' => ListSort::Custom]);
+        $listIds = PackingList::factory()->for($user)->count(2)->create()->pluck('id')->all();
+        $viewIds = [];
+        foreach (range(1, 4) as $number) {
+            $view = $user->combinedViews()->create(['name' => "まとめ{$number}"]);
+            $view->lists()->attach([$listIds[0] => ['sort_order' => 0], $listIds[1] => ['sort_order' => 1]]);
+            $viewIds[] = $view->id;
+        }
+        $userId = $user->id;
+        $first = $viewIds;
+        $second = array_reverse($viewIds);
+
+        // D-171：本人の行のロックで順に保存し、2つの順番が混ざらない
+        $this->runTogether([
+            static function () use ($userId, $first) {
+                app(CombinedViewService::class)->reorder(User::findOrFail($userId), $first);
+
+                return 'first';
+            },
+            static function () use ($userId, $second) {
+                app(CombinedViewService::class)->reorder(User::findOrFail($userId), $second);
+
+                return 'second';
+            },
+        ], 'combined_views');
+
+        $saved = CombinedView::where('user_id', $userId)->orderBy('sort_order')->pluck('id')->all();
+        $this->assertContains($saved, [$first, $second]);
     }
 
     /**

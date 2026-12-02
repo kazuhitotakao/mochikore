@@ -28,14 +28,16 @@ class CombinedViewController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $user = $request->user();
+        // D-171：本人が選んだ並び順（初めは D-24 の更新が新しい順）
+        $sort = $user->combined_view_sort;
         $views = $user->combinedViews()
             ->with(['lists' => self::accessibleLists($user)])
-            // D-24 と同じく、更新が新しい順。同じ日時なら新しく作った順
-            ->orderByDesc('updated_at')
-            ->orderByDesc('id')
+            ->inIndexOrder($sort)
             ->get();
 
-        return CombinedViewResource::collection($views);
+        // D-171：画面が並び順の切り替えに今の並び順を出せるよう、一緒に返す（API-05 の list_sort と同じ形）
+        return CombinedViewResource::collection($views)
+            ->additional(['meta' => ['combined_view_sort' => $sort->value]]);
     }
 
     /**

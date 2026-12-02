@@ -8,7 +8,7 @@ type ClientApiOptions = {
   // データを変える通信か。省略すると GET 以外は変える通信として数える。
   // データを変えない POST（共同編集のチャンネルの認可、API-63）だけ false にする
   mutates?: boolean;
-  // D-170：data だけでなく meta も読むとき（API-05 の並び順）
+  // D-170・D-171：data だけでなく meta も読むとき（API-05・65 の並び順）
   includeMeta?: boolean;
 };
 
