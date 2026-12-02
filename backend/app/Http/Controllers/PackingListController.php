@@ -18,21 +18,26 @@ class PackingListController extends Controller
 {
     /**
      * API-05 自分のリスト一覧。自分のリスト100件と参加しているリスト100件までなので、ページ分割しない（D-63・D-119）。
+     * 並び順は本人が選んだもの（D-170）。
      */
     public function index(Request $request): AnonymousResourceCollection
     {
+        $user = $request->user();
+        // D-170：本人が選んだ並び順（初めは D-24 の更新が新しい順）
+        $sort = $user->list_sort;
+
         // D-119：所有するリストと、共同編集のメンバーとして参加しているリストを一緒に並べる
-        $lists = PackingList::accessibleBy($request->user())
+        $lists = PackingList::accessibleBy($user)
             ->with('category')
             ->withCount(['items', 'members'])
             // D-136：公開中かは公開用の写しがあるかで決める。1件ずつ数えないよう、まとめて読む
             ->withExists('publicList as is_public')
-            // D-24：更新が新しい順。同じ日時なら新しく作った順
-            ->orderByDesc('updated_at')
-            ->orderByDesc('id')
+            ->inIndexOrder($user, $sort)
             ->get();
 
-        return PackingListSummaryResource::collection($lists);
+        // D-170：画面が並び順の切り替えに今の並び順を出せるよう、一緒に返す
+        return PackingListSummaryResource::collection($lists)
+            ->additional(['meta' => ['list_sort' => $sort->value]]);
     }
 
     /**

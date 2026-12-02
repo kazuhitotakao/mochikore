@@ -49,6 +49,24 @@ export type PackingListSummary = {
   // D-138：所有者のリストに有効な招待リンクがあるか（「招待中」の印）。メンバーには false
   is_inviting: boolean;
   updated_at: string;
+  // D-170：作成日の並び順とカードの作成日に使う
+  created_at: string;
+  // D-170：「手動で並べ替え」での本人の位置（上から0〜）。まだ並べていなければ null（一覧の一番上に出す）
+  sort_order: number | null;
+};
+
+// D-170：自分のリスト一覧の並び順（users.list_sort）。初めは更新が新しい順（D-24）
+export type ListSort =
+  | "updated_newest"
+  | "updated_oldest"
+  | "created_newest"
+  | "created_oldest"
+  | "custom";
+
+// API-05。並び順を meta で一緒に返す（D-170）
+export type PackingListIndex = {
+  data: PackingListSummary[];
+  meta: { list_sort: ListSort };
 };
 
 // API-15。公開一覧では作成者・件数・本人のチェックを扱わない（D-63）。

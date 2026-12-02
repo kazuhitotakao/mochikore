@@ -6,7 +6,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * API-05 自分のリスト一覧の1行（D-63）。category と items_count・members_count を読み込んでから使う。
+ * API-05 自分のリスト一覧の1行（D-63）。category と items_count・members_count と、
+ * 自分で並べた順の位置（inIndexOrder の sort_order、D-170）を読み込んでから使う。
  */
 class PackingListSummaryResource extends JsonResource
 {
@@ -36,6 +37,11 @@ class PackingListSummaryResource extends JsonResource
             // D-138：「招待中」の印のため、所有者のリストに有効な招待リンクがあるかだけを返す（招待リンクの文字は返さない、D-119）
             'is_inviting' => $isOwner && $this->hasValidInvite(),
             'updated_at' => $this->updated_at,
+            // D-170：作成日の並び順と、カードに出す作成日のため
+            'created_at' => $this->created_at,
+            // D-170：「自分で並べた順」での本人の位置（上から0〜）。まだ並べていなければ null。
+            // 並び順を切り替えた瞬間に、画面だけで並べ直せるように返す
+            'sort_order' => $this->sort_order,
         ];
     }
 }

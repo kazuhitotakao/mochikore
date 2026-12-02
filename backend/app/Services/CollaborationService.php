@@ -6,6 +6,7 @@ use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListMember;
+use App\Models\PackingListSortOrder;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -105,12 +106,16 @@ class CollaborationService
      * API-59 所有者がメンバーを外す・API-60 メンバーが自分で抜ける。
      * 足した持ち物は残り、リストの更新日時も変えない。
      * D-124：見られなくなったリストを、その人のまとめ表示からも同じトランザクションで外す。
+     * D-170：その人の「自分で並べた順」の位置も消す（もう一度参加したら、新しく参加したリストとして一番上に出す）。
      */
     public function remove(PackingListMember $member): void
     {
         DB::transaction(function () use ($member) {
             $member->delete();
             $this->combinedViews->forgetList($member->user_id, $member->packing_list_id);
+            PackingListSortOrder::where('user_id', $member->user_id)
+                ->where('packing_list_id', $member->packing_list_id)
+                ->delete();
         });
     }
 }

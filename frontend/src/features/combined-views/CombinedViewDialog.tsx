@@ -95,7 +95,7 @@ export function CombinedViewDialog({
     openModal(dialog);
   }, []);
 
-  // SC-20 から開いたときは、開いた後に自分のリスト一覧（API-05）を読む。並びは更新が新しい順（D-24）
+  // SC-20 から開いたときは、開いた後に自分のリスト一覧（API-05）を読む。並びは本人が選んだ自分のリスト一覧の並び順（D-170）
   useEffect(() => {
     if (givenLists) return;
     let active = true;

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ListSort;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -40,6 +41,8 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_verified_at' => 'datetime',
             'pending_email_requested_at' => 'datetime',
             'password' => 'hashed',
+            // D-170：自分のリスト一覧の並び順
+            'list_sort' => ListSort::class,
         ];
     }
 

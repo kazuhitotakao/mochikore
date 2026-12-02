@@ -42,7 +42,12 @@ class PackingListIndexTest extends ListApiTestCase
             // D-138：招待リンクを作っていない
             'is_inviting' => false,
             'updated_at' => $new->updated_at->toJSON(),
+            // D-170：作成日と、自分で並べた順の位置（まだ並べていない）
+            'created_at' => $new->created_at->toJSON(),
+            'sort_order' => null,
         ], $response->json('data.0'));
+        // D-170：初めの並び順を一緒に返す
+        $response->assertJsonPath('meta.list_sort', 'updated_newest');
     }
 
     public function test_持ち物の件数は削除済みを数えない(): void
@@ -63,7 +68,7 @@ class PackingListIndexTest extends ListApiTestCase
 
         $this->actingAsUser($user)->getJson('/api/lists')
             ->assertOk()
-            ->assertExactJson(['data' => []]);
+            ->assertExactJson(['data' => [], 'meta' => ['list_sort' => 'updated_newest']]);
     }
 
     public function test_ログインしていなければ401(): void

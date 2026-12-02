@@ -8,6 +8,8 @@ type ClientApiOptions = {
   // データを変える通信か。省略すると GET 以外は変える通信として数える。
   // データを変えない POST（共同編集のチャンネルの認可、API-63）だけ false にする
   mutates?: boolean;
+  // D-170：data だけでなく meta も読むとき（API-05 の並び順）
+  includeMeta?: boolean;
 };
 
 // D-119・F-35：共同編集では、ほかのメンバーの変更が届くたびにリストを読み直す。
@@ -49,6 +51,7 @@ export async function clientApi<T>(
     body,
     userActivity = true,
     mutates = method !== "GET",
+    includeMeta = false,
   }: ClientApiOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -70,7 +73,7 @@ export async function clientApi<T>(
       throw new ApiError(0, "server_error", NETWORK_ERROR_MESSAGE);
     }
 
-    return await parseApiResponse<T>(res);
+    return await parseApiResponse<T>(res, { includePagination: includeMeta });
   } finally {
     if (mutates) {
       pendingMutations -= 1;
