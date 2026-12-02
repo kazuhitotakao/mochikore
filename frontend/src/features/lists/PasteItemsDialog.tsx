@@ -8,6 +8,7 @@ import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { fullViewportHeight } from "@/lib/screenKeyboard";
 import type { PasteItemsResult } from "@/types/api";
 import { ITEM_LIMIT_MESSAGE, itemAdditionLimitMessage } from "./itemErrors";
 import { PastePreviewList } from "./PastePreviewList";
@@ -33,12 +34,13 @@ const MAX_DIALOG_HEIGHT = 720;
 type DialogFrame = { top: number; height: number; width: number };
 
 function dialogFrame(): DialogFrame {
-  const height = Math.min(
-    window.innerHeight - 2 * DIALOG_MARGIN,
-    MAX_DIALOG_HEIGHT,
-  );
+  // キーボードを除かない画面全体の高さで決める（window.innerHeight をそのまま使わない）。
+  // このダイアログは追加欄に貼り付けた直後、キーボードが出たまま開く。iPhone はその間 innerHeight が縮むので、
+  // その高さで決めると、キーボードが閉じた後も画面の3分の2ほどの高さのままになる（利用者の報告、iPhone SE2）
+  const screenHeight = fullViewportHeight();
+  const height = Math.min(screenHeight - 2 * DIALOG_MARGIN, MAX_DIALOG_HEIGHT);
   return {
-    top: Math.max(DIALOG_MARGIN, (window.innerHeight - height) / 2),
+    top: Math.max(DIALOG_MARGIN, (screenHeight - height) / 2),
     height,
     width: window.innerWidth,
   };
