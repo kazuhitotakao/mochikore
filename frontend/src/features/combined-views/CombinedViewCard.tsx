@@ -152,8 +152,8 @@ export function CombinedViewCard({
       {...(sortable ? { ...attributes, ...listeners } : {})}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       // D-171：動かしている間は、ほかのカードより手前に出して影を付ける。
-      // 長押しで動かすので、iPhone のリンクのプレビューと文字の選択を出さない
-      className={`${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${sortable ? "select-none [-webkit-touch-callout:none]" : ""} ${isDragging ? "relative z-20 shadow-md" : ""}`}
+      // iPhone のリンクのプレビューと文字の選択は、並び順にかかわらず出さない（リストのカードと同じ、OwnListCard）
+      className={`${CARD_RADIUS} select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${isDragging ? "relative z-20 shadow-md" : ""}`}
     >
       {/* 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる */}
       <div

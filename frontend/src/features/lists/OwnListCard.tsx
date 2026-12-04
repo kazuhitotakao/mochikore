@@ -203,8 +203,9 @@ export function OwnListCard({
       {...(sortable ? { ...attributes, ...listeners } : {})}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       // D-170：動かしている間は、ほかのカードより手前に出して影を付ける。
-      // 長押しで動かすので、iPhone のリンクのプレビューと文字の選択を出さない
-      className={`${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${sortable ? "select-none [-webkit-touch-callout:none]" : ""} ${isDragging ? "relative z-20 shadow-md" : ""}`}
+      // iPhone のリンクのプレビューと文字の選択は、並び順にかかわらず出さない。手動の並べ替えの長押しと、
+      // 押してから少し間をおいて引く左スワイプ（D-120）の邪魔になるため（利用者の報告）
+      className={`${CARD_RADIUS} select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${isDragging ? "relative z-20 shadow-md" : ""}`}
     >
       {/* 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる */}
       <div
