@@ -612,6 +612,19 @@
   }
 }
 
+/*
+  D-173：リストの内容（SC-07）を初めて開くときの骨組みの線。React は骨組みを最低0.3秒見せるので、
+  よく使う項目（0.18秒）より遅い0.5秒から出し、待ちが長いときだけ見せる。
+  動きを減らす設定では、ふわっと出さずに0.5秒で出す（すぐ出すと、速く届くときも毎回線が見える）
+*/
+@utility loading-rows-late {
+  animation: show-loading-rows 120ms ease-out 500ms both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: 0s;
+  }
+}
+
 @keyframes show-loading-rows {
   from {
     opacity: 0;
