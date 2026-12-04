@@ -19,7 +19,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 更新：Client Component から `/api/...` の Route Handler を通す。
 - 表示の処理の中で更新系APIを呼ばない。SC-04・SC-13は画面を開いた後に呼ぶ。
 - `params`・`searchParams`・`cookies()` は `await` する（Next.js 16で必須）。
-- 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末（localStorage など）にキャッシュしない。開いている間のメモリに残す画面（Next.js の `staleTimes`）と、最後に見ていたリストの内容（`features/lists/listSnapshot.ts`）は使い回してよい（D-148）。まだ保存できていない追加（`features/lists/unsavedItems.ts`、D-149）と、名前・メモの編集・削除に失敗した理由（`features/lists/unsavedEdits.ts`、D-150）も同じくメモリだけに持つ。
+- 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末（localStorage など）にキャッシュしない。開いている間のメモリに残す画面（Next.js の `staleTimes`）と、最後に見ていたリストの内容（`features/lists/listSnapshot.ts`）は使い回してよい（D-148）。まだ保存できていない追加（`features/lists/unsavedItems.ts`、D-149）と、名前・メモの編集・削除に失敗した理由（`features/lists/unsavedEdits.ts`、D-150）も同じくメモリだけに持つ。「よく使う項目から追加」（SC-08）で最後に読んだ候補（`features/saved-items/savedCandidates.ts`、カテゴリーごと）もメモリだけに持ち、次に開いたときにすぐ出して裏で読み直す。読み直しに失敗したら出している候補のままにする。候補を保存した（SC-07-17・SC-07-27・SC-09）・追加で候補が消えていると分かったときは全部捨て、登録解除した候補は外す（D-176、利用者が案から選んだ）。
 - SC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。持ち物の削除は押した時点で確定し、画面から戻す操作（「削除した持ち物」・API-25）は使わない（D-140）。
 - SC-09 の下書きの形と、共同編集でほかのメンバーの変更を取り込む処理（`rebaseDraft`・`rebaseHistory`）は `features/grouping/draft.ts` にまとめる。共同編集のリスト（API-29 の `is_owner`・`member_count`）では、合図が届いたとき・保存が409のときに、下書きを捨てずに取り込む。409 の後も自動では送り直さない。共同編集でないリストの409は、今までどおり破棄を確かめてから読み直す（D-59・D-119）。
 - localStorage に覚えてよいのは、SC-07のたたんだグループ・まとめ表示（SC-20）でたたんだリストのID（`features/lists/useCollapsedGroups.ts`）と、まとめ表示ごとの表示方法・上下の比率（`features/combined-views/useCombinedLayout.ts`）、文字の大きさ（`lib/textSize.ts`）、「テキストでコピー」の形式・チェック済みとメモを入れるか（`features/lists/TextExportDialog.tsx`、`mochikore:text-export`）だけ。読み書きは `lib/deviceMemory.ts` を通す。名前などの中身は入れない（D-110・D-124・D-125・D-135・D-160）。

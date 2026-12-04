@@ -17,6 +17,7 @@ import { ITEM_NAME_MAX_LENGTH } from "@/features/lists/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { Category, PackingListItem, SavedItem } from "@/types/api";
+import { forgetSavedCandidates } from "./savedCandidates";
 
 // 画面の上からの並び。Laravel の errors の項目名と同じにして、最初のエラーへカーソルを移す（C-04）
 const FIELDS = ["name", "category_id"] as const;
@@ -81,6 +82,8 @@ export function SaveItemDialog({
         method: "POST",
         body: { name, category_id: categoryId },
       });
+      // D-176：「よく使う項目から追加」で覚えた候補は古くなったので捨てる
+      forgetSavedCandidates();
       // 同じカテゴリーに同じ名前があったとき（200）も、保存できたものとして扱う（V-11）
       onSaved(savedItem);
     } catch (failure) {

@@ -8,6 +8,7 @@ import { RepeatBadge } from "@/features/lists/RepeatBadge";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { GroupCheckMode, SavedGroup } from "@/types/api";
+import { forgetSavedCandidate } from "@/features/saved-items/savedCandidates";
 
 // 読み込んだ候補。null は読み込み中
 export type CandidatesState = { savedGroups: SavedGroup[] } | { error: string };
@@ -53,12 +54,15 @@ export function SavedGroupCandidates({
       await clientApi<void>(`/saved-groups/${deleteTarget.id}`, {
         method: "DELETE",
       });
+      // D-176：「よく使う項目から追加」（SC-08）で覚えた候補からも外す
+      forgetSavedCandidate("groups", deleteTarget.id);
       onRemoved(deleteTarget.id);
       setDeleteTarget(null);
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       // ほかの画面で先に削除されていたら、消えたものとして候補から外す
       if (failure instanceof ApiError && failure.status === 404) {
+        forgetSavedCandidate("groups", deleteTarget.id);
         onRemoved(deleteTarget.id);
         setDeleteTarget(null);
         return;

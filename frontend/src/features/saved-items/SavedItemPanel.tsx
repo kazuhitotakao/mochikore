@@ -14,6 +14,13 @@ import { itemAdditionLimitMessage } from "@/features/lists/itemErrors";
 import { RepeatBadge } from "@/features/lists/RepeatBadge";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import {
+  forgetSavedCandidate,
+  forgetSavedCandidates,
+  lastSavedCandidates,
+  rememberSavedGroups,
+  rememberSavedItems,
+} from "./savedCandidates";
 import type {
   BulkAddResult,
   Category,
@@ -112,9 +119,21 @@ export function SavedItemPanel({
   }, []);
 
   const requestKey = `${categoryId}-${reloadCount}`;
-  // 今のカテゴリーの読み込みが終わるまでは null（読み込み中）
-  const currentItems = loadedItems?.key === requestKey ? loadedItems : null;
-  const currentGroups = loadedGroups?.key === requestKey ? loadedGroups : null;
+  // 今のカテゴリーの読み込みが終わるまでは、前に読んだ候補があればそれを出し（D-176、裏で読み直して入れ替える）、
+  // なければ null（読み込み中）
+  const remembered = lastSavedCandidates(categoryId);
+  const currentItems =
+    loadedItems?.key === requestKey
+      ? loadedItems
+      : remembered?.items
+        ? { key: requestKey, rows: remembered.items }
+        : null;
+  const currentGroups =
+    loadedGroups?.key === requestKey
+      ? loadedGroups
+      : remembered?.groups
+        ? { key: requestKey, rows: remembered.groups }
+        : null;
   const currentRevision = revision?.key === revisionLoadCount ? revision : null;
   const baseRevision =
     currentRevision && "value" in currentRevision
@@ -137,23 +156,31 @@ export function SavedItemPanel({
   const backdrop = useBackdropDismiss(closeIfIdle);
 
   // SC-08-1・3：開いたとき・カテゴリーを切り替えたときに、そのカテゴリーの候補を読む（API-31）。
-  // D-172：よく使うグループ（API-39）も一緒に読み、タブを切り替えたらすぐ出せるようにする
+  // D-172：よく使うグループ（API-39）も一緒に読み、タブを切り替えたらすぐ出せるようにする。
+  // D-176：読めた候補は覚えておき、次に開いたときにすぐ出す。覚えた候補を出している間に読み直しに失敗したら、
+  // 出している候補のままにする（D-148 の使い回しの読み直しと同じ。自動では送り直さない）
   useEffect(() => {
     let ignore = false;
     clientApi<SavedItem[]>(`/saved-items?category_id=${categoryId}`)
       .then((rows) => {
-        if (!ignore) setLoadedItems({ key: requestKey, rows });
+        if (ignore) return;
+        rememberSavedItems(categoryId, rows);
+        setLoadedItems({ key: requestKey, rows });
       })
       .catch((failure: unknown) => {
         if (ignore || redirectIfAuthError(failure)) return;
+        if (lastSavedCandidates(categoryId)?.items) return;
         setLoadedItems({ key: requestKey, error: NETWORK_ERROR_MESSAGE });
       });
     clientApi<SavedGroup[]>(`/saved-groups?category_id=${categoryId}`)
       .then((rows) => {
-        if (!ignore) setLoadedGroups({ key: requestKey, rows });
+        if (ignore) return;
+        rememberSavedGroups(categoryId, rows);
+        setLoadedGroups({ key: requestKey, rows });
       })
       .catch((failure: unknown) => {
         if (ignore || redirectIfAuthError(failure)) return;
+        if (lastSavedCandidates(categoryId)?.groups) return;
         setLoadedGroups({ key: requestKey, error: NETWORK_ERROR_MESSAGE });
       });
     return () => {
@@ -206,6 +233,8 @@ export function SavedItemPanel({
   }
 
   function removeCandidate({ kind, id }: DeleteTarget) {
+    // D-176：覚えた候補からも外す（覚えた候補を出している間に外したときも、次に開いたときも出さない）
+    forgetSavedCandidate(kind, id);
     if (kind === "items") {
       setLoadedItems((previous) => withoutRow(previous, id));
       setSelectedIds((selected) => selected.filter((value) => value !== id));
@@ -275,6 +304,8 @@ export function SavedItemPanel({
         setAddError(CHOOSE_AGAIN_MESSAGE);
         setSelectedIds([]);
         setSelectedGroupIds([]);
+        // D-176：覚えた候補は古いので捨て、読み込みを待って最新の候補を出す
+        forgetSavedCandidates();
         setReloadCount((count) => count + 1);
       } else {
         // D-97：安全上限・回数制限では1件も追加されないので、選んだまま理由を出す
