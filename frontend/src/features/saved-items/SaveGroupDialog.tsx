@@ -17,6 +17,7 @@ import { validateCategory } from "@/features/lists/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { Category, GroupCheckMode, SavedGroup } from "@/types/api";
+import { forgetSavedCandidates } from "./savedCandidates";
 
 // 画面の上からの並び。Laravel の errors の項目名と同じにして、最初のエラーへカーソルを移す（C-04）
 const FIELDS = ["name", "category_id"] as const;
@@ -101,6 +102,8 @@ export function SaveGroupDialog({
           items: itemNames,
         },
       });
+      // D-176：「よく使う項目から追加」で覚えた候補は古くなったので捨てる
+      forgetSavedCandidates();
       // 同じカテゴリーに同じ名前があったとき（200）も、上書きして保存できたものとして扱う（V-21・D-172）
       onSaved(savedGroup);
     } catch (failure) {

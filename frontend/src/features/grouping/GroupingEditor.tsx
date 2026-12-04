@@ -74,6 +74,7 @@ import { listPagePath } from "@/features/combined-views/returnPath";
 import { useRemoteListSync } from "@/features/lists/useRemoteListSync";
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { MAX_GROUPS } from "./validation";
+import { forgetSavedCandidates } from "@/features/saved-items/savedCandidates";
 
 // V-13：分類の保存（API-30）の競合
 const CONFLICT_MESSAGE = "リストが変更されています。読み直してください。";
@@ -450,6 +451,8 @@ export function GroupingEditor({
         // D-122：チェックの動きも一緒に覚える
         body: { name, category_id: categoryId, check_mode: checkMode },
       });
+      // D-176：「よく使う項目から追加」（SC-08）で覚えた候補は古くなったので捨てる
+      forgetSavedCandidates();
       // 新しく保存した候補は、候補のいちばん上に足す（新しく保存した順）。
       // 同じ名前がすでにあれば、新しい設定で上書きされた候補に差し替える（D-122）
       setCandidates((previous) => {
