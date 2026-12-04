@@ -28,13 +28,17 @@ export default async function PublicListsPage(
 ) {
   const params = await props.searchParams;
   const query = publicListQuery(params);
-  const user = await optionalUser();
-  const [categoryRead, listRead] = await Promise.allSettled([
-    serverApi<Category[]>("/categories"),
-    serverApi<PaginatedResponse<PublicPackingListSummary>>(
-      `/public/lists${query.size ? `?${query}` : ""}`,
-      { includePagination: true },
-    ),
+  // 本人の確認（API-04）を待ってから一覧を読むと、Laravel への往復が2回分かかるので、同時に始める。
+  // カテゴリーと一覧の失敗は下で画面に出すので allSettled で受け、本人確認の失敗だけを今までどおり投げる
+  const [user, [categoryRead, listRead]] = await Promise.all([
+    optionalUser(),
+    Promise.allSettled([
+      serverApi<Category[]>("/categories"),
+      serverApi<PaginatedResponse<PublicPackingListSummary>>(
+        `/public/lists${query.size ? `?${query}` : ""}`,
+        { includePagination: true },
+      ),
+    ]),
   ]);
   const categories =
     categoryRead.status === "fulfilled" ? categoryRead.value : [];
