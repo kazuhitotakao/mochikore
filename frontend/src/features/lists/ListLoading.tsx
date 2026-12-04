@@ -2,6 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
+import { LoadingRows } from "@/components/LoadingRows";
 import {
   combinedViewIdFrom,
   combinedViewPath,
@@ -11,7 +12,8 @@ import { openingTitleOf } from "@/lib/openingTitle";
 /**
  * D-148：リストの内容（SC-07）を初めて開くとき、中身が届くまでの画面。押した瞬間にこの画面へ切り替わる。
  * 押したカード・リスト名から受け取ったリスト名とカテゴリーを、本物の見出しと同じ位置に出す。
- * 持ち物の場所には何も出さない（利用者の指示）。URL を直接開いたときは名前が分からないので、「←」だけ。
+ * 項目の場所には、待ちが長いときだけ薄い線を出す（D-173、利用者の指示）。
+ * URL を直接開いたときは名前が分からないので、「←」と線だけ。
  * 「←」はいつもの戻り先（まとめ表示から開いたときはまとめ表示）へ押せる
  */
 export function ListLoading() {
@@ -48,6 +50,8 @@ export function ListLoading() {
             {opening.title}
           </h1>
         )}
+        {/* D-173（利用者の指示）：待ちが長いときだけ、項目の場所に薄い線を出す（よく使う項目と同じ形） */}
+        <LoadingRows rows={4} listItems />
       </div>
     </main>
   );
