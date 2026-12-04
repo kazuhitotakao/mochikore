@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
-import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { readAsUser } from "@/features/auth/requireUser";
 import { combinedViewIdOf } from "@/features/combined-views/returnPath";
-import { GroupingEditor } from "@/features/grouping/GroupingEditor";
+import { GroupingScreen } from "@/features/grouping/GroupingScreen";
 import { realtimeConfig } from "@/lib/realtime/config";
 import type { GroupingState } from "@/types/api";
 
@@ -28,11 +27,9 @@ export default async function GroupingPage(
 
   return (
     <main className="flex flex-col py-8">
-      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
-      <RefreshWhenReused renderId={crypto.randomUUID()} />
-      <GroupingEditor
-        // D-148：使い回した画面の後に読み直して分類が変わっていたら、新しい内容で下書きを作り直す
-        key={state.grouping_revision}
+      <GroupingScreen
+        // D-148：手元に残した画面を使い回して出したときは、裏で分類だけを読み直す
+        renderId={crypto.randomUUID()}
         listId={Number(listId)}
         initialState={state}
         includeChecked={includeChecked}

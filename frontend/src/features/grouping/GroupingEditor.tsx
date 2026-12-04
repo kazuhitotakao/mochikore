@@ -62,6 +62,7 @@ import {
   type Draft,
 } from "./draft";
 import { GroupNameDialog } from "./GroupNameDialog";
+import { rememberGrouping } from "./groupingSnapshot";
 import { MoveItemDialog } from "./MoveItemDialog";
 import {
   SavedGroupCandidates,
@@ -834,22 +835,27 @@ export function GroupingEditor({
     setConflict(false);
     setMergedNotice(false);
     try {
-      await clientApi<GroupingSaveResult>(`/lists/${listId}/grouping`, {
-        method: "PUT",
-        body: {
-          base_revision: state.grouping_revision,
-          groups: draft.groups.map(({ key, id, name, checkMode }) => ({
-            key,
-            id,
-            name,
-            check_mode: checkMode,
-          })),
-          assignments: state.items.map((item) => ({
-            item_id: item.id,
-            group_key: draft.assignment[item.id] ?? null,
-          })),
+      const saved = await clientApi<GroupingSaveResult>(
+        `/lists/${listId}/grouping`,
+        {
+          method: "PUT",
+          body: {
+            base_revision: state.grouping_revision,
+            groups: draft.groups.map(({ key, id, name, checkMode }) => ({
+              key,
+              id,
+              name,
+              check_mode: checkMode,
+            })),
+            assignments: state.items.map((item) => ({
+              item_id: item.id,
+              group_key: draft.assignment[item.id] ?? null,
+            })),
+          },
         },
-      });
+      );
+      // D-148：次にこの画面を使い回して開いたときに、保存した分類から始める
+      rememberGrouping(listId, saved);
       // 移動が終わるまで保存中のままにして、二重に保存しない（28-02）
       leaveToList();
     } catch (failure) {
