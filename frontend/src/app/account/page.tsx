@@ -19,11 +19,21 @@ export default async function AccountPage(props: PageProps<"/account">) {
   const back = fromPath(from, ["/privacy"]);
   // ログインし直した後・SC-14・SC-16・SC-17から戻った後も、「←」の戻り先を保つ
   const currentPath = pathWithFrom("/account", back);
-  const user = await requireUser(currentPath);
-  // D-128：写真はメール認証が済んでから読める。未認証の人に読みに行くと SC-04 へ移ってしまうので、読まない
-  const avatar = user.email_verified_at
-    ? (await readAsUser<MyAvatar>("/me/avatar", currentPath)).avatar
-    : undefined;
+  // 本人の確認（API-04）を待ってから写真（API-70）を読むと、Laravel への往復が2回分かかるので、同時に始める
+  const [userRead, avatarRead] = await Promise.allSettled([
+    requireUser(currentPath),
+    readAsUser<MyAvatar>("/me/avatar", currentPath),
+  ]);
+  // 同時に失敗しても、本人確認（ログイン画面へ移るなど）を先に扱う
+  if (userRead.status === "rejected") throw userRead.reason;
+  const user = userRead.value;
+  // D-128：写真はメール認証が済んでから読める。未認証の人では写真の読み込みが SC-04 へ移る失敗になるので、
+  // 結果を捨てて写真の行を出さない（失敗を投げ直さなければ移らない）
+  let avatar: MyAvatar["avatar"] | undefined;
+  if (user.email_verified_at) {
+    if (avatarRead.status === "rejected") throw avatarRead.reason;
+    avatar = avatarRead.value.avatar;
+  }
 
   return (
     <main className="flex flex-col gap-5 py-8">
