@@ -262,12 +262,6 @@ export function ListMenu({
     listPagePath(`/lists/${listId}`, { showChecked, combinedViewId }),
   );
 
-  // SC-07-4・F-19：押したときだけ整理画面（SC-09）を開く（D-56）
-  function openGrouping() {
-    setMenuOpen(false);
-    router.push(groupingHref);
-  }
-
   // SC-07-14・D-17：チェックだけ外し、持ち物は残す（API-13）
   async function handleResetChecks() {
     if (saving) return;
@@ -562,15 +556,24 @@ export function ListMenu({
                     </AppLink>
                   </li>
                 )}
+                {/* SC-07-4・F-19：押したときだけ整理画面（SC-09）を開く（D-56）。
+                    SC-09 は骨組みがなく出るまで待つので、「リストを編集」と同じリンクにして、メニューを開いたまま
+                    押した行の色を SC-09 が出るまで残す（共通12・D-151。閉じてから移ると、待つ間に何も変わらない）。
+                    並べ替えなどの自動保存の間は、保存が終わる前の内容で整理画面を開かないよう、今までどおり押せないボタンにする */}
                 <li>
-                  <button
-                    type="button"
-                    onClick={openGrouping}
-                    disabled={saving}
-                    className={MENU_ITEM}
-                  >
-                    <MenuLabel icon="group">グループを整理</MenuLabel>
-                  </button>
+                  {saving ? (
+                    <button type="button" disabled className={MENU_ITEM}>
+                      <MenuLabel icon="group">グループを整理</MenuLabel>
+                    </button>
+                  ) : (
+                    <AppLink
+                      href={groupingHref}
+                      prefetch={false}
+                      className={MENU_ITEM}
+                    >
+                      <MenuLabel icon="group">グループを整理</MenuLabel>
+                    </AppLink>
+                  )}
                 </li>
                 {/* SC-07-21・D-118：選んだ持ち物を自分の別のリストへコピー・移動する。選ぶ表示は「選んで削除」と同じ */}
                 <li>
