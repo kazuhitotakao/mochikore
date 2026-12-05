@@ -2198,7 +2198,16 @@ export function ListDetail({
               // 選ぶ表示の間は、ほかの操作をしない（D-100）
               end={
                 !selecting && (
-                  <div>
+                  // D-184（利用者が案から選んだ）：「項目を整理」（グループ整理 SC-09 へ）は「…」のすぐ左にアイコンで置く。
+                  // この行は上に残るので、長いリストでもどこからでも押せ、リスト名の幅も減らさない
+                  <div className="flex items-start">
+                    <OrganizeItemsLink
+                      href={listPagePath(`/lists/${list.id}/grouping`, {
+                        showChecked,
+                        combinedViewId,
+                      })}
+                      disabled={reordering || groupChecking !== undefined}
+                    />
                     <ListMenu
                       listId={list.id}
                       listTitle={meta.title}
@@ -2272,29 +2281,17 @@ export function ListDetail({
             {/* SC-07-2（利用者の指示）：リストをシンプルに見せるため、見出しはリスト名だけにする。
             公開の切り替えは「…」の中のスイッチで行う（SC-07-4）。持ち物の件数は出さない（D-95） */}
             <header className="flex flex-col gap-2">
-              {/* D-184（利用者の指示）：リスト名の右に「チェック済みを表示」と「項目を整理」を置く。
-                  リスト名が長いときは、2行目からは右の操作の下まで広げて折り返すよう、操作を右に寄せて（float）先に置く。
-                  選ぶ表示の間は、ほかの操作をしない（D-100） */}
-              <div className="flow-root">
-                {!selecting && (
-                  <div className="float-right ml-3 flex items-center gap-2">
-                    {/* D-139：リスト名の1行目の字面（行の真ん中より少し下）にそろえて1.5px下げ、押せる範囲（44px）は上下の余白に重ねる */}
-                    {renderShowCheckedToggle("-my-1.5 translate-y-[1.5px]")}
-                    <OrganizeItemsLink
-                      href={listPagePath(`/lists/${list.id}/grouping`, {
-                        showChecked,
-                        combinedViewId,
-                      })}
-                      disabled={reordering || groupChecking !== undefined}
-                    />
-                  </div>
-                )}
+              <div className="flex items-start justify-between gap-3">
                 <h1
                   id={pageHeadingId}
-                  className="text-2xl font-medium wrap-break-word"
+                  className="min-w-0 text-2xl font-medium wrap-break-word"
                 >
                   {meta.title}
                 </h1>
+                {/* D-139：リスト名の1行目の字面（行の真ん中より少し下）にそろえて1.5px下げ、押せる範囲（44px）は上下の余白に重ねる */}
+                {renderShowCheckedToggle(
+                  "-my-1.5 shrink-0 translate-y-[1.5px]",
+                )}
               </div>
               {(visibility.error || moderated) && (
                 <div className="flex flex-col gap-1">
