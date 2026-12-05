@@ -97,7 +97,7 @@ export function CombinedViewCard({
   const swipe = useSwipeToDelete({
     container: swipeContainer,
     disabled: busy,
-    // D-171：手動で並べ替えでは、リストのカードと同じく0.1秒押してから動かすと並べ替えにする。
+    // D-171：手動で並べ替えでは、リストのカードと同じく0.3秒押してから（D-179）動かすと並べ替えにする。
     // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
     dragOnHold: sortable,
     open: swipeOpen,
