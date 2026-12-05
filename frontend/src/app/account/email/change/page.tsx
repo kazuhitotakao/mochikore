@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
-import { EmailChangeForm } from "@/features/auth/EmailChangeForm";
+import { EmailChangeInput } from "@/features/auth/EmailChangeInput";
 import { requireUser } from "@/features/auth/requireUser";
 import { fromPath, pathWithFrom } from "@/lib/backPath";
 
@@ -19,26 +18,13 @@ export default async function EmailChangeInputPage(
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
-      <RefreshWhenReused renderId={crypto.randomUUID()} />
       <BackLink href={back ?? "/account"} />
       <h1 className="text-2xl font-medium">メールアドレスの変更</h1>
-
-      <div className="flex flex-col gap-1">
-        {/* SC-12の表示から離れても、今のアドレスと別のものを入れやすくする */}
-        <p className="break-all">現在：{user.email}</p>
-        {/* API-27は確認中の変更先を置き換え、前の確認リンクを無効にする（D-72） */}
-        {user.pending_email && (
-          <p className="card-sunken mt-2 px-4 py-3 text-sm break-all text-muted">
-            確認中：{user.pending_email}（別のアドレスを送ると置き換わります）
-          </p>
-        )}
-      </div>
-
-      <p className="text-sm">
-        新しいアドレスに届くリンクで変更を確定します。確定するまでは、現在のアドレスを使います。
-      </p>
-      <EmailChangeForm currentEmail={user.email} />
+      <EmailChangeInput
+        // D-148：手元に残した画面を使い回して出したときは、裏で本人の情報だけを読み直す
+        renderId={crypto.randomUUID()}
+        user={user}
+      />
     </main>
   );
 }

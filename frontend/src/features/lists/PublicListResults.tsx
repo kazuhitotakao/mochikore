@@ -1,0 +1,108 @@
+"use client";
+
+import { AppLink } from "@/components/AppLink";
+import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
+import { clientApi } from "@/lib/api/client";
+import { useReusedValue } from "@/lib/pageReuse";
+import type { PaginatedResponse, PublicPackingListSummary } from "@/types/api";
+import {
+  type PublicListPage,
+  publicListDetailHref,
+  publicListHref,
+  toPublicListPage,
+} from "./publicSearch";
+
+type Props = {
+  // D-148：ページ（Server Component）が描くたびに作る印。使い回した画面かを見分ける
+  renderId: string;
+  // 検索条件・ページ（URLのクエリをそのまま。D-81：Laravel で確かめる）
+  search: string;
+  page: PublicListPage;
+};
+
+/**
+ * SC-10 公開リストの検索結果とページ移動。D-148：使い回して出したときは、裏で同じ条件の結果（API-15）だけを読み直す
+ * （画面ごとの読み直しは、手元に残した自分のリスト一覧（SC-05）なども捨ててしまうため）
+ */
+export function PublicListResults({
+  renderId,
+  search,
+  page: initialPage,
+}: Props) {
+  const handleFailure = useReusedReadFailure();
+  const { lists, currentPage, lastPage } = useReusedValue(
+    renderId,
+    // 最後に分かっている結果は、検索条件・ページごとに覚える
+    `SC-10?${search}`,
+    initialPage,
+    async () =>
+      toPublicListPage(
+        await clientApi<PaginatedResponse<PublicPackingListSummary>>(
+          `/public/lists${search ? `?${search}` : ""}`,
+          { includeMeta: true },
+        ),
+      ),
+    handleFailure,
+  );
+  const query = new URLSearchParams(search);
+
+  return (
+    <>
+      {lists.length === 0 ? (
+        <p>見つかりませんでした。</p>
+      ) : (
+        <ul aria-label="検索結果" className="flex flex-col gap-3">
+          {lists.map((list) => (
+            <li key={list.id}>
+              <AppLink
+                href={publicListDetailHref(list.id, query)}
+                prefetch={false}
+                className="card flex flex-col gap-1 px-4 py-3 press hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              >
+                <h2 className="font-medium wrap-break-word">{list.title}</h2>
+                {list.description && (
+                  <p className="line-clamp-2 text-sm text-muted">
+                    {list.description}
+                  </p>
+                )}
+                <p className="mt-1">
+                  <span className="tag">{list.category.name}</span>
+                </p>
+              </AppLink>
+            </li>
+          ))}
+        </ul>
+      )}
+      <nav
+        aria-label="ページ移動"
+        className="flex items-center justify-between gap-3"
+      >
+        {currentPage > 1 ? (
+          <AppLink
+            href={publicListHref(query, currentPage - 1)}
+            prefetch={false}
+            className="btn-outline px-4"
+          >
+            前へ
+          </AppLink>
+        ) : (
+          <span className="px-4 py-2 text-faint">前へ</span>
+        )}
+        <span className="text-sm text-muted">
+          {currentPage} / {lastPage}ページ
+        </span>
+        {currentPage < lastPage ? (
+          <AppLink
+            href={publicListHref(query, currentPage + 1)}
+            prefetch={false}
+            className="btn-outline px-4"
+          >
+            次へ
+          </AppLink>
+        ) : (
+          <span className="px-4 py-2 text-faint">次へ</span>
+        )}
+      </nav>
+    </>
+  );
+}

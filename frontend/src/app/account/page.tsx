@@ -1,14 +1,10 @@
 import { AppLink } from "@/components/AppLink";
-import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { Icon } from "@/components/Icon";
-import { AvatarSetting } from "@/features/auth/AvatarSetting";
+import { AccountSettings } from "@/features/auth/AccountSettings";
 import { DeleteAccountDialog } from "@/features/auth/DeleteAccountDialog";
-import { DisplayNameSetting } from "@/features/auth/DisplayNameSetting";
 import { LogoutButton } from "@/features/auth/LogoutButton";
-import { PendingEmailStatus } from "@/features/auth/PendingEmailStatus";
 import { readAsUser, requireUser } from "@/features/auth/requireUser";
-import { SETTING_ACTION, SettingRow } from "@/features/auth/SettingRow";
 import { fromPath, pathWithFrom, withFrom } from "@/lib/backPath";
 import type { MyAvatar } from "@/types/api";
 
@@ -37,67 +33,17 @@ export default async function AccountPage(props: PageProps<"/account">) {
 
   return (
     <main className="flex flex-col gap-5 py-8">
-      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
-      <RefreshWhenReused renderId={crypto.randomUUID()} />
       {/* メール未認証ならSC-05を開いたときにSC-04へ移る（共通8） */}
       <BackLink href={back ?? "/lists"} />
       <h1 className="text-2xl font-medium">アカウント設定</h1>
 
-      {/* D-73：本人の設定は1つの枠にまとめ、行ごとに今の内容と右の「変更」を並べる */}
-      <div className="card divide-y divide-line-soft">
-        <SettingRow
-          title="メールアドレス"
-          value={<p className="break-all">{user.email}</p>}
-          action={
-            // SC-12-4：入力はSC-17で行い、この画面はほかの設定と同じく入口だけにする（D-108）
-            user.email_verified_at && (
-              <AppLink
-                href={withFrom("/account/email/change", currentPath)}
-                prefetch={false}
-                aria-label="メールアドレスを変更"
-                className={SETTING_ACTION}
-              >
-                変更
-              </AppLink>
-            )
-          }
-        >
-          {/* 取り消した後の案内を残すため、確認中がなくても置いておく（D-107） */}
-          <PendingEmailStatus pendingEmail={user.pending_email} />
-          {user.email_verified_at && user.pending_email && (
-            <AppLink
-              href="/account/email"
-              prefetch={false}
-              className="mt-1 self-start text-sm text-link tap-target"
-            >
-              確認メールの案内を開く
-            </AppLink>
-          )}
-        </SettingRow>
-
-        {/* SC-12-10・D-119：共同編集のメンバーに見せる表示名。リストを使えるメール認証済みの人にだけ出す */}
-        {user.email_verified_at && (
-          <DisplayNameSetting displayName={user.display_name} />
-        )}
-
-        {/* SC-12-12・D-128：写真。表示名と同じく、メール認証済みの人にだけ出す（API-70 もメール認証が要る） */}
-        {avatar !== undefined && <AvatarSetting avatar={avatar} />}
-
-        {/* SC-12-5・F-13：ログイン中の専用の変更機能は作らず、再設定メールで変える。
-            説明の文は置かない（「変更」で開く再設定メールの画面（SC-14）で分かるため、利用者の指示） */}
-        <SettingRow
-          title="パスワード"
-          action={
-            <AppLink
-              href={withFrom("/forgot-password", currentPath)}
-              aria-label="パスワードを変更"
-              className={SETTING_ACTION}
-            >
-              変更
-            </AppLink>
-          }
-        />
-      </div>
+      <AccountSettings
+        // D-148：手元に残した画面を使い回して出したときは、裏で本人の情報と写真だけを読み直す
+        renderId={crypto.randomUUID()}
+        currentPath={currentPath}
+        user={user}
+        avatar={avatar}
+      />
 
       <AppLink
         href={withFrom("/privacy", currentPath)}

@@ -65,6 +65,8 @@ type Props = {
   returnHref?: string;
   // D-119：共同編集中（メンバーがいる・招待リンクがある）のリストは公開できない
   collaborative?: boolean;
+  // D-148：編集で保存できた内容（API-08・14・73）を知らせる。もう一度開いたとき、保存した内容から始めるため
+  onSaved?: (saved: Partial<PackingListDetail>) => void;
 };
 
 // SC-06 リスト作成・編集。新規は API-06、編集は API-08
@@ -73,6 +75,7 @@ export function ListForm({
   list,
   returnHref,
   collaborative = false,
+  onSaved,
 }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -103,10 +106,12 @@ export function ListForm({
     },
     onChanged: (result) => {
       setSavedList((current) => current && { ...current, ...result });
+      onSaved?.(result);
       setNotice(visibilityChangedNotice(result.is_public));
     },
     onRefreshed: (result) => {
       setSavedList((current) => current && { ...current, ...result });
+      onSaved?.(result);
       setNotice(REFRESHED_NOTICE);
     },
     onModerated: () => {
@@ -115,6 +120,7 @@ export function ListForm({
         (current) =>
           current && { ...current, is_public: false, public_updated_at: null },
       );
+      onSaved?.({ is_public: false, public_updated_at: null });
     },
   });
   // 保存中・公開の切り替え中は、入力も保存ボタンも止める
@@ -218,6 +224,8 @@ export function ListForm({
             method: "POST",
             body: { title, category_id: categoryId, description },
           });
+      // 編集のときは、保存できた内容（API-08）を知らせる
+      if (savedList) onSaved?.(saved);
       // SC-06-6：新規はそのリストの内容（SC-07）へ、編集は開いた元（D-120）へ。戻るでこの画面に戻らないよう置き換える。
       // 移動が終わるまで送信中のままにして、二重送信を防ぐ
       // D-146：開いた元へ戻るときは、手元の画面をすぐ出して裏で読み直す（保存した内容はそこで届く）
@@ -258,6 +266,7 @@ export function ListForm({
         ...saved,
         public_updated_at: current?.public_updated_at ?? null,
       }));
+      onSaved?.(saved);
       return { proceed: true, saved: true };
     } catch (error) {
       if (redirectIfAuthError(error)) return { proceed: false };

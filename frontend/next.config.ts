@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
     // npm run build のたびに開発サーバーを止めて再開するので、修正版が出るまで保存しない
     turbopackFileSystemCacheForDev: false,
     // D-148（利用者の指示）：一度開いた画面は30分、手元（メモリ）に残して使い回し、押した瞬間に出す。
-    // 使い回したときは components/RefreshWhenReused が裏で読み直す。骨組み（loading.tsx）は static の5分（既定）
+    // 使い回したときは各画面が裏で API で中身だけを読み直す（lib/pageReuse.ts）。骨組み（loading.tsx）は static の5分（既定）
     staleTimes: {
       dynamic: 1800,
     },

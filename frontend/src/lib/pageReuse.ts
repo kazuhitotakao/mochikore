@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 // D-148：開いている間に一度画面に出した、サーバーで描いた画面の印（renderId）。
 // Next.js が手元に残した画面を使い回したとき（同じ印の画面がもう一度出たとき）を見分けるため。メモリだけに持つ
@@ -15,4 +15,81 @@ export function useReusedRender(renderId: string): boolean {
     shown.add(renderId);
   }, [renderId]);
   return reusedId === renderId;
+}
+
+// D-148：画面ごとに、最後に分かっている内容（サーバーが描いた・読み直した・保存できた内容）。
+// 使い回した画面は最初に開いたときの内容を持ち続けるので、もう一度開いたときはこちらから始める
+// （保存した後に開くと、保存の前の内容が一瞬出ないように）。キーは画面と対象ごとに決め、同じキーには同じ形の値だけを入れる。
+// メモリだけに持ち、ブラウザには保存しない。ログイン・ログアウトの後はページを読み込み直す（lib/reloadTo.ts）
+const lastKnown = new Map<string, unknown>();
+
+/**
+ * D-148：保存できた内容を、最後に分かっている内容へ重ねる。まだ覚えていなければ base に重ねる。
+ * 画面の中で保存した後にもう一度開いたとき、読み直しを待たずに保存した内容から始めるために使う
+ */
+export function rememberSavedValue<T extends object>(
+  key: string,
+  base: T,
+  saved: Partial<T>,
+): void {
+  lastKnown.set(key, {
+    ...((lastKnown.get(key) as T | undefined) ?? base),
+    ...saved,
+  });
+}
+
+/**
+ * D-148：使い回して出した画面なら、出した直後に裏で read を呼び、届いた値を返す。
+ * 使い回したときは、読み直しが届くまで（読み直せなかったときも）最後に分かっている内容（memoryKey）を返し、
+ * サーバーが描いたばかりの画面ではサーバーが描いた値（initial）を返す。
+ * router.refresh は手元に残したほかの画面（自分のリスト一覧など）も捨て、戻るときにサーバーを待つことになるので、
+ * 画面の中身だけをこれで読み直す。読み直せなかったときは onFailure を呼ぶ（自動では送り直さない）
+ */
+export function useReusedValue<T>(
+  renderId: string,
+  memoryKey: string,
+  initial: T,
+  read: () => Promise<T>,
+  onFailure: (failure: unknown) => void,
+): T {
+  const reused = useReusedRender(renderId);
+  // 使い回したときは、最後に分かっている内容から始める
+  const [start] = useState(() => ({
+    renderId,
+    value: reused
+      ? ((lastKnown.get(memoryKey) as T | undefined) ?? initial)
+      : initial,
+  }));
+  // 読み直した値と、どの画面の分か。サーバーが新しく描いた画面には、その画面の値を使う
+  const [latest, setLatest] = useState<{ renderId: string; value: T } | null>(
+    null,
+  );
+  const startRead = useEffectEvent(read);
+  const handleFailure = useEffectEvent(onFailure);
+
+  // サーバーが描いたばかりの内容は、次に使い回したときのために覚える
+  useEffect(() => {
+    if (!reused) lastKnown.set(memoryKey, initial);
+  }, [reused, memoryKey, initial]);
+
+  useEffect(() => {
+    if (!reused) return;
+    let cancelled = false;
+    startRead().then(
+      (value) => {
+        if (cancelled) return;
+        lastKnown.set(memoryKey, value);
+        setLatest({ renderId, value });
+      },
+      (failure: unknown) => {
+        if (!cancelled) handleFailure(failure);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [reused, renderId, memoryKey]);
+
+  if (latest?.renderId === renderId) return latest.value;
+  return start.renderId === renderId ? start.value : initial;
 }
