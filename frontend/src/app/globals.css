@@ -544,6 +544,17 @@
     transition-duration: 0s;
   }
 
+  /* D-177：押せないとき（SC-05 の100件）。一覧の上に浮かぶので、opacity で後ろのカードを透かさず、
+     地の色に混ぜた薄い緑で塗る。押しても理由を出すだけなので、マウスを重ねた・押したときも色を変えない */
+  &[aria-disabled="true"],
+  &[aria-disabled="true"]:is(:hover, :active) {
+    background-color: color-mix(
+      in srgb,
+      var(--color-brand) 45%,
+      var(--color-background)
+    );
+  }
+
   &:focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;

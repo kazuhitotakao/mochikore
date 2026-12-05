@@ -43,6 +43,7 @@ import type {
 } from "@/types/api";
 import { restrictToVerticalAxis } from "./itemSorting";
 import { ListSortMenu } from "./ListSortMenu";
+import { NewListButton } from "./NewListButton";
 import {
   intoCustomOrder,
   sortLists,
@@ -50,6 +51,7 @@ import {
   type SortableCard,
 } from "./listSort";
 import { OwnListCard, type RemovedReason } from "./OwnListCard";
+import { MAX_LISTS } from "./validation";
 
 // 02_画面配置 共通4：ほかの結果通知と同じく、5秒で消す
 const NOTICE_DURATION_MS = 5000;
@@ -144,14 +146,15 @@ type Props = {
   combinedViewSort: ListSort;
   // D-148：ページが描くたびに作る印。手元に残した画面を使い回したかを見分ける
   renderId: string;
-  // 一覧の下に置くもの（「新しいリスト」とリンク）。画面下の通知と重ならないよう、この後ろに余白を足す
+  // 一覧の下に置くもの（「公開リストを探す」）。右下の「＋」と画面下の通知に隠れないよう、この後ろに余白を足す
   children: ReactNode;
 };
 
 /**
  * SC-05 自分のリストのカードの並びと、削除・複製・共同編集から抜けた結果の通知（D-120・D-119）。
  * まとめ表示（D-124）が1件以上あるときだけ、リストの上に「まとめ表示」、リストの上に「リスト一覧」の見出しを出す（利用者の指示）。
- * 「新しいリスト」（100件のときは押せない）は Server Component が出すので、削除・複製の後は読み直す。
+ * 新しいリストを作る右下の丸い「＋」（D-177）は、画面下の通知の上に浮かべるのでここに置く。
+ * 100件のときに押せないかは、出しているリストから数える（削除・抜けたらすぐ押せるようにする）。
  */
 export function OwnListIndex({
   lists: receivedLists,
@@ -299,6 +302,9 @@ export function OwnListIndex({
   const combineChoices =
     shownLists.length >= MIN_COMBINED_LISTS ? shownLists : null;
   const combinedLimitReached = shownViews.length >= MAX_COMBINED_VIEWS;
+  // D-50・D-119：100件の上限は自分のリストだけで数える（参加しているリストは数えない）
+  const listLimitReached =
+    shownLists.filter((list) => list.is_owner).length >= MAX_LISTS;
 
   useEffect(() => {
     if (!notice) return;
@@ -353,7 +359,6 @@ export function OwnListIndex({
     // 共通4：この画面で削除できた・抜けたときだけ知らせる。ほかの画面で先に消えていたときは外すだけ
     if (reason === "deleted") setNotice("リストを削除しました。");
     if (reason === "left") setNotice("リストから抜けました。");
-    // 件数と、100件のときに押せない「新しいリスト」を読み直す。
     // まとめ表示に入れていたリストも外れる（D-124）ので、まとめ表示のカードも読み直す
     refreshAfterSaves();
   }
@@ -627,25 +632,33 @@ export function OwnListIndex({
 
       {children}
 
-      {(notice || sortError) && (
-        <>
-          {/* 画面下の通知が、一番下のリンクに重ならないようにする */}
-          <div aria-hidden="true" className="h-4" />
-          <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background sm:border-x">
-            {/* D-170：並び順を保存できなかった理由。色だけでなく文で伝える */}
-            {sortError && (
-              <p role="alert" className="px-5 py-3 text-sm text-danger">
-                {sortError}
-              </p>
-            )}
-            {notice && (
-              <p role="status" className="px-5 py-3 text-sm">
-                {notice}
-              </p>
-            )}
-          </div>
-        </>
-      )}
+      {/* D-177：いちばん下までスクロールしたとき、最後のカードが右下の「＋」に隠れないよう余白をとる。
+          通知・エラーが出ている間は、その欄の上に「＋」が浮かぶので、その分も足す */}
+      <div
+        aria-hidden="true"
+        className={`shrink-0 ${notice || sortError ? "h-20" : "h-8"}`}
+      />
+      {/* 画面下に固定する入れ物。ふだんは高さを持たず、右下の「＋」（SC-05-3・D-177）だけを浮かべる。
+          通知・並び順のエラーがあるときはその欄を出し、「＋」はその上に浮かぶ（重ねない） */}
+      <div
+        className={`fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)] ${notice || sortError ? "border-t border-line bg-background sm:border-x" : "pointer-events-none"}`}
+      >
+        <NewListButton
+          limitReached={listLimitReached}
+          onLimitReached={() => setNotice("リストは100件までです。")}
+        />
+        {/* D-170：並び順を保存できなかった理由。色だけでなく文で伝える */}
+        {sortError && (
+          <p role="alert" className="px-5 py-3 text-sm text-danger">
+            {sortError}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="px-5 py-3 text-sm">
+            {notice}
+          </p>
+        )}
+      </div>
     </>
   );
 }
