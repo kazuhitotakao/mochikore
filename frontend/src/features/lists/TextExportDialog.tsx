@@ -7,6 +7,7 @@ import { readStored, writeStored } from "@/lib/deviceMemory";
 import {
   DEFAULT_TEXT_EXPORT,
   TEXT_FORMATS,
+  listToHtml,
   listToText,
   type TextExportOptions,
   type TextFormat,
@@ -53,6 +54,25 @@ function readOptions(): TextExportOptions {
   }
 }
 
+// D-178：文と書式つき（HTML、listToHtml）を1回のコピーで一緒に入れ、貼り先に選ばせる。
+// 書式つきを入れられないブラウザ・断られたときは、文だけを入れる
+async function writeToClipboard(text: string, html: string | null) {
+  if (html !== null && typeof ClipboardItem !== "undefined") {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/plain": new Blob([text], { type: "text/plain" }),
+          "text/html": new Blob([html], { type: "text/html" }),
+        }),
+      ]);
+      return;
+    } catch {
+      // 下で文だけを入れ直す
+    }
+  }
+  await navigator.clipboard.writeText(text);
+}
+
 type Props = {
   source: TextSource;
   // 自分のリスト・共同編集のリスト（SC-07）は true。公開リスト（SC-11・SC-18）はチェックの状態を持たないので false（D-32）
@@ -62,7 +82,8 @@ type Props = {
 
 /**
  * D-160「テキストでコピー」。リストの中身を選んだ形の文字にし、プレビューを見ながらコピーする。
- * スマホでは「送る」も出し、端末の共有画面から LINE などへそのまま送れるようにする（D-129 と同じ）。
+ * 「コピー」は文と一緒に書式つきも入れ、Notion などでは見出し・箇条書き・チェック欄で貼れるようにする（D-178。プレビューは文だけ）。
+ * スマホでは「送る」も出し、端末の共有画面から LINE などへそのまま送れるようにする（D-129 と同じ。送るのは文だけ）。
  * 選び方は前回のものを覚えておく。Esc・外枠を押すと閉じる（02_画面配置 共通5）。開いたときだけ置き、閉じたら親が外す
  */
 export function TextExportDialog({ source, hasCheckStates, onClose }: Props) {
@@ -107,7 +128,7 @@ export function TextExportDialog({ source, hasCheckStates, onClose }: Props) {
     if (!text) return;
     setError(null);
     try {
-      await navigator.clipboard.writeText(text);
+      await writeToClipboard(text, listToHtml(source, effective));
       setStatus("コピーしました");
     } catch {
       // クリップボードを使えない端末では、文字を選んで自分でコピーしてもらう
