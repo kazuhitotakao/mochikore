@@ -50,12 +50,48 @@ function memoText(memo: string): string {
     .join("／");
 }
 
+// 項目の名前とメモ（「Tシャツ（白・2枚）」）。文と書式つき（D-178）で同じ言葉にする
+function itemLabel(item: TextSourceItem, options: TextExportOptions): string {
+  const memo = options.includeMemo && item.memo ? memoText(item.memo) : "";
+  return `${item.name}${memo ? `（${memo}）` : ""}`;
+}
+
 function itemLine(item: TextSourceItem, options: TextExportOptions): string {
   if (options.format === "names") return item.name;
   const mark =
     options.format === "checkboxes" ? (item.is_checked ? "☑ " : "□ ") : "・";
-  const memo = options.includeMemo && item.memo ? memoText(item.memo) : "";
-  return `${mark}${item.name}${memo ? `（${memo}）` : ""}`;
+  return `${mark}${itemLabel(item, options)}`;
+}
+
+type Section = {
+  // グループの見出し。null は見出しを付けない（グループが1つもないリストの、グループに入っていない項目）
+  heading: string | null;
+  items: TextSourceItem[];
+};
+
+/** 入れる項目を、画面と同じ並びの区切り（グループの順、グループに入っていない項目は最後）に分ける */
+function sectionsOf(source: TextSource, options: TextExportOptions): Section[] {
+  const items = source.items.filter(
+    (item) => options.includeChecked || !item.is_checked,
+  );
+  const sections: Section[] = [];
+  for (const group of source.groups) {
+    const inGroup = items.filter((item) => item.group_id === group.id);
+    // 入れる項目がないグループは、見出しも出さない
+    if (inGroup.length > 0) {
+      sections.push({ heading: group.name, items: inGroup });
+    }
+  }
+  const ungrouped = items.filter((item) => item.group_id === null);
+  if (ungrouped.length > 0) {
+    // 利用者の指示：グループの見出しがあるときは「【未分類】」を付ける。見出しがないと、この文を別のリストに貼ったとき
+    // （D-161）に直前のグループへ入ってしまうため。グループの見出しが1つもないときは付けない
+    sections.push({
+      heading: sections.length > 0 ? UNGROUPED_NAME : null,
+      items: ungrouped,
+    });
+  }
+  return sections;
 }
 
 /** リストの中身を、選んだ形の文字にする。入れる項目がなければ空文字 */
@@ -63,43 +99,69 @@ export function listToText(
   source: TextSource,
   options: TextExportOptions,
 ): string {
-  const items = source.items.filter(
-    (item) => options.includeChecked || !item.is_checked,
-  );
-  if (items.length === 0) return "";
+  const sections = sectionsOf(source, options);
+  if (sections.length === 0) return "";
 
   if (options.format === "names") {
-    const ordered = [
-      ...source.groups.flatMap((group) =>
-        items.filter((item) => item.group_id === group.id),
-      ),
-      ...items.filter((item) => item.group_id === null),
-    ];
-    return ordered.map((item) => itemLine(item, options)).join("\n");
+    return sections
+      .flatMap((section) => section.items)
+      .map((item) => itemLine(item, options))
+      .join("\n");
   }
 
-  const sections: string[] = [];
-  for (const group of source.groups) {
-    const inGroup = items.filter((item) => item.group_id === group.id);
-    // 入れる項目がないグループは、見出しも出さない
-    if (inGroup.length === 0) continue;
-    sections.push(
+  return [
+    source.title,
+    ...sections.map((section) =>
       [
-        `【${group.name}】`,
-        ...inGroup.map((item) => itemLine(item, options)),
+        ...(section.heading === null ? [] : [`【${section.heading}】`]),
+        ...section.items.map((item) => itemLine(item, options)),
       ].join("\n"),
+    ),
+  ].join("\n\n");
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * D-178（利用者の指示）：「コピー」で文（listToText）と一緒にクリップボードへ入れる書式つき（HTML）。
+ * どちらを使うかは貼り先が選ぶ。LINE・メモ帳などは文のまま、Notion・Google ドキュメント・Obsidian など書式を扱える貼り先では、
+ * グループが見出し、項目が箇条書き（チェック欄つきはチェック欄）になる（Obsidian では Markdown の「## 衣類」「- Tシャツ」「- [x] 靴下」）。
+ * 「Markdown」という形式は増やさない（利用者の指示）。中身・並び・言葉は文と同じにする。
+ * 名前だけは付ける書式がないので null（文だけを入れる）
+ */
+export function listToHtml(
+  source: TextSource,
+  options: TextExportOptions,
+): string | null {
+  if (options.format === "names") return null;
+  const sections = sectionsOf(source, options);
+  if (sections.length === 0) return null;
+
+  const checkboxes = options.format === "checkboxes";
+  const parts = [`<p>${escapeHtml(source.title)}</p>`];
+  for (const section of sections) {
+    if (section.heading !== null) {
+      parts.push(`<h2>${escapeHtml(section.heading)}</h2>`);
+    }
+    const items = section.items.map((item) => {
+      const label = escapeHtml(itemLabel(item, options));
+      // GitHub が Markdown の「- [ ]」「- [x]」を描くのと同じ形にして、貼り先にチェック欄として読ませる
+      return checkboxes
+        ? `<li class="task-list-item"><input type="checkbox" disabled${item.is_checked ? " checked" : ""}> ${label}</li>`
+        : `<li>${label}</li>`;
+    });
+    parts.push(
+      checkboxes
+        ? `<ul class="contains-task-list">${items.join("")}</ul>`
+        : `<ul>${items.join("")}</ul>`,
     );
   }
-  const ungrouped = items.filter((item) => item.group_id === null);
-  if (ungrouped.length > 0) {
-    const lines = ungrouped.map((item) => itemLine(item, options));
-    // 利用者の指示：グループの見出しがあるときは「【未分類】」を付ける。見出しがないと、この文を別のリストに貼ったとき
-    // （D-161）に直前のグループへ入ってしまうため。グループの見出しが1つもないときは付けない
-    sections.push(
-      (sections.length > 0 ? [`【${UNGROUPED_NAME}】`, ...lines] : lines).join(
-        "\n",
-      ),
-    );
-  }
-  return [source.title, ...sections].join("\n\n");
+  // 日本語が文字化けする貼り先があるので、文字コードを添える
+  return `<meta charset="utf-8">${parts.join("")}`;
 }
