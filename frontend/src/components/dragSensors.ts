@@ -25,8 +25,11 @@ const MOUSE_DISTANCE_PX = 5;
 // SC-07 の左スワイプ（D-105）も、ドラッグと取り合わないよう同じ値で判定する
 export const TOUCH_DELAY_MS = 300;
 export const TOUCH_TOLERANCE_PX = 5;
+// D-181（利用者の指示）：グループ整理（SC-09）の項目は、早く動かせるよう0.1秒（D-179 の前と同じ）で始める。
+// 押して動かさずに離したときは、ドラッグが始まっていても選ぶ・外すにするので（SC-09 の isTouchTap）、押した操作は失われない
+export const GROUPING_TOUCH_DELAY_MS = 100;
 // D-98：SC-09 の丸は、中の持ち物を動かす操作と分けるため、PC・スマホとも0.3秒押してから動かす
-// （スマホでは D-179 で持ち物も同じ0.3秒になった。パソコンは持ち物だけ押したまま動かせばすぐ始まる）
+// （中の項目は、スマホは0.1秒（D-181）、パソコンは押したまま動かせばすぐ始まる）
 const LONG_PRESS: PointerActivationConstraint = { delay: 300, tolerance: 5 };
 
 // 長押ししてから動かすもの（SC-09 の丸）かどうかを、画面ごとに決める
@@ -88,11 +91,13 @@ class ItemTouchSensor extends TouchSensor {
  * 矢印キーでどこへ動かすかは、画面ごとに coordinateGetter で決める。
  * longPressFor に当てはまるもの（SC-09 の丸）は、0.3秒押してから動かす（D-98）。
  * keyboardCodes を省くと、dnd-kit の既定（スペース・Enter で持ち上げ）のまま。
+ * touchDelayMs は指で押してから動かし始めるまで（省くと TOUCH_DELAY_MS）。
  */
 export function useDragSensors(
   coordinateGetter: KeyboardCoordinateGetter,
   longPressFor?: (id: UniqueIdentifier) => boolean,
   keyboardCodes?: KeyboardCodes,
+  touchDelayMs: number = TOUCH_DELAY_MS,
 ) {
   return useSensors(
     useSensor(ItemMouseSensor, {
@@ -101,7 +106,7 @@ export function useDragSensors(
     }),
     useSensor(ItemTouchSensor, {
       activationConstraint: {
-        delay: TOUCH_DELAY_MS,
+        delay: touchDelayMs,
         tolerance: TOUCH_TOLERANCE_PX,
       },
       longPressFor,

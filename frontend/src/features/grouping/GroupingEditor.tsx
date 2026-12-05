@@ -40,7 +40,10 @@ import { BackArrow } from "@/components/BackLink";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { goBackTo } from "@/lib/backNavigation";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { useDragSensors } from "@/components/dragSensors";
+import {
+  GROUPING_TOUCH_DELAY_MS,
+  useDragSensors,
+} from "@/components/dragSensors";
 import { Icon } from "@/components/Icon";
 import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { useDismiss } from "@/components/useDismiss";
@@ -132,7 +135,7 @@ const KEYBOARD_CODES: KeyboardCodes = {
   end: ["Space", "Enter", "Tab"],
 };
 
-// スマホで0.3秒（D-179）より長く押すとドラッグが始まり、押した操作（click）が届かない。
+// スマホで0.1秒（D-181）より長く押すとドラッグが始まり、押した操作（click）が届かない。
 // 動かさずに離したときは、短く押したときと同じく移し先を選べるようにする（利用者の指示）。値は指のぶれの許容と同じ
 const TAP_TOLERANCE_PX = 5;
 
@@ -268,11 +271,12 @@ export function GroupingEditor({
   const dndId = useId();
   const groupGridId = useId();
   // D-58（利用者の指示で変更）：SC-07 の並べ替えと同じく、持ち物のどこをつかんでも動かせる。
-  // 丸は中の持ち物と分けるため、0.3秒押してから動かす（D-98）
+  // スマホの持ち物は0.1秒押してから動かす（D-181）。丸は中の持ち物と分けるため、0.3秒押してから動かす（D-98）
   const sensors = useDragSensors(
     keyboardCoordinates,
     isCircleId,
     KEYBOARD_CODES,
+    GROUPING_TOUCH_DELAY_MS,
   );
   // D-180：項目を動かしている間の置く位置（すき間）と、置いたときの下書き。置く位置が変わらなければ null
   const [placement, setPlacement] = useState<Placement | null>(null);
