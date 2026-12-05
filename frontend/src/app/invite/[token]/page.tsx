@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { notFound, redirect } from "next/navigation";
 import { readAsUser, requireUser } from "@/features/auth/requireUser";
-import { JoinInvitation } from "@/features/lists/JoinInvitation";
+import { JoinInvitationScreen } from "@/features/lists/JoinInvitationScreen";
 import type { Invitation } from "@/types/api";
 
 // SC-19-1・D-119：招待された人だけに見せるので、検索エンジンに載せない
@@ -32,14 +31,14 @@ export default async function InvitePage(props: PageProps<"/invite/[token]">) {
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
-      <RefreshWhenReused renderId={crypto.randomUUID()} />
       <h1 className="text-2xl font-medium">リストへの招待</h1>
       {/* D-121：招待リンクから会員登録した人が、メール認証を済ませて進んできたとき */}
       {searchParams.verified === "1" && (
         <p role="status">メール認証が完了しました。</p>
       )}
-      <JoinInvitation
+      <JoinInvitationScreen
+        // D-148：手元に残した画面を使い回して出したときは、裏で招待の内容だけを読み直す
+        renderId={crypto.randomUUID()}
         token={token}
         invitation={invitation}
         displayName={user.display_name}

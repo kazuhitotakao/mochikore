@@ -234,7 +234,7 @@ export type CombinedFrame = {
 
 type Props = {
   list: PackingListDetail;
-  // D-148：ページ（Server Component）が描くたびに作る印。手元に残した画面を使い回したかを見分ける（components/RefreshWhenReused）
+  // D-148：ページ（Server Component）が描くたびに作る印。手元に残した画面を使い回したかを見分ける（lib/pageReuse.ts）
   renderId: string;
   // SC-07-17：よく使う項目に保存するときのカテゴリーの選択肢（API-18）
   categories: Category[];

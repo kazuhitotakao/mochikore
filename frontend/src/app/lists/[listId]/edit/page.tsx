@@ -1,12 +1,11 @@
 import { notFound } from "next/navigation";
-import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { readAsUser } from "@/features/auth/requireUser";
 import {
   editHrefFromIndex,
   isOpenedFromIndex,
 } from "@/features/lists/editReturn";
-import { ListForm } from "@/features/lists/ListForm";
+import { EditListForm } from "@/features/lists/EditListForm";
 import {
   combinedViewIdOf,
   listPagePath,
@@ -57,18 +56,14 @@ export default async function EditListPage(
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
-      <RefreshWhenReused renderId={crypto.randomUUID()} />
       <BackLink href={returnHref} />
       <h1 className="text-2xl font-medium">リストを編集</h1>
-      <ListForm
-        // D-148：使い回した画面の後に読み直して内容が変わっていたら、新しい内容で作り直す（古い値を保存しない）
-        key={list.updated_at}
-        categories={categories}
+      <EditListForm
+        // D-148：手元に残した画面を使い回して出したときは、裏でリストの内容だけを読み直す
+        renderId={crypto.randomUUID()}
         list={list}
+        categories={categories}
         returnHref={returnHref}
-        // D-119：共同編集中（メンバーがいる・招待リンクがある）は公開のスイッチを押せなくする
-        collaborative={list.member_count > 0 || list.invite_token !== null}
       />
     </main>
   );

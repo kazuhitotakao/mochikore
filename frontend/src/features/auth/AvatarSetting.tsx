@@ -25,6 +25,12 @@ export function AvatarSetting({ avatar }: Props) {
   const redirectIfAuthError = useAuthErrorRedirect();
   const inputRef = useRef<HTMLInputElement>(null);
   const [current, setCurrent] = useState(avatar);
+  // D-148：使い回した画面を読み直して写真が変わっていたら（ほかの端末で変えたなど）、新しい写真を出す
+  const [receivedAvatar, setReceivedAvatar] = useState(avatar);
+  if (avatar !== receivedAvatar) {
+    setReceivedAvatar(avatar);
+    setCurrent(avatar);
+  }
   const [photo, setPhoto] = useState<HTMLCanvasElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);

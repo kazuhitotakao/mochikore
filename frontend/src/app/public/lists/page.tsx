@@ -1,16 +1,14 @@
-import { AppLink } from "@/components/AppLink";
-import { RefreshWhenReused } from "@/components/RefreshWhenReused";
 import { BackLink } from "@/components/BackLink";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { optionalUser } from "@/features/auth/optionalUser";
 import { trimLikeLaravel } from "@/features/auth/validation";
+import { PublicListResults } from "@/features/lists/PublicListResults";
 import { PublicListSearch } from "@/features/lists/PublicListSearch";
 import { PublicListSortLinks } from "@/features/lists/PublicListSortLinks";
 import {
   currentPublicListSort,
-  publicListDetailHref,
-  publicListHref,
   publicListQuery,
+  toPublicListPage,
 } from "@/features/lists/publicSearch";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { serverApi } from "@/lib/api/server";
@@ -77,8 +75,6 @@ export default async function PublicListsPage(
   return (
     <>
       <main className="flex flex-col gap-6 py-8">
-        {/* D-148：手元に残した画面を使い回して出したときは、裏で読み直す */}
-        <RefreshWhenReused renderId={crypto.randomUUID()} />
         {/* D-154（利用者の指示）：「←」の行はスクロールしても画面の上に残し、見出しが隠れたら行に見出しを出す。
             上に残ったときの上下の余白（8px）は、今までの位置を変えないよう負の余白と組にする */}
         <PinnedTopRow
@@ -104,65 +100,12 @@ export default async function PublicListsPage(
         />
         <PublicListSortLinks query={query} current={sort} />
         {result && !failure && (
-          <>
-            {result.data.length === 0 ? (
-              <p>見つかりませんでした。</p>
-            ) : (
-              <ul aria-label="検索結果" className="flex flex-col gap-3">
-                {result.data.map((list) => (
-                  <li key={list.id}>
-                    <AppLink
-                      href={publicListDetailHref(list.id, query)}
-                      prefetch={false}
-                      className="card flex flex-col gap-1 px-4 py-3 press hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                    >
-                      <h2 className="font-medium wrap-break-word">
-                        {list.title}
-                      </h2>
-                      {list.description && (
-                        <p className="line-clamp-2 text-sm text-muted">
-                          {list.description}
-                        </p>
-                      )}
-                      <p className="mt-1">
-                        <span className="tag">{list.category.name}</span>
-                      </p>
-                    </AppLink>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <nav
-              aria-label="ページ移動"
-              className="flex items-center justify-between gap-3"
-            >
-              {result.meta.current_page > 1 ? (
-                <AppLink
-                  href={publicListHref(query, result.meta.current_page - 1)}
-                  prefetch={false}
-                  className="btn-outline px-4"
-                >
-                  前へ
-                </AppLink>
-              ) : (
-                <span className="px-4 py-2 text-faint">前へ</span>
-              )}
-              <span className="text-sm text-muted">
-                {result.meta.current_page} / {result.meta.last_page}ページ
-              </span>
-              {result.meta.current_page < result.meta.last_page ? (
-                <AppLink
-                  href={publicListHref(query, result.meta.current_page + 1)}
-                  prefetch={false}
-                  className="btn-outline px-4"
-                >
-                  次へ
-                </AppLink>
-              ) : (
-                <span className="px-4 py-2 text-faint">次へ</span>
-              )}
-            </nav>
-          </>
+          <PublicListResults
+            // D-148：手元に残した画面を使い回して出したときは、裏で検索結果だけを読み直す
+            renderId={crypto.randomUUID()}
+            search={query.toString()}
+            page={toPublicListPage(result)}
+          />
         )}
       </main>
     </>

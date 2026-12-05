@@ -9,7 +9,7 @@ type AllowedRoute = {
 // 会員登録・ログイン・ログアウト・本人情報・パスワードの保存（API-21）はトークンを扱うので、
 // 専用の Route Handler にある
 export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
-  // API-15。画面を開くときはServer Componentから読み取る
+  // API-15・16。画面を開くときは Server Component から読み、使い回した SC-10・SC-11 を読み直すときだけここを通す（D-148）
   { method: "GET", path: /^\/public\/lists$/ },
   { method: "GET", path: /^\/public\/lists\/\d+$/ },
   { method: "POST", path: /^\/public\/lists\/\d+\/reports$/ },
@@ -30,7 +30,7 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   // API-05：持ち物のコピー・移動の移し先を選ぶとき、画面を開いた後に読む（D-118）。画面を開くときは Server Component から
   { method: "GET", path: /^\/lists$/ },
   // API-07：共同編集で、ほかのメンバーの変更が届いたときに画面を開いたまま読み直す（D-119・F-35）。
-  // 画面を開くときは Server Component から読む
+  // 使い回したリストの内容（SC-07）・リストの編集（SC-06）を読み直すときも使う（D-148）。画面を開くときは Server Component から読む
   { method: "GET", path: /^\/lists\/\d+$/ },
   // API-63：共同編集のリストのチャンネルを聞くための認可（D-119・F-35）
   { method: "POST", path: /^\/realtime\/auth$/ },
@@ -52,7 +52,9 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   // API-79・80・D-171：まとめ表示のカードの並び順を変える・手動で並べた順を保存する
   { method: "PUT", path: /^\/me\/combined-view-sort$/ },
   { method: "PUT", path: /^\/me\/combined-view-order$/ },
-  // API-71・72・D-128：写真を載せる・削除する。読むとき（API-70）は Server Component から
+  // API-70〜72・D-128：写真を読む・載せる・削除する。画面を開くときは Server Component から読み、
+  // 使い回したアカウント設定（SC-12）を読み直すときだけここを通す（D-148）
+  { method: "GET", path: /^\/me\/avatar$/ },
   { method: "PUT", path: /^\/me\/avatar$/ },
   { method: "DELETE", path: /^\/me\/avatar$/ },
   // API-56・57：共同編集の招待リンクを作る・止める（D-119）
@@ -62,11 +64,15 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "GET", path: /^\/lists\/\d+\/members$/ },
   { method: "DELETE", path: /^\/lists\/\d+\/members\/\d+$/ },
   { method: "DELETE", path: /^\/lists\/\d+\/membership$/ },
-  // API-62：招待リンクから参加する。SC-19の読み取り（API-61）は Server Component から送る（D-119）
+  // API-61・62：招待の内容を読む・招待リンクから参加する（D-119）。SC-19 を開くときは Server Component から読み、
+  // 使い回した SC-19 を読み直すときだけ API-61 をここに通す（D-148）
+  { method: "GET", path: /^\/invites\/[A-Za-z0-9]{32}$/ },
   { method: "POST", path: /^\/invites\/[A-Za-z0-9]{32}\/join$/ },
   // API-50：自分のリストを複製する（D-116）
   { method: "POST", path: /^\/lists\/\d+\/duplicate$/ },
-  // API-49：限定公開のリンクのリストを自分用にコピーする。SC-18の読み取り（API-48）は Server Component から送る
+  // API-48・49：限定公開のリンクのリストを読む・自分用にコピーする。SC-18 を開くときは Server Component から読み、
+  // 使い回した SC-18 を読み直すときだけ API-48 をここに通す（D-148）
+  { method: "GET", path: /^\/shared\/lists\/[A-Za-z0-9]{32}$/ },
   { method: "POST", path: /^\/shared\/lists\/[A-Za-z0-9]{32}\/copy$/ },
   // API-53・54：公開リスト・限定公開のリストから、選んだ持ち物を自分のリストへ取り込む（D-118）
   { method: "POST", path: /^\/public\/lists\/\d+\/items\/import$/ },
