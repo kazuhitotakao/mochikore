@@ -1146,7 +1146,7 @@ export function GroupingEditor({
           }
         />
         {/* SC-07と同じく、戻るボタンの下に見出しを左寄せで置く（D-73、利用者の指示）。 */}
-        <h1 className="text-2xl font-medium">グループを整理</h1>
+        <h1 className="text-2xl font-medium">項目を整理</h1>
         {conflict && (
           <div className="flex flex-col gap-2">
             <p role="alert" className="text-danger">
