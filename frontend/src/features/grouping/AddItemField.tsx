@@ -23,6 +23,10 @@ import {
 // 欄外を押して離したときに、指がこれ以上動いていたらタップではなくスクロールなどと見なす（SC-07-13 と同じ）
 const TAP_SLOP_PX = 10;
 
+// 見出しの「＋」（GroupingEditor の AddItemButton）に付ける印。押した処理の中で書いた分を足してから欄を移すので、
+// 欄外を押したときの処理ではカーソルを外さない（外すと欄が閉じて「＋」の位置がずれ、押した操作が届かない）
+export const OPENS_ADD_FIELD_ATTR = "data-opens-add-field";
+
 type Props = {
   // 足す先の名前（読み上げに使う。未分類は「未分類」）
   target: string;
@@ -62,8 +66,9 @@ export function AddItemField({ target, onAdd, onClose }: Props) {
     function rememberOutside(event: PointerEvent) {
       start =
         document.activeElement === inputRef.current &&
-        event.target instanceof Node &&
-        !wrapperRef.current?.contains(event.target)
+        event.target instanceof Element &&
+        !wrapperRef.current?.contains(event.target) &&
+        !event.target.closest(`[${OPENS_ADD_FIELD_ATTR}]`)
           ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
           : null;
     }
