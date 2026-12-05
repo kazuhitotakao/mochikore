@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
 } from "react";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { ItemNameField } from "@/features/lists/ItemNameField";
@@ -23,9 +24,31 @@ import {
 // 欄外を押して離したときに、指がこれ以上動いていたらタップではなくスクロールなどと見なす（SC-07-13 と同じ）
 const TAP_SLOP_PX = 10;
 
-// 見出しの「＋」（GroupingEditor の AddItemButton）に付ける印。押した処理の中で書いた分を足してから欄を移すので、
-// 欄外を押したときの処理ではカーソルを外さない（外すと欄が閉じて「＋」の位置がずれ、押した操作が届かない）
-export const OPENS_ADD_FIELD_ATTR = "data-opens-add-field";
+// 入力欄を開いたまま、下にある丸の「…」・画面の下の「＋ 項目を追加」を押すと、押し始めにカーソルが外れて欄が閉じ、
+// 押した所の位置がずれて押した操作が届かない。そこで、それらのボタンは押し始めにカーソルを動かさず（mousedown）、
+// 欄外を押したときの処理（下の rememberOutside）も外の操作と見なさない。書いた分は押した処理の中で足して閉じる（commitOpenAddField）
+const KEEPS_ADD_FIELD_ATTR = "data-keeps-add-field";
+const ADD_FIELD_ATTR = "data-add-item-field";
+export const keepAddFieldProps = {
+  [KEEPS_ADD_FIELD_ATTR]: "",
+  onMouseDown: (event: MouseEvent) => event.preventDefault(),
+};
+
+// 開いている入力欄に書いた分を、欄外を押したときと同じく足して閉じる（onBlur）。
+// カーソルが入力欄にないとき（キーボードで「…」を押したときなど）は、カーソルを動かさない
+export function commitOpenAddField() {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.closest(`[${ADD_FIELD_ATTR}]`)) {
+    active.blur();
+  }
+}
+
+// 開いている入力欄（1つだけ）にカーソルを戻す
+export function focusOpenAddField() {
+  document
+    .querySelector<HTMLTextAreaElement>(`[${ADD_FIELD_ATTR}] textarea`)
+    ?.focus();
+}
 
 type Props = {
   // 足す先の名前（読み上げに使う。未分類は「未分類」）
@@ -68,7 +91,7 @@ export function AddItemField({ target, onAdd, onClose }: Props) {
         document.activeElement === inputRef.current &&
         event.target instanceof Element &&
         !wrapperRef.current?.contains(event.target) &&
-        !event.target.closest(`[${OPENS_ADD_FIELD_ATTR}]`)
+        !event.target.closest(`[${KEEPS_ADD_FIELD_ATTR}]`)
           ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
           : null;
     }
@@ -155,6 +178,7 @@ export function AddItemField({ target, onAdd, onClose }: Props) {
   return (
     <div
       ref={wrapperRef}
+      {...{ [ADD_FIELD_ATTR]: "" }}
       // 丸の長押し（並べ替え）を始めない（dragSensors）
       data-no-drag
       className="flex w-full flex-col gap-1"
