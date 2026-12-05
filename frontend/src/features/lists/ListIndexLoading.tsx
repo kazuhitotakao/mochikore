@@ -1,3 +1,5 @@
+import { NewListButton } from "./NewListButton";
+
 /**
  * D-174：自分のリスト一覧（SC-05）の中身が届くまでの画面。アプリを開いた直後に白い画面が続かないよう、
  * 見出しと写真の場所を本物と同じ位置にすぐ出す。リストのカードの場所には、待ちが長いときだけ
@@ -32,6 +34,11 @@ export function ListIndexLoading() {
             </span>
           </div>
         ))}
+      </div>
+      {/* D-177：右下の「＋」も本物（OwnListIndex の画面下の入れ物）と同じ位置にすぐ出し、届くのを待たずに押せるようにする。
+          100件かは届くまで分からないので押せる形で出す（100件なら SC-06 の保存で「リストは100件までです。」） */}
+      <div className="pointer-events-none fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)]">
+        <NewListButton />
       </div>
     </main>
   );

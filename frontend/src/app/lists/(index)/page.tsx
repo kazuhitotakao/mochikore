@@ -3,7 +3,6 @@ import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/Icon";
 import { readAsUser } from "@/features/auth/requireUser";
 import { OwnListIndex } from "@/features/lists/OwnListIndex";
-import { MAX_LISTS } from "@/features/lists/validation";
 import type {
   CombinedViewIndex,
   MyAvatar,
@@ -24,9 +23,6 @@ export default async function ListsPage(props: PageProps<"/lists">) {
     readAsUser<MyAvatar>("/me/avatar", "/lists"),
   ]);
   const searchParams = await props.searchParams;
-  // D-119：参加しているリストも並ぶが、100件の上限（D-50）は自分のリストだけで数える
-  const ownCount = lists.filter((list) => list.is_owner).length;
-  const isFull = ownCount >= MAX_LISTS;
 
   return (
     <main className="flex flex-col gap-6 py-8">
@@ -49,7 +45,8 @@ export default async function ListsPage(props: PageProps<"/lists">) {
       )}
 
       {/* SC-05-4〜7：カードの「…」・左スワイプでの編集・複製・削除（D-120）。
-          共同編集で参加しているリストも一緒に並べ、「…」から抜けられる（D-119） */}
+          共同編集で参加しているリストも一緒に並べ、「…」から抜けられる（D-119）。
+          SC-05-3：新しいリストは右下の丸い「＋」から作る（D-177。100件のときの扱いも OwnListIndex） */}
       {/* D-148：描くたびに作る印。手元に残した画面を使い回したときに、裏で一覧を読み直す */}
       <OwnListIndex
         lists={lists}
@@ -58,30 +55,6 @@ export default async function ListsPage(props: PageProps<"/lists">) {
         combinedViewSort={combinedViews.meta.combined_view_sort}
         renderId={crypto.randomUUID()}
       >
-        {/* SC-05-3（D-73）：利用者の指示で、リストの一覧の下に置く。100件のときは押せない */}
-        {isFull ? (
-          <div className="flex flex-col gap-1">
-            <button type="button" disabled className="self-start btn-primary">
-              <span aria-hidden="true" className="mr-1.5">
-                ＋
-              </span>
-              新しいリスト
-            </button>
-            <p>リストは100件までです。</p>
-          </div>
-        ) : (
-          <AppLink
-            href="/lists/new"
-            prefetch={false}
-            className="self-start btn-primary"
-          >
-            <span aria-hidden="true" className="mr-1.5">
-              ＋
-            </span>
-            新しいリスト
-          </AppLink>
-        )}
-
         {/* SC-05-3（利用者が案から選んだ、D-73）：文字だけのリンクではなく、何ができるかが分かる案内のカードにする。
             自分のリストと見分けられるよう、地球の印（公開と同じ）と右向きの矢印を添え、カード全体を押せるようにする */}
         <AppLink
