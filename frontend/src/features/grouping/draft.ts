@@ -17,6 +17,17 @@ export type Draft = {
   order: number[];
 };
 
+// D-183：この画面で足した項目（保存前）は、仮のID（負の数）で所属・順番に入れ、今ある項目と同じく動かす・元に戻す。
+// 名前は下書きの外に持つ（足した後は変えないので、元に戻しても名前は要らなくならない）
+export function isAddedItem(id: number): boolean {
+  return id < 0;
+}
+
+// D-183：保存（API-30）で、足した項目を示す key（new_items の key、item_ids の中の文字）
+export function addedItemKey(id: number): string {
+  return `n${-id}`;
+}
+
 // 既存のグループは IDから key を作る。新しいグループは new1・new2…（06_API一覧「キーと削除の意味」）
 export function groupKey(id: number): string {
   return `g${id}`;
@@ -59,6 +70,8 @@ export function sameDraft(a: Draft, b: Draft): boolean {
  *   消された持ち物は外す。同じ持ち物を2人が別のグループへ移したときは、後から保存する人（自分）が優先になる
  * - 項目の順番（D-180）：自分が並べ替えていなければ最新の順番、並べ替えていれば自分の順番（ほかの人が足した持ち物は最後、
  *   消された持ち物は外す）。グループの順番と同じ決め方
+ * - 自分が足した項目（D-183、保存前）：所属は自分の下書きのまま（入れたグループをほかの人が消していたら未分類）。
+ *   順番は、自分の下書きですぐ前にあった項目の後ろに入れる
  */
 export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
   const baseKeys = new Set(base.groups.map((group) => group.key));
@@ -148,16 +161,42 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
     assignment[itemId] =
       target === null || resultKeys.has(target) ? target : existing(theirs);
   }
+  for (const id of draft.order.filter(isAddedItem)) {
+    const mine = draft.assignment[id] ?? null;
+    assignment[id] = existing(
+      mine === null ? null : (mergedKeys.get(mine) ?? mine),
+    );
+  }
 
   // 5. 項目の順番
   const latestIds = new Set(latest.order);
-  const mine = draft.order.filter((id) => latestIds.has(id));
+  const mine = draft.order.filter((id) => latestIds.has(id) || isAddedItem(id));
   const mineIds = new Set(mine);
   const order = itemsReorderedByMe(draft, base)
     ? [...mine, ...latest.order.filter((id) => !mineIds.has(id))]
-    : latest.order;
+    : withAddedItems(latest.order, draft.order);
 
   return { groups, assignment, order };
+}
+
+/**
+ * D-183：最新の順番に、自分が足した項目（保存前）を入れる。自分の下書きですぐ前にあった項目（最新にあるもの・
+ * 先に入れた足した項目）の後ろに入れ、前に何もなければ先頭に入れる。グループの中では、足したときと同じ項目の後ろに並ぶ
+ */
+function withAddedItems(latestOrder: number[], draftOrder: number[]): number[] {
+  const order = [...latestOrder];
+  const placed = new Set(latestOrder);
+  let previous: number | null = null;
+  for (const id of draftOrder) {
+    if (isAddedItem(id)) {
+      order.splice(previous === null ? 0 : order.indexOf(previous) + 1, 0, id);
+      placed.add(id);
+    } else if (!placed.has(id)) {
+      continue;
+    }
+    previous = id;
+  }
+  return order;
 }
 
 /**

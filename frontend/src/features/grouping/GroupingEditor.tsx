@@ -35,7 +35,9 @@ import {
   useId,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { BackArrow } from "@/components/BackLink";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { goBackTo } from "@/lib/backNavigation";
@@ -58,12 +60,15 @@ import type {
   SavedGroup,
 } from "@/types/api";
 import {
+  addedItemKey,
   draftFrom,
+  isAddedItem,
   rebaseDraft,
   rebaseHistory,
   sameDraft,
   type Draft,
 } from "./draft";
+import { AddItemField } from "./AddItemField";
 import {
   CHIP_GAP_ATTR,
   CHIP_SEQ_ATTR,
@@ -90,6 +95,10 @@ import { useRemoteListSync } from "@/features/lists/useRemoteListSync";
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { MAX_GROUPS } from "./validation";
 import { forgetSavedCandidates } from "@/features/saved-items/savedCandidates";
+import {
+  ITEM_LIMIT_MESSAGE,
+  itemAdditionLimitMessage,
+} from "@/features/lists/itemErrors";
 
 // V-13：分類の保存（API-30）の競合
 const CONFLICT_MESSAGE = "リストが変更されています。読み直してください。";
@@ -102,6 +111,22 @@ const NOTICE_DURATION_MS = 5000;
 
 // 未分類の欄を表す、ドラッグの置き場所のID
 const UNGROUPED_DROP_ID = "ungrouped";
+
+// D-97：1つのリストに入れられる項目（削除していないもの）の安全上限。D-183 で足すときに先に確かめる
+const MAX_ITEMS_PER_LIST = 2000;
+
+// D-183：足した項目（保存前）。名前のほかは、チェックなし・メモなしの新しい項目として出す
+function addedItem(id: number, name: string): PackingListItem {
+  return {
+    id,
+    name,
+    memo: null,
+    group_id: null,
+    sort_order: 0,
+    is_checked: false,
+    last_checked_at: null,
+  };
+}
 
 // 丸と未分類の欄に持たせる、置いたときの移し先（groupKey が null なら未分類）
 type DropData = { groupKey: string | null; label: string };
@@ -224,7 +249,7 @@ type Props = {
 };
 
 // SC-09 グループ整理（F-19）。分類・順番は下書きで、「←」やブラウザの戻るで画面を離れるときにまとめて保存する（D-59・D-113）。
-// 項目の並べ替えもする（D-180）。チェック・持ち物の追加/削除はここではしない（D-60）
+// 項目の並べ替えもする（D-180）。項目の追加も下書きでする（D-183、保存は「←」）。チェック・持ち物の削除はここではしない（D-60）
 export function GroupingEditor({
   listId,
   initialState,
@@ -260,6 +285,15 @@ export function GroupingEditor({
   const mergeAfterConflict = useRef(false);
   const [mergedNotice, setMergedNotice] = useState(false);
   const newGroupCount = useRef(0);
+  // D-183：この画面で足した項目（保存前）の仮のID（負の数）→ 名前。所属・順番は下書きに入れる
+  const [addedNames, setAddedNames] = useState<ReadonlyMap<number, string>>(
+    new Map(),
+  );
+  const lastAddedId = useRef(0);
+  // D-183：項目を足す入力欄を開いている所。グループの key、null は未分類、undefined は開いていない。開くのは1つだけ
+  const [addingTo, setAddingTo] = useState<string | null | undefined>(
+    undefined,
+  );
   // 保存できて SC-07 へ戻るときは、離脱の確認を出さない
   const leaving = useRef(false);
   // D-113：変更したら同じ画面の履歴を1つ足しておく。ブラウザの戻る・スマホのスワイプはまずこの分を戻すので、
@@ -334,8 +368,14 @@ export function GroupingEditor({
   );
   const hidesWhenChecked = (item: PackingListItem) =>
     item.is_checked && !repeatKeys.has(draft.assignment[item.id] ?? "");
-  // D-180：下書きの全体の順番で並べる。順番にない持ち物（取り込みの途中など）は最後に出す
+  // D-180：下書きの全体の順番で並べる。順番にない持ち物（取り込みの途中など）は最後に出す。
+  // D-183：足した項目（保存前）も、下書きの順番にある分を同じく並べる
   const itemById = new Map(state.items.map((item) => [item.id, item]));
+  for (const id of draft.order) {
+    if (isAddedItem(id))
+      itemById.set(id, addedItem(id, addedNames.get(id) ?? ""));
+  }
+  const addedCount = draft.order.filter(isAddedItem).length;
   const inOrder = new Set(draft.order);
   const orderedItems = [
     ...draft.order.flatMap((id) => itemById.get(id) ?? []),
@@ -568,10 +608,12 @@ export function GroupingEditor({
     setDraft(merged);
     setHistory(rebaseHistory(history, merged, rebase));
     setConflict(false);
-    // ほかのメンバーが消した持ち物・グループを、選んだまま・名前の変更中のままにしない
+    // ほかのメンバーが消した持ち物・グループを、選んだまま・名前の変更中のままにしない。自分が足した項目（D-183）は残る
     const itemIds = new Set(latest.items.map((item) => item.id));
     setSelectedIds((current) => {
-      const kept = [...current].filter((id) => itemIds.has(id));
+      const kept = [...current].filter(
+        (id) => itemIds.has(id) || isAddedItem(id),
+      );
       return kept.length === current.size ? current : new Set(kept);
     });
     if (
@@ -579,6 +621,12 @@ export function GroupingEditor({
       !merged.groups.some((group) => group.key === nameDialog.key)
     ) {
       setNameDialog(null);
+    }
+    if (
+      typeof addingTo === "string" &&
+      !merged.groups.some((group) => group.key === addingTo)
+    ) {
+      setAddingTo(undefined);
     }
     if (mergeAfterConflict.current) {
       mergeAfterConflict.current = false;
@@ -631,6 +679,8 @@ export function GroupingEditor({
 
   function toggleCollapsed(key: string) {
     if (busy || draggingId !== null) return;
+    // D-183：たたむ丸の入力欄は閉じる（たたんだ丸には出さない）
+    if (addingTo === key) setAddingTo(undefined);
     setCollapsedGroups((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
@@ -642,6 +692,9 @@ export function GroupingEditor({
   // 未分類は振り分ける持ち物を探す場所なので、まとめてたたむ対象に含めない（SC-09、利用者の指示）。
   function toggleAllCollapsed() {
     if (busy || draggingId !== null) return;
+    if (!allGroupsCollapsed && typeof addingTo === "string") {
+      setAddingTo(undefined);
+    }
     setCollapsedGroups(
       allGroupsCollapsed
         ? new Set()
@@ -789,6 +842,36 @@ export function GroupingEditor({
     setNameDialog(null);
   }
 
+  // D-183：丸の最後の「＋ 項目を追加」・未分類の下の「＋ 項目を追加」で、その場に入力欄を開く。
+  // スマホでキーボードを出すため、押した操作の中で欄を描いてカーソルを置く（AddItemField）
+  function openAddField(key: string | null) {
+    if (busy) return;
+    flushSync(() => setAddingTo(key));
+  }
+
+  // D-183（利用者が選んだ）：入力欄で確定した項目を、そのグループ（未分類）の最後に下書きで足す。
+  // 「←」で戻るときに、グループの変更と一緒に保存する（API-30 の new_items）。足せないときは理由の文を返す
+  function addItem(key: string | null, name: string): string | null {
+    if (busy) return null;
+    if (state.items.length + addedCount >= MAX_ITEMS_PER_LIST) {
+      return ITEM_LIMIT_MESSAGE;
+    }
+    lastAddedId.current -= 1;
+    const id = lastAddedId.current;
+    // チェック済みで隠したものも含めて、そのグループの最後の項目の後ろに入れる。なければ全体の最後
+    const last = draft.order.findLastIndex(
+      (itemId) => (draft.assignment[itemId] ?? null) === key,
+    );
+    const at = last === -1 ? draft.order.length : last + 1;
+    setAddedNames((current) => new Map(current).set(id, name));
+    changeDraft({
+      ...draft,
+      assignment: { ...draft.assignment, [id]: key },
+      order: [...draft.order.slice(0, at), id, ...draft.order.slice(at)],
+    });
+    return null;
+  }
+
   // SC-09-5：名前とチェックの動き（D-122）を下書きで変える
   function editGroup(key: string, name: string, checkMode: GroupCheckMode) {
     changeDraft({
@@ -802,6 +885,7 @@ export function GroupingEditor({
 
   // SC-09-5「削除」：中の持ち物は消さずに未分類へ戻す（D-61）
   function deleteGroup(key: string) {
+    if (addingTo === key) setAddingTo(undefined);
     setCollapsedGroups((current) => {
       const next = new Set(current);
       next.delete(key);
@@ -917,8 +1001,20 @@ export function GroupingEditor({
               item_id: item.id,
               group_key: draft.assignment[item.id] ?? null,
             })),
+            // D-183：足した項目は、仮のIDの代わりに key で送る（所属は group_key、位置は item_ids の中の key）
+            ...(addedCount > 0 && {
+              new_items: orderedItems
+                .filter((item) => isAddedItem(item.id))
+                .map((item) => ({
+                  key: addedItemKey(item.id),
+                  name: item.name,
+                  group_key: draft.assignment[item.id] ?? null,
+                })),
+            }),
             // D-180：項目の全体の順番（全有効持ち物。隠したチェック済みも入れる）
-            item_ids: orderedItems.map((item) => item.id),
+            item_ids: orderedItems.map((item) =>
+              isAddedItem(item.id) ? addedItemKey(item.id) : item.id,
+            ),
           },
         },
       );
@@ -946,6 +1042,9 @@ export function GroupingEditor({
       } else if (failure.code === "validation_error") {
         // 422 は下書きを残し、最初の1文を出す（SC-09-9）
         setError(Object.values(failure.errors).flat()[0] ?? failure.message);
+      } else if (itemAdditionLimitMessage(failure)) {
+        // D-97・D-183：足した項目で安全上限・1時間の件数を超えたときも、下書きを残して理由を出す
+        setError(itemAdditionLimitMessage(failure));
       } else {
         setError(NETWORK_ERROR_MESSAGE);
       }
@@ -1116,6 +1215,21 @@ export function GroupingEditor({
                   selection={selectedIds}
                   onSelectItem={toggleSelected}
                   gap={gapIn(group.key)}
+                  adder={
+                    addingTo === group.key ? (
+                      <AddItemField
+                        target={group.name}
+                        onAdd={(name) => addItem(group.key, name)}
+                        onClose={() => setAddingTo(undefined)}
+                      />
+                    ) : (
+                      <AddItemChip
+                        target={group.name}
+                        disabled={busy}
+                        onOpen={() => openAddField(group.key)}
+                      />
+                    )
+                  }
                 />
               ))}
               {/* SC-09-3（利用者の指示）：作ったグループが出る場所の近くで追加できるよう、並びの最後に置く。
@@ -1138,7 +1252,26 @@ export function GroupingEditor({
             selection={selectedIds}
             onSelectItem={toggleSelected}
             gap={gapIn(null)}
+            adder={
+              addingTo === null && (
+                <AddItemField
+                  target="未分類"
+                  onAdd={(name) => addItem(null, name)}
+                  onClose={() => setAddingTo(undefined)}
+                />
+              )
+            }
           />
+          {/* D-183（利用者が選んだ）：画面のいちばん下に「＋ グループを追加」と同じ点線の枠を置き、
+              押すと未分類の最後に入力欄を開く */}
+          <button
+            type="button"
+            onClick={() => openAddField(null)}
+            disabled={busy}
+            className="min-h-12 rounded-2xl border-2 border-dashed border-line-strong px-4 py-2 text-brand press-soft hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent"
+          >
+            <span aria-hidden="true">＋ </span>項目を追加
+          </button>
 
           {/* グループは枠そのものを動かし、持ち物だけ名前を重ねて表示する（SC-09-8、利用者の指示）。 */}
           {!draggingGroup && (
@@ -1339,6 +1472,8 @@ type GroupCircleProps = {
   onSelectItem: (itemId: number) => void;
   // D-180：項目を動かしている間の、置く位置のすき間
   gap: ChipGap | null;
+  // D-183：中の項目の最後に出す「＋ 項目を追加」、または開いた入力欄
+  adder: ReactNode;
 };
 
 // SC-09-4・5：丸の中にグループ名と件数、中の持ち物。ドラッグして丸の上で離すと移す（D-58）。
@@ -1358,6 +1493,7 @@ function GroupCircle({
   selection,
   onSelectItem,
   gap,
+  adder,
 }: GroupCircleProps) {
   const contentId = useId();
   // D-112（利用者の指示）：持ち物を選んでいる間だけ、丸の並べ替え・名前の変更・「…」を止める（押し間違えないように）。
@@ -1502,10 +1638,8 @@ function GroupCircle({
           </button>
         </div>
       </div>
-      <div
-        id={contentId}
-        hidden={collapsed || (items.length === 0 && gap === null)}
-      >
+      {/* D-183：中が空でも、最後の「＋ 項目を追加」を出す。たたんだ丸には出さない（利用者が選んだ） */}
+      <div id={contentId} hidden={collapsed}>
         {!collapsed && (
           <ItemChips
             items={items}
@@ -1513,6 +1647,7 @@ function GroupCircle({
             selection={selection}
             onSelect={onSelectItem}
             gap={gap}
+            adder={adder}
           />
         )}
       </div>
@@ -1527,12 +1662,15 @@ function UnclassifiedArea({
   selection,
   onSelectItem,
   gap,
+  adder,
 }: {
   items: PackingListItem[];
   disabled: boolean;
   selection: ReadonlySet<number>;
   onSelectItem: (itemId: number) => void;
   gap: ChipGap | null;
+  // D-183：画面のいちばん下の「＋ 項目を追加」で開いた入力欄（開いていなければ出さない）
+  adder: ReactNode;
 }) {
   const dropData: DropData = { groupKey: null, label: "未分類" };
   const { active, setNodeRef, isOver } = useDroppable({
@@ -1563,6 +1701,7 @@ function UnclassifiedArea({
         selection={selection}
         onSelect={onSelectItem}
         gap={gap}
+        adder={adder}
       />
     </section>
   );
@@ -1578,12 +1717,14 @@ function ItemChips({
   selection,
   onSelect,
   gap,
+  adder,
 }: {
   items: PackingListItem[];
   disabled: boolean;
   selection: ReadonlySet<number>;
   onSelect: (itemId: number) => void;
   gap: ChipGap | null;
+  adder?: ReactNode;
 }) {
   // D-112：選んだ持ち物をつかんで動かしている間は、一緒に移るほかの選んだ持ち物も薄くする
   const { active } = useDndContext();
@@ -1592,7 +1733,7 @@ function ItemChips({
     !isCircleId(active.id) &&
     selection.has(Number(active.id));
 
-  if (items.length === 0 && gap === null) return null;
+  if (items.length === 0 && gap === null && !adder) return null;
 
   const chips = items.map((item, index) => (
     <ItemChip
@@ -1609,8 +1750,41 @@ function ItemChips({
     chips.splice(gap.index, 0, <ChipGapMark key="gap" label={gap.label} />);
   }
 
-  // 利用者の指示：スマホの指でつかみやすいよう、持ち物の左右の間をあける。上下は画面を広く使えるよう詰める（D-73）
-  return <ul className="flex flex-wrap gap-x-3 gap-y-2">{chips}</ul>;
+  // 利用者の指示：スマホの指でつかみやすいよう、持ち物の左右の間をあける。上下は画面を広く使えるよう詰める（D-73）。
+  // D-183：最後に「＋ 項目を追加」（開いたら1行を使う入力欄）を置く。置く位置の判定（chipPlacement）には入れない
+  return (
+    <ul className="flex flex-wrap gap-x-3 gap-y-2">
+      {chips}
+      {adder && (
+        <li className="min-w-0 max-w-full has-[textarea]:w-full">{adder}</li>
+      )}
+    </ul>
+  );
+}
+
+// D-183（利用者が選んだ）：丸の中の項目の最後に、小さな点線の「＋ 項目を追加」。押すとその場で入力欄を開く。
+// 長押ししても丸を動かさない（data-no-drag）
+function AddItemChip({
+  target,
+  disabled,
+  onOpen,
+}: {
+  target: string;
+  disabled: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-no-drag
+      onClick={onOpen}
+      disabled={disabled}
+      aria-label={`「${target}」に項目を追加`}
+      className="rounded-full border border-dashed border-line-strong px-4 py-2 text-brand press-soft hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent"
+    >
+      <span aria-hidden="true">＋ 項目を追加</span>
+    </button>
+  );
 }
 
 // D-180：置く位置を、SC-07 のすき間（D-98）と同じ緑の点線と薄い緑で示す。動かしている項目と同じ名前で大きさをそろえる（名前は見せない）

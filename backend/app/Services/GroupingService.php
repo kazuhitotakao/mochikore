@@ -15,8 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * API-30 グループ整理の保存（F-19、D-56〜D-61、06_API一覧「グループ整理のAPI仕様」）。
- * グループの作成・名前・チェックの動き（D-122）・順番・削除と、持ち物の所属（group_id）・全体の順番（D-180）を1回で置き換える。
- * 持ち物の名前・チェック・削除日時は書き換えない（D-60）。
+ * グループの作成・名前・チェックの動き（D-122）・順番・削除と、持ち物の所属（group_id）・全体の順番（D-180）を1回で置き換え、
+ * グループ整理で足した項目（D-183）を作る。今ある持ち物の名前・チェック・削除日時は書き換えない（D-60）。
  */
 class GroupingService
 {
@@ -28,12 +28,35 @@ class GroupingService
     /**
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups  配列の順が見出しの順
      * @param  list<array{item_id: int, group_key: string|null}>  $assignments
-     * @param  list<int>|null  $itemOrder  D-180：全有効持ち物の新しい順。null（省略）なら順番を変えない
+     * @param  list<int|string>|null  $itemOrder  D-180：全有効持ち物の新しい順。null（省略）なら順番を変えない。
+     *                                            D-183：新しい項目は new_items の key で入れる
+     * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems  D-183：グループ整理で足した項目
      * @return array<string, int> groups の key と、保存後のグループIDの対応（group_key_map）
      */
-    public function save(PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder = null): array
+    public function save(User $user, PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder = null, array $newItems = []): array
     {
-        return DB::transaction(function () use ($list, $baseRevision, $groups, $assignments, $itemOrder) {
+        if ($newItems === []) {
+            return $this->saveLocked($list, $baseRevision, $groups, $assignments, $itemOrder, []);
+        }
+
+        // D-97・D-119・D-183：項目が増えるので、操作した本人（所有者か共同編集のメンバー）の1時間の件数に、足した件数を数える
+        return $this->additionLimiter->attempt(
+            $user->id,
+            count($newItems),
+            fn () => $this->saveLocked($list, $baseRevision, $groups, $assignments, $itemOrder, $newItems),
+        );
+    }
+
+    /**
+     * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups
+     * @param  list<array{item_id: int, group_key: string|null}>  $assignments
+     * @param  list<int|string>|null  $itemOrder
+     * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems
+     * @return array<string, int>
+     */
+    private function saveLocked(PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder, array $newItems): array
+    {
+        return DB::transaction(function () use ($list, $baseRevision, $groups, $assignments, $itemOrder, $newItems) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // D-59：整理画面を開いた後にリストが変わっていたら上書きしない。応答が届かずに同じ下書きを
@@ -45,8 +68,12 @@ class GroupingService
             $currentGroups = $locked->groups()->orderBy('sort_order')->orderBy('id')->get();
             // 表示順（全体の sort_order ASC、id ASC）で読み、順番が変わったかを比べる
             $currentItems = $locked->items()->orderBy('sort_order')->orderBy('id')->pluck('group_id', 'id');
-            $this->ensureComplete($groups, $assignments, $itemOrder, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
-            $reordered = $itemOrder !== null && $itemOrder !== $currentItems->keys()->all();
+            $this->ensureComplete($groups, $assignments, $itemOrder, $newItems, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
+            // D-97・D-183：親リストをロックした後で数えるので、同時に送られても上限を超えない（C-05）
+            if ($newItems !== [] && $currentItems->count() + count($newItems) > PackingListItem::MAX_PER_LIST) {
+                throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');
+            }
+            $reordered = $itemOrder !== null && ($newItems !== [] || $itemOrder !== $currentItems->keys()->all());
 
             $keyToId = [];
             foreach ($groups as $group) {
@@ -89,6 +116,10 @@ class GroupingService
                 }
             }
 
+            if ($newItems !== []) {
+                $itemOrder = $this->createNewItems($locked, $newItems, $itemOrder, $keyToId, $currentItems->keys()->all());
+            }
+
             // D-180：グループ整理で並べ替えた順番。API-19 と同じく1から振り直す
             if ($reordered) {
                 $this->itemService->writeOrder($locked, $itemOrder);
@@ -102,17 +133,67 @@ class GroupingService
     }
 
     /**
+     * D-183：グループ整理で足した項目を、送った所属で作る。今の項目と同じく、チェックなし・メモなしで作る。
+     * 作るときの番号は item_ids の中の位置にしておき、その番号で作った項目のIDを読み戻して、
+     * item_ids の key を作った項目のIDに置き換えた順番を返す（親リストをロックしているので、ほかの追加は混ざらない）。
+     *
+     * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems
+     * @param  list<int|string>  $itemOrder
+     * @param  array<string, int>  $keyToId  グループの key → 保存後のグループID
+     * @param  list<int>  $currentItemIds  作る前からある削除していない持ち物
+     * @return list<int>
+     */
+    private function createNewItems(PackingList $locked, array $newItems, array $itemOrder, array $keyToId, array $currentItemIds): array
+    {
+        $positions = [];
+        foreach ($itemOrder as $index => $idOrKey) {
+            if (is_string($idOrKey)) {
+                $positions[$idOrKey] = $index + 1;
+            }
+        }
+
+        $now = now();
+        $rows = array_map(fn (array $item) => [
+            'packing_list_id' => $locked->id,
+            'group_id' => $item['group_key'] === null ? null : $keyToId[$item['group_key']],
+            'name' => $item['name'],
+            'sort_order' => $positions[$item['key']],
+            'is_checked' => false,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $newItems);
+        foreach (array_chunk($rows, 500) as $chunk) {
+            PackingListItem::insert($chunk);
+        }
+
+        // D-106：空だったグループに項目が入ったら、空のときのチェックの記録を外す
+        $filledGroupIds = array_values(array_unique(array_filter(array_column($rows, 'group_id'))));
+        if ($filledGroupIds !== []) {
+            $locked->groups()->whereKey($filledGroupIds)->update(['is_checked' => false]);
+        }
+
+        $createdIds = $locked->items()->whereKeyNot($currentItemIds)->pluck('id', 'sort_order');
+
+        return array_map(
+            fn (int|string $idOrKey) => is_string($idOrKey) ? $createdIds[$positions[$idOrKey]] : $idOrKey,
+            $itemOrder,
+        );
+    }
+
+    /**
      * 06_API一覧「キーと削除の意味」「所属の完全性」：グループIDはこのリストのものだけ。
      * 所属は、このリストの削除していない持ち物すべてを1件ずつ含むこと。違えば全体を拒否する。
      * 項目の順番（D-180）も、送ったときは同じく全有効持ち物を1件ずつ含むこと（V-10）。
+     * D-183：新しい項目を足すときは、項目の順番に新しい項目の key もすべて1件ずつ含むこと。
      *
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups
      * @param  list<array{item_id: int, group_key: string|null}>  $assignments
-     * @param  list<int>|null  $itemOrder
+     * @param  list<int|string>|null  $itemOrder
+     * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems
      * @param  list<int>  $currentGroupIds
      * @param  list<int>  $activeItemIds
      */
-    private function ensureComplete(array $groups, array $assignments, ?array $itemOrder, array $currentGroupIds, array $activeItemIds): void
+    private function ensureComplete(array $groups, array $assignments, ?array $itemOrder, array $newItems, array $currentGroupIds, array $activeItemIds): void
     {
         $errors = [];
         foreach ($groups as $index => $group) {
@@ -128,10 +209,14 @@ class GroupingService
             $errors['assignments'] = [__('validation.grouping.reload')];
         }
 
-        if ($itemOrder !== null) {
-            $sortedOrder = $itemOrder;
-            sort($sortedOrder);
-            if ($sortedOrder !== $activeItemIds) {
+        if ($itemOrder !== null || $newItems !== []) {
+            $orderIds = array_values(array_filter($itemOrder ?? [], 'is_int'));
+            $orderKeys = array_values(array_filter($itemOrder ?? [], 'is_string'));
+            $newKeys = array_column($newItems, 'key');
+            sort($orderIds);
+            sort($orderKeys);
+            sort($newKeys);
+            if ($itemOrder === null || $orderIds !== $activeItemIds || $orderKeys !== $newKeys) {
                 $errors['item_ids'] = [__('validation.custom.item_ids.list')];
             }
         }

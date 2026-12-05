@@ -318,12 +318,156 @@ class UpdateGroupingTest extends ListApiTestCase
         $this->assertSame($before, $list->updated_at->toJSON());
     }
 
+    public function test_足した項目を、送った所属と順番で作り、追加の回数に数える(): void
+    {
+        // D-183：グループ整理で足した項目。新しいグループ・今あるグループ・未分類のどれにも入れられる
+        $bag = PackingListGroup::factory()->for($this->list)->create(['name' => 'かばん', 'sort_order' => 0, 'is_checked' => true]);
+        $this->items['A']->forceFill(['group_id' => null])->save();
+
+        $response = $this->save([
+            'base_revision' => 5,
+            'groups' => [
+                ['key' => 'bag', 'id' => $bag->id, 'name' => 'かばん'],
+                ['key' => 'new1', 'id' => null, 'name' => '洗面'],
+            ],
+            'assignments' => $this->assignments(['B' => 'new1']),
+            'new_items' => [
+                ['key' => 'n1', 'name' => ' 財布 ', 'group_key' => 'bag'],
+                ['key' => 'n2', 'name' => '歯ブラシ', 'group_key' => 'new1'],
+                ['key' => 'n3', 'name' => 'A', 'group_key' => null],
+            ],
+            'item_ids' => ['n1', $this->items['A']->id, 'n2', $this->items['B']->id, $this->items['C']->id, 'n3'],
+        ])->assertOk();
+
+        $wash = PackingListGroup::where('name', '洗面')->sole();
+        $response
+            ->assertJsonPath('data.grouping_revision', 6)
+            // 同じ名前（A）も別の項目として足す（D-29）。名前の前後の空白は削る（D-92）
+            ->assertJsonPath('data.items.*.name', ['財布', 'A', '歯ブラシ', 'B', 'C', 'A'])
+            ->assertJsonPath('data.items.*.sort_order', [1, 2, 3, 4, 5, 6])
+            ->assertJsonPath('data.items.*.group_id', [$bag->id, null, $wash->id, $wash->id, null, null])
+            // 足した項目はチェックなし・メモなし。今ある項目のチェックは変えない（D-60）
+            ->assertJsonPath('data.items.*.is_checked', [false, true, false, false, false, false])
+            ->assertJsonPath('data.items.*.memo', [null, null, null, null, null, null]);
+
+        // D-106：空のときにチェックしていたグループに項目が入ったら、その記録を外す
+        $this->assertFalse($bag->fresh()->is_checked);
+        // D-97：足した件数を、操作した本人の1時間の件数に数える
+        $this->assertSame(3, $this->itemAdditions($this->user));
+        $this->assertTrue($this->list->fresh()->updated_at->isAfter(now()->subMinute()));
+    }
+
+    public function test_項目を足すだけでも保存する(): void
+    {
+        $before = $this->list->fresh()->updated_at->toJSON();
+
+        $this->save([
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => $this->assignments([]),
+            'new_items' => [['key' => 'n1', 'name' => '傘', 'group_key' => null]],
+            'item_ids' => [...$this->ids(), 'n1'],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.grouping_revision', 6)
+            ->assertJsonPath('data.items.*.name', ['A', 'B', 'C', '傘']);
+
+        $this->assertNotSame($before, $this->list->fresh()->updated_at->toJSON());
+    }
+
+    public function test_共同編集のメンバーが足した項目は、そのメンバーの回数に数える(): void
+    {
+        // D-97・D-119：持ち物を足す回数は、リストの所有者ではなく操作した本人で数える
+        $member = User::factory()->create();
+        $this->list->members()->create(['user_id' => $member->id]);
+
+        $this->actingAsUser($member)->putJson("/api/lists/{$this->list->id}/grouping", [
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => $this->assignments([]),
+            'new_items' => [['key' => 'n1', 'name' => '傘', 'group_key' => null]],
+            'item_ids' => [...$this->ids(), 'n1'],
+        ])->assertOk();
+
+        $this->assertSame(1, $this->itemAdditions($member));
+        $this->assertSame(0, $this->itemAdditions($this->user));
+    }
+
+    public function test_足すと2000件を超えるときは422で何も変えず回数にも数えない(): void
+    {
+        // 削除していない項目は3件。1,996件足して1,999件にする
+        $this->fillItems($this->list, 1996);
+        $ids = $this->list->items()->orderBy('sort_order')->orderBy('id')->pluck('id')->all();
+        $body = fn (int $adding) => [
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => array_map(fn (int $id) => ['item_id' => $id, 'group_key' => null], $ids),
+            'new_items' => array_map(fn (int $i) => ['key' => "n{$i}", 'name' => "追加{$i}", 'group_key' => null], range(1, $adding)),
+            'item_ids' => [...$ids, ...array_map(fn (int $i) => "n{$i}", range(1, $adding))],
+        ];
+
+        $this->save($body(2))
+            ->assertUnprocessable()
+            ->assertExactJson(['message' => '1つのリストに入れられる項目は2,000件までです。', 'code' => 'item_limit_reached']);
+        $this->assertSame(1999, $this->list->items()->count());
+        $this->assertSame(5, $this->list->fresh()->grouping_revision);
+        $this->assertSame(0, $this->itemAdditions($this->user));
+
+        // 2,000件までなら足せる
+        $this->save($body(1))->assertOk();
+        $this->assertSame(2000, $this->list->items()->count());
+    }
+
+    public function test_1時間の追加の回数を超えるときは429で何も変えない(): void
+    {
+        $this->useItemAdditions($this->user, 999);
+        $body = fn (int $adding) => [
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => $this->assignments([]),
+            'new_items' => array_map(fn (int $i) => ['key' => "n{$i}", 'name' => "追加{$i}", 'group_key' => null], range(1, $adding)),
+            'item_ids' => [...$this->ids(), ...array_map(fn (int $i) => "n{$i}", range(1, $adding))],
+        ];
+
+        $this->save($body(2))
+            ->assertTooManyRequests()
+            ->assertJsonPath('code', 'too_many_requests')
+            ->assertJsonStructure(['retry_after']);
+        $this->assertSame(3, $this->list->items()->count());
+        $this->assertSame(5, $this->list->fresh()->grouping_revision);
+        $this->assertSame(999, $this->itemAdditions($this->user));
+
+        $this->save($body(1))->assertOk();
+        $this->assertSame(1000, $this->itemAdditions($this->user));
+    }
+
+    public function test_古いrevisionで項目を足したときは409で、回数にも数えない(): void
+    {
+        $this->list->forceFill(['grouping_revision' => 6])->save();
+
+        $this->save([
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => $this->assignments([]),
+            'new_items' => [['key' => 'n1', 'name' => '傘', 'group_key' => null]],
+            'item_ids' => [...$this->ids(), 'n1'],
+        ])->assertStatus(409)->assertJsonPath('code', 'grouping_conflict');
+
+        $this->assertSame(3, $this->list->items()->count());
+        $this->assertSame(0, $this->itemAdditions($this->user));
+    }
+
     /**
      * @return array<string, array{\Closure(self): array<string, mixed>, string}>
      */
     public static function invalidBodies(): array
     {
         $group = fn (string $name) => [['key' => 'g', 'id' => null, 'name' => $name]];
+        // D-183：足した項目と、それを入れた項目の順番
+        $added = fn (self $t, mixed $name) => [
+            'new_items' => [['key' => 'n1', 'name' => $name, 'group_key' => null]],
+            'item_ids' => [...$t->ids(), 'n1'],
+        ];
 
         return [
             'グループ名が空' => [fn (self $t) => ['groups' => $group('')], 'グループ名を入力してください。'],
@@ -352,6 +496,21 @@ class UpdateGroupingTest extends ListApiTestCase
             '順番にほかのリストの持ち物' => [fn (self $t) => ['item_ids' => [...$t->ids(), PackingListItem::factory()->create()->id]], self::REORDER],
             '順番に削除済みの持ち物' => [fn (self $t) => ['item_ids' => [...$t->ids(), PackingListItem::factory()->for($t->list)->create(['deleted_at' => now()])->id]], self::REORDER],
             '順番のIDが文字列' => [fn (self $t) => ['item_ids' => array_map('strval', $t->ids())], self::REORDER],
+            // D-183・V-08：足した項目の名前は追加（API-10）と同じ条件・文
+            '足した項目名が空' => [fn (self $t) => $added($t, ''), '項目名を入力してください。'],
+            '足した項目名が空白だけ' => [fn (self $t) => $added($t, " \u{3000}"), '項目名を入力してください。'],
+            '足した項目名が文字でない' => [fn (self $t) => $added($t, 1), '項目名を文字で入力してください。'],
+            '足した項目名が101文字' => [fn (self $t) => $added($t, str_repeat('あ', 101)), '項目名は100文字以内で入力してください。'],
+            '足した項目名の途中に改行' => [fn (self $t) => $added($t, "歯\nブラシ"), '項目名は改行せずに入力してください。'],
+            '足した項目が配列でない' => [fn (self $t) => ['new_items' => 'n1', 'item_ids' => $t->ids()], self::RELOAD],
+            '足した項目のkeyの重複' => [fn (self $t) => ['new_items' => [['key' => 'n1', 'name' => 'X', 'group_key' => null], ['key' => 'n1', 'name' => 'Y', 'group_key' => null]], 'item_ids' => [...$t->ids(), 'n1']], self::RELOAD],
+            '足した項目のkeyに使えない文字' => [fn (self $t) => ['new_items' => [['key' => 'n 1', 'name' => 'X', 'group_key' => null]], 'item_ids' => [...$t->ids(), 'n 1']], self::RELOAD],
+            '足した項目の知らないgroup_key' => [fn (self $t) => ['new_items' => [['key' => 'n1', 'name' => 'X', 'group_key' => 'unknown']], 'item_ids' => [...$t->ids(), 'n1']], self::RELOAD],
+            '足した項目のgroup_keyがない' => [fn (self $t) => ['new_items' => [['key' => 'n1', 'name' => 'X']], 'item_ids' => [...$t->ids(), 'n1']], self::RELOAD],
+            '項目を足すのに順番がない' => [fn (self $t) => ['new_items' => [['key' => 'n1', 'name' => 'X', 'group_key' => null]]], self::REORDER],
+            '順番に足した項目のkeyがない' => [fn (self $t) => ['new_items' => [['key' => 'n1', 'name' => 'X', 'group_key' => null]], 'item_ids' => $t->ids()], self::REORDER],
+            '順番に知らないkey' => [fn (self $t) => ['item_ids' => [...$t->ids(), 'n1']], self::REORDER],
+            '順番の足した項目のkeyの重複' => [fn (self $t) => ['new_items' => [['key' => 'n1', 'name' => 'X', 'group_key' => null]], 'item_ids' => [...$t->ids(), 'n1', 'n1']], self::REORDER],
         ];
     }
 
@@ -372,6 +531,9 @@ class UpdateGroupingTest extends ListApiTestCase
         $this->assertContains($message, Arr::flatten($response->json('errors')));
         $this->assertSame(0, $this->list->groups()->count());
         $this->assertSame(5, $this->list->fresh()->grouping_revision);
+        // D-183：足そうとした項目も作らず、追加の回数にも数えない
+        $this->assertSame(3, $this->list->items()->count());
+        $this->assertSame(0, $this->itemAdditions($this->user));
     }
 
     public function test_他人のリストは存在しないリストと同じ404(): void
