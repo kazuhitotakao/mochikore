@@ -68,7 +68,12 @@ import {
   sameDraft,
   type Draft,
 } from "./draft";
-import { AddItemField, OPENS_ADD_FIELD_ATTR } from "./AddItemField";
+import {
+  AddItemField,
+  commitOpenAddField,
+  focusOpenAddField,
+  keepAddFieldProps,
+} from "./AddItemField";
 import {
   CHIP_GAP_ATTR,
   CHIP_SEQ_ATTR,
@@ -842,16 +847,17 @@ export function GroupingEditor({
     setNameDialog(null);
   }
 
-  // D-183（利用者が選んだ）：丸・未分類の見出しの「＋」で、その欄の項目の最後に入力欄を開く。たたんだ丸は開いてから出す。
-  // スマホでキーボードを出すため、押した操作の中で欄を描いてカーソルを置く（AddItemField）
+  // D-183（利用者の指示）：丸の「…」の「項目を追加」・画面の下の「＋ 項目を追加」（未分類）で、その欄の項目の最後に入力欄を開く。
+  // たたんだ丸は開いてから出す。スマホでキーボードを出すため、押した操作の中で欄を描いてカーソルを置く（AddItemField）
   function openAddField(key: string | null) {
     if (busy || draggingId !== null) return;
-    // 開いている欄の「＋」なら、カーソルを残した欄をそのまま使う（AddItemButton は押してもカーソルを外さない）
-    if (addingTo === key) return;
-    // 別の欄で書いていた分は、欄外を押したときと同じく足して閉じてから移す（AddItemField の onBlur）
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
+    // すでに開いている欄なら、書いた分を残したままカーソルを戻す
+    if (addingTo === key) {
+      focusOpenAddField();
+      return;
     }
+    // 別の欄で書いていた分は、欄外を押したときと同じく足して閉じてから移す
+    commitOpenAddField();
     flushSync(() => {
       if (key !== null && collapsedGroups.has(key)) {
         setCollapsedGroups((current) => {
@@ -1262,7 +1268,6 @@ export function GroupingEditor({
             selection={selectedIds}
             onSelectItem={toggleSelected}
             gap={gapIn(null)}
-            onAddItem={() => openAddField(null)}
             adder={
               addingTo === null && (
                 <AddItemField
@@ -1273,6 +1278,18 @@ export function GroupingEditor({
               )
             }
           />
+
+          {/* D-183（利用者の指示）：画面のいちばん下に「＋ グループを追加」と同じ点線の枠を置き、押すと未分類の最後に入力欄を開く。
+              入力欄を開いたまま押しても届くよう、押し始めはカーソルを動かさない（keepAddFieldProps） */}
+          <button
+            type="button"
+            {...keepAddFieldProps}
+            onClick={() => openAddField(null)}
+            disabled={busy}
+            className="min-h-12 rounded-2xl border-2 border-dashed border-line-strong px-4 py-2 text-brand press-soft hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent"
+          >
+            <span aria-hidden="true">＋ </span>項目を追加
+          </button>
 
           {/* グループは枠そのものを動かし、持ち物だけ名前を重ねて表示する（SC-09-8、利用者の指示）。 */}
           {!draggingGroup && (
@@ -1473,9 +1490,9 @@ type GroupCircleProps = {
   onSelectItem: (itemId: number) => void;
   // D-180：項目を動かしている間の、置く位置のすき間
   gap: ChipGap | null;
-  // D-183：見出しの「＋」を押したとき（中の項目の最後に入力欄を開く）
+  // D-183：「…」の「項目を追加」を押したとき（中の項目の最後に入力欄を開く）
   onAddItem: () => void;
-  // D-183：「＋」で開いた入力欄（開いていなければ出さない）
+  // D-183：開いた入力欄（開いていなければ出さない）
   adder: ReactNode;
 };
 
@@ -1585,20 +1602,18 @@ function GroupCircle({
         </h2>
         {/* 押せる範囲（44px）は保ったまま上下を余白に重ね、名前と持ち物の間を詰める（D-73、利用者の指示） */}
         <div data-no-drag className="-my-2 -mr-2 flex shrink-0 items-center">
-          {/* D-183（利用者が選んだ）：項目を足す「＋」は見出しに置き、中の項目の並びには何も足さない（見た目を増やさない）。
-              押すと中の項目の最後に入力欄を開く。たたんでいれば開いてから出す */}
-          <AddItemButton
-            target={name}
-            onClick={onAddItem}
-            disabled={disabled || active !== null}
-          />
           <div ref={menuContainer} className="relative shrink-0">
             <button
               type="button"
               aria-label={`${name}の操作`}
               aria-expanded={menuOpen}
               disabled={disabled || selecting}
-              onClick={() => setMenuOpen((open) => !open)}
+              // D-183：入力欄を開いたまま押しても届くよう、押し始めはカーソルを動かさず、書いた分を足してから開く（keepAddFieldProps）
+              {...keepAddFieldProps}
+              onClick={() => {
+                commitOpenAddField();
+                setMenuOpen((open) => !open);
+              }}
               // 指で押しやすいよう、押せる範囲を44px四方以上にする。丸の見出しが高くなりすぎないよう、上と右の余白に重ねる
               className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-brand-deep press disabled:opacity-50"
             >
@@ -1607,6 +1622,18 @@ function GroupCircle({
             {menuOpen && (
               // D-109：名前の変更は名前を押して行うので、ここには置かない
               <ul className="absolute right-0 z-10 mt-1 w-64 menu py-1">
+                <li>
+                  {/* D-183（利用者の指示）：中の項目の最後に入力欄を開く。たたんでいれば開いてから出す。
+                      よく使う操作なので一番上に置く */}
+                  <button
+                    type="button"
+                    onClick={() => choose(onAddItem)}
+                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press"
+                  >
+                    <Icon name="plus" className="size-5 text-muted" />
+                    <span>項目を追加</span>
+                  </button>
+                </li>
                 <li>
                   {/* SC-09-5・D-102：名前だけを、その場で保存する（下書きの保存は待たない） */}
                   <button
@@ -1649,7 +1676,7 @@ function GroupCircle({
           </button>
         </div>
       </div>
-      {/* D-183：見出しの「＋」で開いた入力欄は、中の項目の最後に出す（中が空でも） */}
+      {/* D-183：「…」の「項目を追加」で開いた入力欄は、中の項目の最後に出す（中が空でも） */}
       <div id={contentId} hidden={collapsed}>
         {!collapsed && (
           <ItemChips
@@ -1673,7 +1700,6 @@ function UnclassifiedArea({
   selection,
   onSelectItem,
   gap,
-  onAddItem,
   adder,
 }: {
   items: PackingListItem[];
@@ -1681,9 +1707,7 @@ function UnclassifiedArea({
   selection: ReadonlySet<number>;
   onSelectItem: (itemId: number) => void;
   gap: ChipGap | null;
-  // D-183：見出しの「＋」を押したとき（未分類の最後に入力欄を開く）
-  onAddItem: () => void;
-  // D-183：「＋」で開いた入力欄（開いていなければ出さない）
+  // D-183：画面の下の「＋ 項目を追加」で開いた入力欄（開いていなければ出さない）
   adder: ReactNode;
 }) {
   const dropData: DropData = { groupKey: null, label: "未分類" };
@@ -1703,21 +1727,12 @@ function UnclassifiedArea({
         "border-line-strong",
       )}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <h2 className="min-w-0 font-bold text-muted">
-          未分類
-          <span className="inline-block text-sm font-normal whitespace-nowrap">
-            （{items.length}件）
-          </span>
-        </h2>
-        {/* D-183（利用者が選んだ）：丸と同じく見出しの右端に「＋」。押せる範囲（44px）は上と右の余白に重ねる */}
-        <AddItemButton
-          target="未分類"
-          onClick={onAddItem}
-          disabled={disabled || active !== null}
-          className="-my-2 -mr-2 shrink-0"
-        />
-      </div>
+      <h2 className="font-bold text-muted">
+        未分類
+        <span className="inline-block text-sm font-normal whitespace-nowrap">
+          （{items.length}件）
+        </span>
+      </h2>
       <ItemChips
         items={items}
         disabled={disabled}
@@ -1774,42 +1789,12 @@ function ItemChips({
   }
 
   // 利用者の指示：スマホの指でつかみやすいよう、持ち物の左右の間をあける。上下は画面を広く使えるよう詰める（D-73）。
-  // D-183：見出しの「＋」で開いた入力欄は、最後に1行を使って置く。置く位置の判定（chipPlacement）には入れない
+  // D-183：開いた入力欄は、最後に1行を使って置く。置く位置の判定（chipPlacement）には入れない
   return (
     <ul className="flex flex-wrap gap-x-3 gap-y-2">
       {chips}
       {adder && <li className="w-full">{adder}</li>}
     </ul>
-  );
-}
-
-// D-183（利用者が選んだ）：丸・未分類の見出しの右に置く、項目を足す「＋」。
-// 入力欄を開いたまま別の欄の「＋」を押すと、押し始めにカーソルが外れて欄が閉じ、「＋」の位置がずれて押した操作が届かない。
-// そのため押し始めではカーソルを動かさず（mousedown）、欄外を押したときの処理（AddItemField）も外の操作と見なさない。
-// 書いていた分は、押した処理の中で足してから欄を移す（openAddField）
-function AddItemButton({
-  target,
-  onClick,
-  disabled,
-  className = "",
-}: {
-  target: string;
-  onClick: () => void;
-  disabled: boolean;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={`「${target}」に項目を追加`}
-      {...{ [OPENS_ADD_FIELD_ATTR]: "" }}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      disabled={disabled}
-      className={`flex min-h-11 min-w-11 items-center justify-center rounded-lg text-brand press-soft hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${className}`}
-    >
-      <Icon name="plus" className="size-5" />
-    </button>
   );
 }
 
