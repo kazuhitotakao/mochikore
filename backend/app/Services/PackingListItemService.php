@@ -244,22 +244,33 @@ class PackingListItemService
                 }
             }
 
-            if ($itemIds !== []) {
-                // 1件ずつ更新せず、1回でまとめて更新する。IDは検証済みの整数なので、そのまま式に入れる
-                $cases = collect($itemIds)
-                    ->map(fn (int $id, int $index) => 'WHEN '.$id.' THEN '.($index + 1))
-                    ->implode(' ');
-                $locked->items()->whereKey($itemIds)->update([
-                    'sort_order' => DB::raw("CASE id {$cases} END"),
-                ]);
-            }
-
-            // D-31：削除した後に並べ替えたら、削除済みの番号を空にして、戻すときは一番下に入れる
-            $locked->items()->onlyTrashed()->update(['sort_order' => null]);
+            $this->writeOrder($locked, $itemIds);
 
             // D-24・D-59：並べ替えたリストは一覧の上に戻り、revision も増える
             $locked->increment('grouping_revision');
         });
+    }
+
+    /**
+     * 全体の sort_order を配列の順に1から振り直す。並べ替え（API-19）とグループ整理（API-30、D-180）で共有する。
+     * 親リストをロックし、全有効持ち物がそろっていると確かめた後で呼ぶ。
+     *
+     * @param  list<int>  $itemIds  同じリストの削除していない持ち物すべてのID（新しい順）
+     */
+    public function writeOrder(PackingList $locked, array $itemIds): void
+    {
+        if ($itemIds !== []) {
+            // 1件ずつ更新せず、1回でまとめて更新する。IDは検証済みの整数なので、そのまま式に入れる
+            $cases = collect($itemIds)
+                ->map(fn (int $id, int $index) => 'WHEN '.$id.' THEN '.($index + 1))
+                ->implode(' ');
+            $locked->items()->whereKey($itemIds)->update([
+                'sort_order' => DB::raw("CASE id {$cases} END"),
+            ]);
+        }
+
+        // D-31：削除した後に並べ替えたら、削除済みの番号を空にして、戻すときは一番下に入れる
+        $locked->items()->onlyTrashed()->update(['sort_order' => null]);
     }
 
     /**

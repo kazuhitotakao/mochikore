@@ -18,6 +18,8 @@ class UpdateGroupingTest extends ListApiTestCase
 {
     private const RELOAD = 'リストの情報を読み直してください。';
 
+    private const REORDER = '並べ替える項目の情報が正しくありません。リストを読み直してください。';
+
     private User $user;
 
     private PackingList $list;
@@ -68,6 +70,14 @@ class UpdateGroupingTest extends ListApiTestCase
             fn (string $name) => ['item_id' => $this->items[$name]->id, 'group_key' => $groupKeys[$name] ?? null],
             array_keys($this->items),
         );
+    }
+
+    /**
+     * @return list<int> 持ち物のIDを今の順番で
+     */
+    private function ids(): array
+    {
+        return array_values(array_map(fn (PackingListItem $item) => $item->id, $this->items));
     }
 
     public function test_新しいグループを作って分類し、最新の状態とkeyの対応を返す(): void
@@ -155,6 +165,47 @@ class UpdateGroupingTest extends ListApiTestCase
             ->assertJsonPath('data.group_key_map', ['g' => $group->id]);
 
         $this->assertSame($before, $this->list->fresh()->updated_at->toJSON());
+    }
+
+    public function test_項目の順番を送ると、所属と一緒に全体の順番を1から振り直す(): void
+    {
+        // D-180：グループ整理でも並べ替える。削除済みの番号は API-19 と同じく空にする（D-31）
+        $group = PackingListGroup::factory()->for($this->list)->create(['name' => '洗面', 'sort_order' => 0]);
+        $deleted = PackingListItem::factory()->for($this->list)->create(['sort_order' => 9, 'deleted_at' => now()]);
+
+        $this->save([
+            'base_revision' => 5,
+            'groups' => [['key' => 'g', 'id' => $group->id, 'name' => '洗面']],
+            'assignments' => $this->assignments(['C' => 'g', 'A' => 'g']),
+            'item_ids' => [$this->items['C']->id, $this->items['A']->id, $this->items['B']->id],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.grouping_revision', 6)
+            ->assertJsonPath('data.items.*.name', ['C', 'A', 'B'])
+            ->assertJsonPath('data.items.*.sort_order', [1, 2, 3])
+            ->assertJsonPath('data.items.*.group_id', [$group->id, $group->id, null])
+            // チェックは変えない（D-60）
+            ->assertJsonPath('data.items.*.is_checked', [false, true, false]);
+
+        $this->assertNull(PackingListItem::withTrashed()->find($deleted->id)->sort_order);
+        $this->assertTrue($this->list->fresh()->updated_at->isAfter(now()->subMinute()));
+    }
+
+    public function test_順番だけを変えても保存し、今と同じ順番なら何も変えない(): void
+    {
+        $before = $this->list->fresh()->updated_at->toJSON();
+        $body = ['base_revision' => 5, 'groups' => [], 'assignments' => $this->assignments([])];
+
+        // 12_手動テスト 28-05：今と同じ順番を送っても、revision も更新日時も変えない
+        $this->save([...$body, 'item_ids' => [$this->items['A']->id, $this->items['B']->id, $this->items['C']->id]])
+            ->assertOk()
+            ->assertJsonPath('data.grouping_revision', 5);
+        $this->assertSame($before, $this->list->fresh()->updated_at->toJSON());
+
+        $this->save([...$body, 'item_ids' => [$this->items['B']->id, $this->items['C']->id, $this->items['A']->id]])
+            ->assertOk()
+            ->assertJsonPath('data.grouping_revision', 6)
+            ->assertJsonPath('data.items.*.name', ['B', 'C', 'A']);
     }
 
     public function test_グループを全部なくすと、持ち物は残って未分類になる(): void
@@ -294,6 +345,13 @@ class UpdateGroupingTest extends ListApiTestCase
             '削除済みの持ち物' => [fn (self $t) => ['assignments' => [...$t->assignments([]), ['item_id' => PackingListItem::factory()->for($t->list)->create(['deleted_at' => now()])->id, 'group_key' => null]]], self::RELOAD],
             '知らないgroup_key' => [fn (self $t) => ['assignments' => $t->assignments(['A' => 'unknown'])], self::RELOAD],
             'revisionが文字列' => [fn (self $t) => ['base_revision' => '5'], 'リストの更新情報が正しくありません。読み直してください。'],
+            // D-180・V-10：項目の順番は、送ったときは全有効持ち物を1回ずつ
+            '順番が配列でない' => [fn (self $t) => ['item_ids' => null], self::REORDER],
+            '順番が足りない' => [fn (self $t) => ['item_ids' => [$t->items['A']->id, $t->items['B']->id]], self::REORDER],
+            '順番の重複' => [fn (self $t) => ['item_ids' => [$t->items['A']->id, $t->items['A']->id, $t->items['B']->id, $t->items['C']->id]], self::REORDER],
+            '順番にほかのリストの持ち物' => [fn (self $t) => ['item_ids' => [...$t->ids(), PackingListItem::factory()->create()->id]], self::REORDER],
+            '順番に削除済みの持ち物' => [fn (self $t) => ['item_ids' => [...$t->ids(), PackingListItem::factory()->for($t->list)->create(['deleted_at' => now()])->id]], self::REORDER],
+            '順番のIDが文字列' => [fn (self $t) => ['item_ids' => array_map('strval', $t->ids())], self::REORDER],
         ];
     }
 

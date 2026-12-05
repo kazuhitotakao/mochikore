@@ -15,21 +15,25 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * API-30 グループ整理の保存（F-19、D-56〜D-61、06_API一覧「グループ整理のAPI仕様」）。
- * グループの作成・名前・チェックの動き（D-122）・順番・削除と、持ち物の所属（group_id）だけを1回で置き換える。
- * 持ち物の名前・全体の sort_order・チェック・削除日時は書き換えない（D-60）。
+ * グループの作成・名前・チェックの動き（D-122）・順番・削除と、持ち物の所属（group_id）・全体の順番（D-180）を1回で置き換える。
+ * 持ち物の名前・チェック・削除日時は書き換えない（D-60）。
  */
 class GroupingService
 {
-    public function __construct(private ItemAdditionLimiter $additionLimiter) {}
+    public function __construct(
+        private ItemAdditionLimiter $additionLimiter,
+        private PackingListItemService $itemService,
+    ) {}
 
     /**
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups  配列の順が見出しの順
      * @param  list<array{item_id: int, group_key: string|null}>  $assignments
+     * @param  list<int>|null  $itemOrder  D-180：全有効持ち物の新しい順。null（省略）なら順番を変えない
      * @return array<string, int> groups の key と、保存後のグループIDの対応（group_key_map）
      */
-    public function save(PackingList $list, int $baseRevision, array $groups, array $assignments): array
+    public function save(PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder = null): array
     {
-        return DB::transaction(function () use ($list, $baseRevision, $groups, $assignments) {
+        return DB::transaction(function () use ($list, $baseRevision, $groups, $assignments, $itemOrder) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // D-59：整理画面を開いた後にリストが変わっていたら上書きしない。応答が届かずに同じ下書きを
@@ -39,8 +43,10 @@ class GroupingService
             }
 
             $currentGroups = $locked->groups()->orderBy('sort_order')->orderBy('id')->get();
-            $currentItems = $locked->items()->pluck('group_id', 'id');
-            $this->ensureComplete($groups, $assignments, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
+            // 表示順（全体の sort_order ASC、id ASC）で読み、順番が変わったかを比べる
+            $currentItems = $locked->items()->orderBy('sort_order')->orderBy('id')->pluck('group_id', 'id');
+            $this->ensureComplete($groups, $assignments, $itemOrder, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
+            $reordered = $itemOrder !== null && $itemOrder !== $currentItems->keys()->all();
 
             $keyToId = [];
             foreach ($groups as $group) {
@@ -48,7 +54,7 @@ class GroupingService
             }
 
             // 28-05：何も変わっていない保存では、revision も更新日時も変えない
-            if ($this->isUnchanged($groups, $assignments, $currentGroups, $currentItems->all(), $keyToId)) {
+            if (! $reordered && $this->isUnchanged($groups, $assignments, $currentGroups, $currentItems->all(), $keyToId)) {
                 return $keyToId;
             }
 
@@ -83,6 +89,11 @@ class GroupingService
                 }
             }
 
+            // D-180：グループ整理で並べ替えた順番。API-19 と同じく1から振り直す
+            if ($reordered) {
+                $this->itemService->writeOrder($locked, $itemOrder);
+            }
+
             // D-24・D-59：実際に変わったときだけ revision を1増やし、一覧の上に戻す（increment は updated_at も更新する）
             $locked->increment('grouping_revision');
 
@@ -93,13 +104,15 @@ class GroupingService
     /**
      * 06_API一覧「キーと削除の意味」「所属の完全性」：グループIDはこのリストのものだけ。
      * 所属は、このリストの削除していない持ち物すべてを1件ずつ含むこと。違えば全体を拒否する。
+     * 項目の順番（D-180）も、送ったときは同じく全有効持ち物を1件ずつ含むこと（V-10）。
      *
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups
      * @param  list<array{item_id: int, group_key: string|null}>  $assignments
+     * @param  list<int>|null  $itemOrder
      * @param  list<int>  $currentGroupIds
      * @param  list<int>  $activeItemIds
      */
-    private function ensureComplete(array $groups, array $assignments, array $currentGroupIds, array $activeItemIds): void
+    private function ensureComplete(array $groups, array $assignments, ?array $itemOrder, array $currentGroupIds, array $activeItemIds): void
     {
         $errors = [];
         foreach ($groups as $index => $group) {
@@ -113,6 +126,14 @@ class GroupingService
         sort($activeItemIds);
         if ($sentItemIds !== $activeItemIds) {
             $errors['assignments'] = [__('validation.grouping.reload')];
+        }
+
+        if ($itemOrder !== null) {
+            $sortedOrder = $itemOrder;
+            sort($sortedOrder);
+            if ($sortedOrder !== $activeItemIds) {
+                $errors['item_ids'] = [__('validation.custom.item_ids.list')];
+            }
         }
 
         if ($errors !== []) {

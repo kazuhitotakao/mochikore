@@ -4,15 +4,15 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
-  pointerWithin,
-  rectIntersection,
   useDndContext,
   useDraggable,
   useDroppable,
   type Active,
   type Announcements,
   type CollisionDetection,
+  type Collision,
   type DragEndEvent,
+  type DragMoveEvent,
   type DragStartEvent,
   type KeyboardCodes,
   type KeyboardCoordinateGetter,
@@ -61,6 +61,17 @@ import {
   sameDraft,
   type Draft,
 } from "./draft";
+import {
+  CHIP_GAP_ATTR,
+  CHIP_SEQ_ATTR,
+  DROP_KEY_ATTR,
+  dropHitAt,
+  keyboardCandidates,
+  placeItems,
+  samePlacement,
+  type DropHit,
+  type Placement,
+} from "./chipPlacement";
 import { GroupNameDialog } from "./GroupNameDialog";
 import { rememberGrouping } from "./groupingSnapshot";
 import { MoveItemDialog } from "./MoveItemDialog";
@@ -111,7 +122,7 @@ function isItemDrag(active: Active | null): boolean {
 // 画面読み上げで伝える文。dnd-kit の既定は英語なので、日本語にする
 const screenReaderInstructions: ScreenReaderInstructions = {
   draggable:
-    "項目でEnterキーを押すと、その項目を選びます（もう一度押すと外します）。選んだ項目は、画面下の「移し先を選ぶ」から移せます。項目をグループへ移すときは、スペースキーで持ち上げ、矢印キーで移す先の丸を選び、スペースキーで置くこともできます。選んだ項目を持ち上げて置くと、選んだ項目をまとめて移します。丸を動かすときは、丸でスペースキーを押して持ち上げ、矢印キーで動かします。Escキーでやめます。",
+    "項目でEnterキーを押すと、その項目を選びます（もう一度押すと外します）。選んだ項目は、画面下の「移し先を選ぶ」から移せます。項目を並べ替えるときやグループへ移すときは、スペースキーで持ち上げ、矢印キーで置く場所を選び、スペースキーで置くこともできます。選んだ項目を持ち上げて置くと、選んだ項目をまとめて置きます。丸を動かすときは、丸でスペースキーを押して持ち上げ、矢印キーで動かします。Escキーでやめます。",
 };
 
 // SC-09-7（利用者の指示）：持ち物の Enter キーは選ぶのに使うので、キーボードで持ち上げるのはスペースキーだけにする（D-112）
@@ -157,7 +168,8 @@ function sharedKeyOf(
   return keys.size === 1 ? [...keys][0] : undefined;
 }
 
-// 持ち物は、指・マウスなら離した位置にある丸（または未分類の欄）へ、キーボードなら重なっている丸へ移す。
+// D-180：項目は、指（キーボードは動かしている項目の真ん中）のある丸・未分類の欄の、置く位置を決める（chipPlacement）。
+// 相手の欄を over にし、置く位置は data に持たせる。欄の外なら相手なし（離しても移さない、D-58）。
 // 丸を動かしているときは、ほかの丸のうちいちばん近いものと入れ替える（D-98）
 const detectDropArea: CollisionDetection = (args) => {
   if (isCircleId(args.active.id)) {
@@ -168,68 +180,27 @@ const detectDropArea: CollisionDetection = (args) => {
       ),
     });
   }
-  return args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
+  const rect = args.collisionRect;
+  const hit = dropHitAt(
+    args.pointerCoordinates ?? {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    },
+  );
+  if (!hit) return [];
+  return [
+    {
+      id: hit.groupKey === null ? UNGROUPED_DROP_ID : circleId(hit.groupKey),
+      data: { hit },
+    },
+  ];
 };
+
+function hitOf(collisions: Collision[] | null): DropHit | undefined {
+  return (collisions?.[0]?.data as { hit?: DropHit } | undefined)?.hit;
+}
 
 const ARROW_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
-
-/**
- * キーボードの矢印キーで、その向きにあるいちばん近い丸（または未分類の欄）の真ん中へ持ち物を動かす。
- * dnd-kit の並べ替え用の計算は、持ち物自体が置き場所でないと動かないので、ここで決める。
- */
-const dropAreaKeyboardCoordinates: KeyboardCoordinateGetter = (
-  event,
-  {
-    context: {
-      active,
-      collisionRect,
-      droppableRects,
-      droppableContainers,
-      over,
-    },
-  },
-) => {
-  if (!ARROW_KEYS.includes(event.code)) return undefined;
-  event.preventDefault();
-  if (!active || !collisionRect) return undefined;
-
-  const fromX = collisionRect.left + collisionRect.width / 2;
-  const fromY = collisionRect.top + collisionRect.height / 2;
-  let nearest: { x: number; y: number; distance: number } | null = null;
-
-  for (const container of droppableContainers.getEnabled()) {
-    // 今重なっている丸は飛ばして、次の丸へ進む
-    if (container.id === over?.id) continue;
-    const rect = droppableRects.get(container.id);
-    if (!rect) continue;
-
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const ahead =
-      (event.code === "ArrowDown" && y > fromY) ||
-      (event.code === "ArrowUp" && y < fromY) ||
-      (event.code === "ArrowRight" && x > fromX) ||
-      (event.code === "ArrowLeft" && x < fromX);
-    if (!ahead) continue;
-
-    const distance = Math.hypot(x - fromX, y - fromY);
-    if (!nearest || distance < nearest.distance) {
-      nearest = { x, y, distance };
-    }
-  }
-
-  if (!nearest) return undefined;
-  return {
-    x: nearest.x - collisionRect.width / 2,
-    y: nearest.y - collisionRect.height / 2,
-  };
-};
-
-// 丸はほかの丸と並べ替えるので dnd-kit の並べ替え用の計算、持ち物は上の計算を使う
-const groupingKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) =>
-  isCircleId(args.active)
-    ? sortableKeyboardCoordinates(event, args)
-    : dropAreaKeyboardCoordinates(event, args);
 
 type NameDialog = { mode: "add" } | { mode: "rename"; key: string } | null;
 
@@ -250,7 +221,7 @@ type Props = {
 };
 
 // SC-09 グループ整理（F-19）。分類・順番は下書きで、「←」やブラウザの戻るで画面を離れるときにまとめて保存する（D-59・D-113）。
-// チェック・持ち物の追加/削除/並べ替えはここではしない（D-60）
+// 項目の並べ替えもする（D-180）。チェック・持ち物の追加/削除はここではしない（D-60）
 export function GroupingEditor({
   listId,
   initialState,
@@ -299,10 +270,14 @@ export function GroupingEditor({
   // D-58（利用者の指示で変更）：SC-07 の並べ替えと同じく、持ち物のどこをつかんでも動かせる。
   // 丸は中の持ち物と分けるため、0.3秒押してから動かす（D-98）
   const sensors = useDragSensors(
-    groupingKeyboardCoordinates,
+    keyboardCoordinates,
     isCircleId,
     KEYBOARD_CODES,
   );
+  // D-180：項目を動かしている間の置く位置（すき間）と、置いたときの下書き。置く位置が変わらなければ null
+  const [placement, setPlacement] = useState<Placement | null>(null);
+  // 置いたとき・キーボードで次の位置を選ぶときに、描き直しを待たずに今の置く位置を読む
+  const placementRef = useRef<Placement | null>(null);
   // 動かしている持ち物のID、または丸のID
   const [draggingId, setDraggingId] = useState<UniqueIdentifier | null>(null);
   // D-112（利用者の指示）：選んだ持ち物。押すだけで選べ、下書きと同じく画面の中だけに持つ
@@ -355,9 +330,16 @@ export function GroupingEditor({
   );
   const hidesWhenChecked = (item: PackingListItem) =>
     item.is_checked && !repeatKeys.has(draft.assignment[item.id] ?? "");
+  // D-180：下書きの全体の順番で並べる。順番にない持ち物（取り込みの途中など）は最後に出す
+  const itemById = new Map(state.items.map((item) => [item.id, item]));
+  const inOrder = new Set(draft.order);
+  const orderedItems = [
+    ...draft.order.flatMap((id) => itemById.get(id) ?? []),
+    ...state.items.filter((item) => !inOrder.has(item.id)),
+  ];
   const shownItems = showChecked
-    ? state.items
-    : state.items.filter((item) => !hidesWhenChecked(item));
+    ? orderedItems
+    : orderedItems.filter((item) => !hidesWhenChecked(item));
   const checkedCount = state.items.filter(hidesWhenChecked).length;
   // SC-09-2・14：「←」の右のスイッチ。2つとも出すときは、640px未満で上下に重ねる（D-73）
   const hasCollapseSwitch = draft.groups.length > 0;
@@ -500,6 +482,75 @@ export function GroupingEditor({
     );
   }
 
+  // D-180：欄に出している項目のID（今の順番）。置く位置の番号はこの中で数える
+  function shownIdsIn(key: string | null): number[] {
+    return itemsIn(key).map((item) => item.id);
+  }
+
+  // 動かす項目。選んだ項目をつかんだときは選んだ項目をまとめて（今の順番のまま）、そうでなければその1件だけ（D-112）
+  function movingIdsFor(itemId: number): number[] {
+    return selectedIds.has(itemId)
+      ? shownItems
+          .filter((item) => selectedIds.has(item.id))
+          .map((item) => item.id)
+      : [itemId];
+  }
+
+  // 相手の判定（detectDropArea）から、置く位置を決める。欄の外は null、すき間の上は今のまま（keep）
+  function placementFor(
+    itemId: number,
+    collisions: Collision[] | null,
+  ): Placement | null | "keep" {
+    const hit = hitOf(collisions);
+    if (!hit) return null;
+    if ("keep" in hit) return "keep";
+    return placeItems(
+      draft,
+      movingIdsFor(itemId),
+      hit.groupKey,
+      shownIdsIn(hit.groupKey),
+      hit.index,
+    );
+  }
+
+  function showPlacement(next: Placement | null) {
+    if (samePlacement(next, placementRef.current)) return;
+    placementRef.current = next;
+    setPlacement(next);
+  }
+
+  // D-180：キーボードの矢印キー。項目は、その向きにある次の置ける場所（項目の前・行の最後・たたんだ丸など）へ動かす。
+  // 置く位置が今と変わらない場所は飛ばす。丸はほかの丸と並べ替えるので dnd-kit の並べ替え用の計算を使う（D-98）
+  function keyboardCoordinates(
+    ...[event, args]: Parameters<KeyboardCoordinateGetter>
+  ): ReturnType<KeyboardCoordinateGetter> {
+    if (isCircleId(args.active))
+      return sortableKeyboardCoordinates(event, args);
+    if (!ARROW_KEYS.includes(event.code)) return undefined;
+    event.preventDefault();
+    const rect = args.context.collisionRect;
+    if (!rect) return undefined;
+
+    const moving = movingIdsFor(Number(args.active));
+    for (const point of keyboardCandidates(event.code, {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    })) {
+      const hit = dropHitAt(point);
+      if (!hit || "keep" in hit) continue;
+      const next = placeItems(
+        draft,
+        moving,
+        hit.groupKey,
+        shownIdsIn(hit.groupKey),
+        hit.index,
+      );
+      if (samePlacement(next, placementRef.current)) continue;
+      return { x: point.x - rect.width / 2, y: point.y - rect.height / 2 };
+    }
+    return undefined;
+  }
+
   // F-35・D-119：読み直した最新の内容（API-29）を、下書きを残したまま取り込む。
   // 自分が変えたところは残し、変えていないところは最新に合わせる（rebaseDraft）。
   // 「元に戻す」「やり直す」の履歴にも同じ取り込みを行うので、取り込んだ後も開いたときまで戻せる
@@ -594,15 +645,6 @@ export function GroupingEditor({
     );
   }
 
-  // 持ち物を丸（または未分類）へ移す。1件につき1グループまで（D-56）。順番とチェックは変えない（D-60）
-  function moveItemTo(itemId: number, key: string | null) {
-    if (busy) return;
-    changeDraft({
-      ...draft,
-      assignment: { ...draft.assignment, [itemId]: key },
-    });
-  }
-
   // D-98：丸を別の丸の位置へ動かして、グループの順番を変える（下書き）。チェックリストの見出しも同じ順になる
   function moveGroupTo(fromKey: string, toKey: string) {
     if (busy) return;
@@ -612,37 +654,54 @@ export function GroupingEditor({
     changeDraft({ ...draft, groups: arrayMove(draft.groups, from, to) });
   }
 
-  // SC-09-4・6・D-58：持ち物をドラッグして丸（または未分類）に置いたら移す
+  // SC-09-4・6・D-58：持ち物をドラッグして丸（または未分類）に置いたら移す。D-180：置いた位置に入れる
   function handleDragStart(event: DragStartEvent) {
     setDraggingId(event.active.id);
+    showPlacement(null);
+  }
+
+  // D-180：動かしている間は、置く位置にすき間を出す（下書きは離すまで変えない）
+  function handleDragMove({ active, collisions }: DragMoveEvent) {
+    if (isCircleId(active.id)) return;
+    const next = placementFor(Number(active.id), collisions);
+    if (next !== "keep") showPlacement(next);
+  }
+
+  function endDrag() {
+    setDraggingId(null);
+    showPlacement(null);
   }
 
   // 丸の外に置いたとき・Escキーでやめたときは移さず、元の所属・順番のままにする（D-58）
   function handleDragEnd(event: DragEndEvent) {
-    setDraggingId(null);
+    const shown = placementRef.current;
+    endDrag();
     if (!isCircleId(event.active.id) && isTouchTap(event)) {
       // D-112：動かさずに離したときも、押したときと同じく選ぶ・外す
       toggleSelected(Number(event.active.id));
       return;
     }
-    const target = event.over?.data.current as DropData | undefined;
-    if (!target) return;
 
     if (isCircleId(event.active.id)) {
+      const target = event.over?.data.current as DropData | undefined;
       const source = event.active.data.current as DropData | undefined;
-      if (source?.groupKey && target.groupKey) {
+      if (source?.groupKey && target?.groupKey) {
         moveGroupTo(source.groupKey, target.groupKey);
       }
       return;
     }
-    // D-112：選んだ持ち物をつかんで置いたら、選んだ持ち物をまとめて移す。選んでいない持ち物はその1件だけ移す
-    if (selectedIds.has(Number(event.active.id))) {
-      moveSelectedTo(target.groupKey);
-      return;
-    }
-    moveItemTo(Number(event.active.id), target.groupKey);
-    if (target.groupKey !== null && collapsedGroups.has(target.groupKey)) {
-      focusItemChip(Number(event.active.id), target.groupKey);
+    if (busy) return;
+    // 離した位置で決め直す（最後の動きの後にすき間を描き直す前に離したときも、離した位置に置く）
+    const itemId = Number(event.active.id);
+    const found = placementFor(itemId, event.collisions);
+    const placed = found === "keep" ? shown : found;
+    // 置く位置が今と同じ・欄の外なら何も変えない。選んだ項目は選んだまま残す（D-112）
+    if (!placed) return;
+    changeDraft(placed.draft);
+    // D-112：選んだ項目を置いた後は印を外し、続けて別の項目を選べるようにする
+    if (selectedIds.has(itemId)) setSelectedIds(new Set());
+    if (placed.groupKey !== null && collapsedGroups.has(placed.groupKey)) {
+      focusItemChip(itemId, placed.groupKey);
     }
   }
 
@@ -690,15 +749,17 @@ export function GroupingEditor({
     setSelectedIds(new Set());
   }
 
-  // 選んだ持ち物をまとめて移す。1件ずつ移すときと同じく下書きで、順番とチェックは変えない（D-59・D-60）。
+  // SC-09-13：選んだ持ち物を「移し先を選ぶ」からまとめて移す。下書きで、チェックは変えない（D-59・D-60）。
+  // D-180（利用者が選んだ）：移し先のグループの最後に、今の順番のまま入れる。
   // 移した後は印を外し、続けて別の持ち物を選べるようにする（利用者の指示）。
-  // 1件も所属が変わらなかったとき（同じ丸に戻した）は、選んだまま残す
+  // 1件も所属が変わらなかったとき（同じ丸を選んだ）は、何も変えずに選んだまま残す
   function moveSelectedTo(key: string | null, { focus = false } = {}) {
     const ids = selectedItems.map((item) => item.id);
     if (ids.every((id) => (draft.assignment[id] ?? null) === key)) return;
-    const assignment = { ...draft.assignment };
-    for (const id of ids) assignment[id] = key;
-    changeDraft({ ...draft, assignment });
+    const shown = shownIdsIn(key);
+    const placed = placeItems(draft, ids, key, shown, shown.length);
+    if (!placed) return;
+    changeDraft(placed.draft);
     setSelectedIds(new Set());
     // 移し先の一覧から選んだとき・たたんだ丸へ置いたときは、移した持ち物（見えなければ丸）へカーソルを移す
     if (focus || (key !== null && collapsedGroups.has(key))) {
@@ -743,6 +804,7 @@ export function GroupingEditor({
       return next;
     });
     changeDraft({
+      ...draft,
       groups: draft.groups.filter((group) => group.key !== key),
       assignment: Object.fromEntries(
         Object.entries(draft.assignment).map(([itemId, groupKeyValue]) => [
@@ -851,6 +913,8 @@ export function GroupingEditor({
               item_id: item.id,
               group_key: draft.assignment[item.id] ?? null,
             })),
+            // D-180：項目の全体の順番（全有効持ち物。隠したチェック済みも入れる）
+            item_ids: orderedItems.map((item) => item.id),
           },
         },
       );
@@ -895,6 +959,11 @@ export function GroupingEditor({
       ? draft.groups.find((group) => group.key === nameDialog.key)
       : undefined;
   const unclassified = itemsIn(null);
+  // D-180：この欄に出すすき間（置く位置と、大きさを合わせる名前）
+  const gapIn = (key: string | null): ChipGap | null =>
+    placement && placement.groupKey === key && draggingItem
+      ? { index: placement.index, label: draggingItem.name }
+      : null;
   // D-113：一度でも下書きを変えたら「元に戻す」「やり直す」を出す。持ち物を選んでいる間は選んだ操作を出す
   const showHistory =
     !hasSelection && (history.past.length > 0 || history.future.length > 0);
@@ -905,8 +974,10 @@ export function GroupingEditor({
   return (
     <>
       {/* 画面下の表示に、最後の持ち物が隠れないよう余白をとる */}
+      {/* D-180：項目を動かしている間は、すき間を出して並びが変わっても Chrome が画面をずらさないよう、
+          scroll anchoring の基準にしない（SC-07 と同じ。ずらすと指の下の欄が変わり、すき間が行き来する） */}
       <div
-        className={`flex flex-col gap-4 ${footerVisible ? "pb-40" : "pb-8"}`}
+        className={`flex flex-col gap-4 ${footerVisible ? "pb-40" : "pb-8"} ${draggingItem ? "[overflow-anchor:none]" : ""}`}
       >
         {/* SC-09-2・14（D-73、利用者の指示）：「←」と同じ行の右に、表示のスイッチをまとめる。
             行の高さは「←」の丸に固定し、スイッチのまとまりの中央を「←」の中央にそろえる（はみ出す分は上下へ均等に出す）。
@@ -1006,8 +1077,9 @@ export function GroupingEditor({
           collisionDetection={detectDropArea}
           accessibility={{ announcements, screenReaderInstructions }}
           onDragStart={handleDragStart}
+          onDragMove={handleDragMove}
           onDragEnd={handleDragEnd}
-          onDragCancel={() => setDraggingId(null)}
+          onDragCancel={endDrag}
         >
           {/* SC-09-4：丸のグループ。スマホは1列、幅がある画面は同じ幅の2列で並べる（D-73）。位置は保存しない。
               D-98：丸を長押しして動かすと、グループの順番を変えられる */}
@@ -1039,6 +1111,7 @@ export function GroupingEditor({
                   onDelete={() => deleteGroup(group.key)}
                   selection={selectedIds}
                   onSelectItem={toggleSelected}
+                  gap={gapIn(group.key)}
                 />
               ))}
               {/* SC-09-3（利用者の指示）：作ったグループが出る場所の近くで追加できるよう、並びの最後に置く。
@@ -1060,6 +1133,7 @@ export function GroupingEditor({
             disabled={busy}
             selection={selectedIds}
             onSelectItem={toggleSelected}
+            gap={gapIn(null)}
           />
 
           {/* グループは枠そのものを動かし、持ち物だけ名前を重ねて表示する（SC-09-8、利用者の指示）。 */}
@@ -1259,6 +1333,8 @@ type GroupCircleProps = {
   selection: ReadonlySet<number>;
   // 中の持ち物を押したとき（選ぶ・外す）
   onSelectItem: (itemId: number) => void;
+  // D-180：項目を動かしている間の、置く位置のすき間
+  gap: ChipGap | null;
 };
 
 // SC-09-4・5：丸の中にグループ名と件数、中の持ち物。ドラッグして丸の上で離すと移す（D-58）。
@@ -1277,6 +1353,7 @@ function GroupCircle({
   onDelete,
   selection,
   onSelectItem,
+  gap,
 }: GroupCircleProps) {
   const contentId = useId();
   // D-112（利用者の指示）：持ち物を選んでいる間だけ、丸の並べ替え・名前の変更・「…」を止める（押し間違えないように）。
@@ -1328,6 +1405,7 @@ function GroupCircle({
       {...listeners}
       aria-label={name}
       data-group-key={dropKey}
+      {...{ [DROP_KEY_ATTR]: dropKey }}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={`flex min-w-0 touch-manipulation flex-col gap-2 rounded-2xl border-2 bg-white px-4 py-3 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${dropAreaBorder(
         isOver && isItemDrag(active),
@@ -1420,13 +1498,17 @@ function GroupCircle({
           </button>
         </div>
       </div>
-      <div id={contentId} hidden={collapsed || items.length === 0}>
+      <div
+        id={contentId}
+        hidden={collapsed || (items.length === 0 && gap === null)}
+      >
         {!collapsed && (
           <ItemChips
             items={items}
             disabled={disabled}
             selection={selection}
             onSelect={onSelectItem}
+            gap={gap}
           />
         )}
       </div>
@@ -1440,11 +1522,13 @@ function UnclassifiedArea({
   disabled,
   selection,
   onSelectItem,
+  gap,
 }: {
   items: PackingListItem[];
   disabled: boolean;
   selection: ReadonlySet<number>;
   onSelectItem: (itemId: number) => void;
+  gap: ChipGap | null;
 }) {
   const dropData: DropData = { groupKey: null, label: "未分類" };
   const { active, setNodeRef, isOver } = useDroppable({
@@ -1457,6 +1541,7 @@ function UnclassifiedArea({
     <section
       ref={setNodeRef}
       aria-label="未分類"
+      {...{ [DROP_KEY_ATTR]: "" }}
       className={`flex flex-col gap-2 rounded-2xl border-2 border-dashed bg-white px-4 py-3 ${dropAreaBorder(
         isOver && isItemDrag(active),
         "border-line-strong",
@@ -1473,10 +1558,14 @@ function UnclassifiedArea({
         disabled={disabled}
         selection={selection}
         onSelect={onSelectItem}
+        gap={gap}
       />
     </section>
   );
 }
+
+// D-180：置く位置のすき間。index はその欄に出している項目の中の番号（その項目の前）、label は大きさを合わせる名前
+type ChipGap = { index: number; label: string };
 
 // SC-09-7：チェックの印は出さず、持ち物を直接ドラッグして移す。押すと移し先を選べる（利用者の指示）
 function ItemChips({
@@ -1484,11 +1573,13 @@ function ItemChips({
   disabled,
   selection,
   onSelect,
+  gap,
 }: {
   items: PackingListItem[];
   disabled: boolean;
   selection: ReadonlySet<number>;
   onSelect: (itemId: number) => void;
+  gap: ChipGap | null;
 }) {
   // D-112：選んだ持ち物をつかんで動かしている間は、一緒に移るほかの選んだ持ち物も薄くする
   const { active } = useDndContext();
@@ -1497,33 +1588,53 @@ function ItemChips({
     !isCircleId(active.id) &&
     selection.has(Number(active.id));
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && gap === null) return null;
+
+  const chips = items.map((item, index) => (
+    <ItemChip
+      key={item.id}
+      item={item}
+      seq={index}
+      disabled={disabled}
+      selected={selection.has(item.id)}
+      moving={movingSelection && selection.has(item.id)}
+      onSelect={() => onSelect(item.id)}
+    />
+  ));
+  if (gap) {
+    chips.splice(gap.index, 0, <ChipGapMark key="gap" label={gap.label} />);
+  }
 
   // 利用者の指示：スマホの指でつかみやすいよう、持ち物の左右の間をあける。上下は画面を広く使えるよう詰める（D-73）
+  return <ul className="flex flex-wrap gap-x-3 gap-y-2">{chips}</ul>;
+}
+
+// D-180：置く位置を、SC-07 のすき間（D-98）と同じ緑の点線と薄い緑で示す。動かしている項目と同じ名前で大きさをそろえる（名前は見せない）
+function ChipGapMark({ label }: { label: string }) {
   return (
-    <ul className="flex flex-wrap gap-x-3 gap-y-2">
-      {items.map((item) => (
-        <ItemChip
-          key={item.id}
-          item={item}
-          disabled={disabled}
-          selected={selection.has(item.id)}
-          moving={movingSelection && selection.has(item.id)}
-          onSelect={() => onSelect(item.id)}
-        />
-      ))}
-    </ul>
+    <li
+      aria-hidden="true"
+      {...{ [CHIP_GAP_ATTR]: "" }}
+      className="min-w-0 max-w-full"
+    >
+      <span className="block max-w-full rounded-full border-2 border-dashed border-brand/60 bg-brand-soft/70 px-[15px] py-[7px] wrap-break-word text-transparent select-none">
+        {label}
+      </span>
+    </li>
   );
 }
 
 function ItemChip({
   item,
+  seq,
   disabled,
   selected,
   moving,
   onSelect,
 }: {
   item: PackingListItem;
+  // D-180：欄に出している項目の中の番号。置く位置を画面の位置で決めるのに使う（chipPlacement）
+  seq: number;
   disabled: boolean;
   // D-112：選んでいるか
   selected: boolean;
@@ -1535,11 +1646,13 @@ function ItemChip({
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: item.id,
     disabled,
-    attributes: { roleDescription: "グループへ移動できる項目" },
+    attributes: { roleDescription: "並べ替え・グループへ移動できる項目" },
   });
 
   return (
+    // D-180：動かしている項目は、離すまで元の場所に薄く残す（置く位置にはすき間を出す）
     <li
+      {...{ [CHIP_SEQ_ATTR]: seq }}
       className={`min-w-0 max-w-full ${isDragging || moving ? "opacity-40" : ""}`}
     >
       {/* D-58（利用者の指示で変更）：持ち手を出さず、名前のどこからでも動かせる。

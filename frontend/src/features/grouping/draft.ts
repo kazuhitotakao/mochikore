@@ -1,7 +1,7 @@
 import type { GroupCheckMode, GroupingState } from "@/types/api";
 
-// SC-09 グループ整理の下書き（D-59・D-113）。構成・順番・所属と、グループごとのチェックの動き（D-122）を持ち、
-// 画面を離れるときにまとめて保存する
+// SC-09 グループ整理の下書き（D-59・D-113）。構成・順番・所属と、グループごとのチェックの動き（D-122）、
+// 項目の全体の順番（D-180）を持ち、画面を離れるときにまとめて保存する
 
 export type DraftGroup = {
   key: string;
@@ -13,6 +13,8 @@ export type Draft = {
   groups: DraftGroup[];
   // 持ち物ID → 所属するグループの key。null は未分類
   assignment: Record<number, string | null>;
+  // D-180：全有効持ち物のIDを全体の順番で（チェック済みで隠したものも入れる）。丸の中はこれをグループごとに絞って並べる（D-60）
+  order: number[];
 };
 
 // 既存のグループは IDから key を作る。新しいグループは new1・new2…（06_API一覧「キーと削除の意味」）
@@ -34,6 +36,8 @@ export function draftFrom(state: GroupingState): Draft {
         item.group_id === null ? null : groupKey(item.group_id),
       ]),
     ),
+    // API-29 の items は全体の順番（sort_order ASC、id ASC）
+    order: state.items.map((item) => item.id),
   };
 }
 
@@ -53,6 +57,8 @@ export function sameDraft(a: Draft, b: Draft): boolean {
  * - 順番：自分が並べ替えていなければ最新の順番、並べ替えていれば自分の順番（ほかの人が足した分は最後）
  * - 所属：自分が移した持ち物は自分の移し先、そうでなければ最新の所属。足された持ち物は最新の所属で入れ、
  *   消された持ち物は外す。同じ持ち物を2人が別のグループへ移したときは、後から保存する人（自分）が優先になる
+ * - 項目の順番（D-180）：自分が並べ替えていなければ最新の順番、並べ替えていれば自分の順番（ほかの人が足した持ち物は最後、
+ *   消された持ち物は外す）。グループの順番と同じ決め方
  */
 export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
   const baseKeys = new Set(base.groups.map((group) => group.key));
@@ -143,7 +149,27 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
       target === null || resultKeys.has(target) ? target : existing(theirs);
   }
 
-  return { groups, assignment };
+  // 5. 項目の順番
+  const latestIds = new Set(latest.order);
+  const mine = draft.order.filter((id) => latestIds.has(id));
+  const mineIds = new Set(mine);
+  const order = itemsReorderedByMe(draft, base)
+    ? [...mine, ...latest.order.filter((id) => !mineIds.has(id))]
+    : latest.order;
+
+  return { groups, assignment, order };
+}
+
+/**
+ * D-180：自分が項目の順番を変えたか。前の保存済みにもある持ち物の並びが変わっているとき。
+ * 別のグループへ移しただけで全体の順番が変わらなければ、並べ替えたことにしない
+ */
+function itemsReorderedByMe(draft: Draft, base: Draft): boolean {
+  const baseIds = new Set(base.order);
+  const draftIds = new Set(draft.order);
+  const mineOrder = draft.order.filter((id) => baseIds.has(id));
+  const baseOrder = base.order.filter((id) => draftIds.has(id));
+  return mineOrder.join(",") !== baseOrder.join(",");
 }
 
 /**

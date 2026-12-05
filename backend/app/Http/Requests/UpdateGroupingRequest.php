@@ -59,6 +59,11 @@ class UpdateGroupingRequest extends FormRequest
             'assignments.*' => ['bail', 'required', 'array'],
             'assignments.*.item_id' => ['bail', 'required', 'integer:strict', 'min:1', 'distinct:strict'],
             'assignments.*.group_key' => ['bail', 'present', 'nullable', 'string', Rule::in($this->groupKeys())],
+
+            // V-10・D-180：項目の順番。送ったら、削除していない持ち物すべてを新しい順に1回ずつ（API-19 と同じ条件・文）。
+            // 省略したときは順番を変えない（D-180 より前の画面が開いたままでも保存できるように）
+            'item_ids' => ['bail', 'sometimes', 'array', 'list'],
+            'item_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
         ];
     }
 
