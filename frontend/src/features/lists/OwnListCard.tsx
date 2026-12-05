@@ -118,7 +118,7 @@ export function OwnListCard({
   const swipe = useSwipeToDelete({
     container: swipeContainer,
     disabled: !list.is_owner || busy,
-    // D-170：自分で並べた順では、SC-07 と同じく0.1秒押してから動かすと並べ替えにする。
+    // D-170：自分で並べた順では、SC-07 と同じく0.3秒押してから（D-179）動かすと並べ替えにする。
     // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
     dragOnHold: sortable,
     open: swipeOpen,
