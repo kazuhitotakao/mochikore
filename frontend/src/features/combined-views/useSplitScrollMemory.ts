@@ -1,9 +1,12 @@
 "use client";
 
 import { useLayoutEffect, type RefObject } from "react";
+import { restoredPaneTop } from "@/lib/lastScreenMemory";
+import { combinedViewPath } from "./returnPath";
 
 // D-125：分割表示の上下それぞれのスクロール位置（「まとめ表示のID:リストのID」ごと）。
-// アプリを開いている間だけ覚え、ブラウザには保存しない（開き直したら一番上から）
+// アプリを開いている間だけ覚え、ブラウザには保存しない。D-182：ホーム画面から開き直したときだけ、
+// 閉じたときの位置（lib/lastScreenMemory.ts が最後の画面と一緒に覚えた分）から始める
 const positions = new Map<string, number>();
 
 /**
@@ -24,9 +27,10 @@ export function useSplitScrollMemory(
     const areaElement = area.current;
     if (!active || !areaElement) return;
 
+    const listIdOf = (scroller: HTMLElement) =>
+      scroller.closest<HTMLElement>("[data-split-pane]")?.dataset.listId;
     const keyOf = (scroller: HTMLElement) => {
-      const listId =
-        scroller.closest<HTMLElement>("[data-split-pane]")?.dataset.listId;
+      const listId = listIdOf(scroller);
       return listId ? `${viewId}:${listId}` : null;
     };
 
@@ -34,8 +38,15 @@ export function useSplitScrollMemory(
     for (const scroller of areaElement.querySelectorAll<HTMLElement>(
       "[data-split-scroll]",
     )) {
-      const key = keyOf(scroller);
-      const saved = key === null ? undefined : positions.get(key);
+      const listId = listIdOf(scroller);
+      if (!listId) continue;
+      const key = `${viewId}:${listId}`;
+      // D-182：開いてからまだ動かしていないリストは、開き直す前に閉じたときの位置を使う
+      if (!positions.has(key)) {
+        const restored = restoredPaneTop(combinedViewPath(viewId), listId);
+        if (restored !== undefined) positions.set(key, restored);
+      }
+      const saved = positions.get(key);
       if (saved !== undefined) scroller.scrollTop = saved;
     }
 

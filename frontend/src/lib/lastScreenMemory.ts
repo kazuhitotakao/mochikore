@@ -1,0 +1,132 @@
+"use client";
+
+import { writeStored } from "./deviceMemory";
+import { LAST_SCREEN_KEY, RESTORE_KEY, STANDALONE_MEDIA } from "./lastScreen";
+
+// D-182：ホーム画面から開き直したときに戻す、最後の画面とスクロールの位置。開き直した直後の移動は
+// lib/lastScreen.ts の <head> の文、覚える・位置を戻すのは components/LastScreenSync.tsx。
+
+export type LastScreen = {
+  /** パスと、残してよい ? の後ろ（KEPT_PARAMS） */
+  url: string;
+  /** 画面のスクロールの位置 */
+  scrollY: number;
+  /** まとめ表示の分割表示（D-125）の上下それぞれの位置。キーはリストの ID */
+  panes?: Record<string, number>;
+};
+
+// ? の後ろは、画面の形を決める値だけを残す。検索の言葉（公開リストの keyword）などの中身と、
+// 一度だけ出す通知の印（verified・copied など）は覚えない
+const KEPT_PARAMS = new Set([
+  "from",
+  "show_checked",
+  "category",
+  "sort",
+  "page",
+]);
+
+// 覚えない画面。ここにいるときは前に覚えた画面のままにする。トップ（SC-01）・ログインまわりは開き直しても使わず、
+// 招待（SC-19）・限定公開（SC-18）・メールアドレスの変更の確認（SC-13）はリンクの印（token・署名）を URL に持つため
+const NOT_REMEMBERED = [
+  /^\/$/,
+  /^\/(login|register|forgot-password|reset-password|verify-email)(\/|$)/,
+  /^\/(invite|shared)\//,
+  /^\/account\/email$/,
+];
+
+export function isStandalone(): boolean {
+  return (
+    window.matchMedia(STANDALONE_MEDIA).matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+// 忘れた後は、このページを離れるときにも覚え直さない。ログアウト（reloadTo）・なくなった画面からの移動
+// （LastScreenFallback）では、移る間に離れる画面が見えなくなり、その画面を覚えてしまうため
+let forgotten = false;
+
+/** 今の画面を最後の画面として覚える。画面を離れる（アプリを閉じる・ほかのアプリへ移る）ときに呼ぶ */
+export function rememberLastScreen(): void {
+  if (forgotten) return;
+  const { pathname, searchParams } = new URL(window.location.href);
+  if (NOT_REMEMBERED.some((pattern) => pattern.test(pathname))) return;
+
+  const kept = new URLSearchParams();
+  for (const [key, value] of searchParams) {
+    if (KEPT_PARAMS.has(key)) kept.append(key, value);
+  }
+  const search = kept.toString();
+
+  const panes: Record<string, number> = {};
+  for (const scroller of document.querySelectorAll<HTMLElement>(
+    "[data-split-pane] [data-split-scroll]",
+  )) {
+    const listId =
+      scroller.closest<HTMLElement>("[data-split-pane]")?.dataset.listId;
+    if (listId && scroller.scrollTop > 0) {
+      panes[listId] = Math.round(scroller.scrollTop);
+    }
+  }
+
+  const screen: LastScreen = {
+    url: search ? `${pathname}?${search}` : pathname,
+    scrollY: Math.round(window.scrollY),
+    ...(Object.keys(panes).length > 0 && { panes }),
+  };
+  writeStored(LAST_SCREEN_KEY, JSON.stringify(screen));
+}
+
+/** ログイン・ログアウトの区切りで忘れる（同じ端末の別の人が、前の人の画面から始まらないように）。このページではもう覚えない */
+export function forgetLastScreen(): void {
+  forgotten = true;
+  writeStored(LAST_SCREEN_KEY, null);
+}
+
+// 開き直した直後に <head> の文が渡した分。最初に読んだときに sessionStorage から消し、このページを開いている間だけ持つ
+let restored: LastScreen | null | undefined;
+
+/** 開き直した直後なら、戻す画面と位置を返す（そうでなければ null） */
+export function restoredScreen(): LastScreen | null {
+  if (restored !== undefined) return restored;
+  restored = null;
+  try {
+    const raw = window.sessionStorage.getItem(RESTORE_KEY);
+    window.sessionStorage.removeItem(RESTORE_KEY);
+    const value: unknown = raw === null ? null : JSON.parse(raw);
+    if (isLastScreen(value)) restored = value;
+  } catch {
+    // 読めないときは戻さない（一番上から）
+  }
+  return restored;
+}
+
+/** 今の画面が、開き直して戻した画面か */
+export function isRestoredScreen(screen: LastScreen): boolean {
+  return screen.url === window.location.pathname + window.location.search;
+}
+
+/** 開き直して戻したまとめ表示（path）なら、そのリストの分割表示での位置を返す */
+export function restoredPaneTop(
+  path: string,
+  listId: string,
+): number | undefined {
+  const screen = restoredScreen();
+  if (!screen || screen.url.split("?", 1)[0] !== path) return undefined;
+  return screen.panes?.[listId];
+}
+
+function isLastScreen(value: unknown): value is LastScreen {
+  if (typeof value !== "object" || value === null) return false;
+  const { url, scrollY, panes } = value as Record<string, unknown>;
+  return (
+    typeof url === "string" &&
+    typeof scrollY === "number" &&
+    Number.isFinite(scrollY) &&
+    (panes === undefined ||
+      (typeof panes === "object" &&
+        panes !== null &&
+        Object.values(panes).every(
+          (top) => typeof top === "number" && Number.isFinite(top),
+        )))
+  );
+}
