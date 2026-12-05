@@ -244,13 +244,9 @@ export function ListMenu({
     return false;
   }
 
-  // D-95（利用者の指示）：チェック済みを表示しているときだけ、整理画面でもチェック済みを分類できるようにする。
-  // D-94：SC-06・SC-09 から戻ったときも表示を引き継ぐ。表示の切替は画面の中の状態なので、開くときのURLで渡す
-  // D-124：まとめ表示から開いたときは、SC-06・SC-09 から戻った後も「←」でまとめ表示へ戻れるよう、開いた元も渡す
-  const groupingHref = listPagePath(`/lists/${listId}/grouping`, {
-    showChecked,
-    combinedViewId,
-  });
+  // D-94：SC-06 から戻ったときもチェック済みの表示を引き継ぐ。表示の切替は画面の中の状態なので、開くときのURLで渡す
+  // D-124：まとめ表示から開いたときは、SC-06 から戻った後も「←」でまとめ表示へ戻れるよう、開いた元も渡す。
+  // グループ整理（SC-09）は、リスト名の右の「項目を整理」から同じ形で開く（D-184）
   const editHref = listPagePath(`/lists/${listId}/edit`, {
     showChecked,
     combinedViewId,
@@ -556,25 +552,7 @@ export function ListMenu({
                     </AppLink>
                   </li>
                 )}
-                {/* SC-07-4・F-19：押したときだけ整理画面（SC-09）を開く（D-56）。
-                    SC-09 は骨組みがなく出るまで待つので、「リストを編集」と同じリンクにして、メニューを開いたまま
-                    押した行の色を SC-09 が出るまで残す（共通12・D-151。閉じてから移ると、待つ間に何も変わらない）。
-                    並べ替えなどの自動保存の間は、保存が終わる前の内容で整理画面を開かないよう、今までどおり押せないボタンにする */}
-                <li>
-                  {saving ? (
-                    <button type="button" disabled className={MENU_ITEM}>
-                      <MenuLabel icon="group">グループを整理</MenuLabel>
-                    </button>
-                  ) : (
-                    <AppLink
-                      href={groupingHref}
-                      prefetch={false}
-                      className={MENU_ITEM}
-                    >
-                      <MenuLabel icon="group">グループを整理</MenuLabel>
-                    </AppLink>
-                  )}
-                </li>
+                {/* D-184（利用者の指示）：グループ整理（SC-09）は、ここではなくリスト名の右の「項目を整理」から開く */}
                 {/* SC-07-21・D-118：選んだ持ち物を自分の別のリストへコピー・移動する。選ぶ表示は「選んで削除」と同じ */}
                 <li>
                   <button

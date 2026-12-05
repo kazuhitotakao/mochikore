@@ -6,8 +6,11 @@ import { LoadingRows } from "@/components/LoadingRows";
 import {
   combinedViewIdFrom,
   combinedViewPath,
+  listPagePath,
 } from "@/features/combined-views/returnPath";
 import { openingTitleOf } from "@/lib/openingTitle";
+import { OrganizeItemsLink } from "./OrganizeItemsLink";
+import { isShowChecked, SHOW_CHECKED_PARAM } from "./showChecked";
 
 /**
  * D-148：リストの内容（SC-07）を初めて開くとき、中身が届くまでの画面。押した瞬間にこの画面へ切り替わる。
@@ -23,6 +26,7 @@ export function ListLoading() {
     searchParams.get("from") ?? undefined,
   );
   const opening = openingTitleOf(pathname);
+  const listId = /^\/lists\/([1-9][0-9]*)$/.exec(pathname)?.[1];
 
   return (
     <main className="flex flex-1 flex-col py-8" aria-busy="true">
@@ -46,9 +50,25 @@ export function ListLoading() {
           </p>
         </div>
         {opening && (
-          <h1 className="min-w-0 text-2xl font-medium wrap-break-word">
-            {opening.title}
-          </h1>
+          // D-184：リスト名の右の「項目を整理」も同じ位置に出し、リスト名の折り返しを本物の見出しとそろえる。
+          // 中身を待たずに押せる（行き先は SC-07 と同じ URL）
+          <div className="flow-root">
+            {listId && (
+              <div className="float-right ml-3 flex items-center gap-2">
+                <OrganizeItemsLink
+                  href={listPagePath(`/lists/${listId}/grouping`, {
+                    showChecked: isShowChecked(
+                      searchParams.get(SHOW_CHECKED_PARAM) ?? undefined,
+                    ),
+                    combinedViewId,
+                  })}
+                />
+              </div>
+            )}
+            <h1 className="text-2xl font-medium wrap-break-word">
+              {opening.title}
+            </h1>
+          </div>
         )}
         {/* D-173（利用者の指示）：待ちが長いときだけ、項目の場所に薄い線を出す（よく使う項目と同じ形） */}
         <LoadingRows rows={4} listItems />
