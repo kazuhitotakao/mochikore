@@ -5,7 +5,7 @@ import { GroupingScreen } from "@/features/grouping/GroupingScreen";
 import { realtimeConfig } from "@/lib/realtime/config";
 import type { GroupingState } from "@/types/api";
 
-// SC-09 グループ整理（任意）。自分のリストの内容（SC-07）のリスト名の右の「項目を整理」を押したときだけ開く（D-56・D-184）
+// SC-09 グループ整理（任意）。自分のリストの内容（SC-07）の「←」の行の「項目を整理」（「…」の左のアイコン）を押したときだけ開く（D-56・D-184）
 export default async function GroupingPage(
   props: PageProps<"/lists/[listId]/grouping">,
 ) {
