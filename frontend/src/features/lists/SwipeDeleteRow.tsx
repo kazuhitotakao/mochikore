@@ -55,6 +55,7 @@ export function SwipeDeleteRow({
         open={swipe.isOpen}
         offset={swipe.offset}
         longPull={swipe.longPull}
+        swiping={swipe.swiping}
         actions={actions}
         // 操作の前に閉じる（削除に失敗して行が残ったとき・確認で「キャンセル」を押したときに、開いたまま残さない）
         onClose={() => onOpenChange(false)}

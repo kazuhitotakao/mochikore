@@ -293,6 +293,8 @@ export function OwnListCard({
           open={swipe.isOpen}
           offset={swipe.offset}
           longPull={swipe.longPull}
+          swiping={swipe.swiping}
+          radiusClassName={CARD_RADIUS}
           actions={swipeActions}
           // 確認・ダイアログを出す前に閉じる。「キャンセル」を押したときに、開いたまま残さない
           onClose={() => onSwipeOpenChange(false)}

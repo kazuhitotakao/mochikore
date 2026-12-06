@@ -233,8 +233,9 @@ function SortableGroupSection({
         key: "item",
         label: "項目にする",
         icon: "item",
+        // D-190：スワイプのボタンは短く（利用者の指示）。項目の「グループ」と対にする
         swipe: {
-          label: "項目にする",
+          label: "項目",
           ariaLabel: `${title}を項目にする`,
           tone: "brand",
         },

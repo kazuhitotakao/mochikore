@@ -201,6 +201,8 @@ export function CombinedViewCard({
           open={swipe.isOpen}
           offset={swipe.offset}
           longPull={swipe.longPull}
+          swiping={swipe.swiping}
+          radiusClassName={CARD_RADIUS}
           actions={swipeActions}
           onClose={() => onSwipeOpenChange(false)}
         />

@@ -460,7 +460,7 @@ export function PastePreviewList({
                     icon: "item",
                     // D-190：指の端末では「…」を出さず、左スワイプのボタンに並べる（削除は右端、PreviewGroupSection）
                     swipe: {
-                      label: "項目にする",
+                      label: "項目",
                       ariaLabel: `${group.name}を項目にする`,
                       tone: "brand",
                     },
