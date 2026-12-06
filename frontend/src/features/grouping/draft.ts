@@ -1,7 +1,7 @@
 import type { GroupCheckMode, GroupingState } from "@/types/api";
 
 // SC-09 グループ整理の下書き（D-59・D-113）。構成・順番・所属と、グループごとのチェックの動き（D-122）、
-// 項目の全体の順番（D-180）を持ち、画面を離れるときにまとめて保存する
+// 項目の全体の順番（D-180）、消した項目（D-186）を持ち、画面を離れるときにまとめて保存する
 
 export type DraftGroup = {
   key: string;
@@ -15,6 +15,9 @@ export type Draft = {
   assignment: Record<number, string | null>;
   // D-180：全有効持ち物のIDを全体の順番で（チェック済みで隠したものも入れる）。丸の中はこれをグループごとに絞って並べる（D-60）
   order: number[];
+  // D-186：この画面で消した、今ある項目のID（消した順）。所属・順番からは外し、保存（API-30 の deleted_item_ids）で消す。
+  // この画面で足した項目（D-183）を消したときは、所属・順番から外すだけで、ここには入れない
+  deleted: number[];
 };
 
 // D-183：この画面で足した項目（保存前）は、仮のID（負の数）で所属・順番に入れ、今ある項目と同じく動かす・元に戻す。
@@ -49,11 +52,31 @@ export function draftFrom(state: GroupingState): Draft {
     ),
     // API-29 の items は全体の順番（sort_order ASC、id ASC）
     order: state.items.map((item) => item.id),
+    deleted: [],
   };
 }
 
 export function sameDraft(a: Draft, b: Draft): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// D-186：項目を下書きで消す（選んで「削除」・「ここに置くと削除」・丸の「削除」で中の項目ごと）。
+// 今ある項目は deleted に入れて保存で消し、この画面で足した項目（D-183）は所属・順番から外すだけ
+export function withoutItems(draft: Draft, ids: readonly number[]): Draft {
+  const removing = new Set(ids);
+  return {
+    ...draft,
+    assignment: Object.fromEntries(
+      Object.entries(draft.assignment).filter(
+        ([itemId]) => !removing.has(Number(itemId)),
+      ),
+    ),
+    order: draft.order.filter((itemId) => !removing.has(itemId)),
+    deleted: [
+      ...draft.deleted,
+      ...ids.filter((itemId) => !isAddedItem(itemId)),
+    ],
+  };
 }
 
 /**
@@ -72,6 +95,8 @@ export function sameDraft(a: Draft, b: Draft): boolean {
  *   消された持ち物は外す）。グループの順番と同じ決め方
  * - 自分が足した項目（D-183、保存前）：所属は自分の下書きのまま（入れたグループをほかの人が消していたら未分類）。
  *   順番は、自分の下書きですぐ前にあった項目の後ろに入れる
+ * - 自分が消した項目（D-186、保存前）：最新にあれば消したまま（所属・順番に戻さない）。ほかの人もすでに消していたら、もう消さない。
+ *   自分が中の項目ごと消したグループへ、ほかの人が後から入れた項目は消さず、ほかの消えたグループと同じく未分類にする（本人が知らない項目を消さない）
  */
 export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
   const baseKeys = new Set(base.groups.map((group) => group.key));
@@ -140,13 +165,17 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
         ...kept.filter((group) => !latestOrder.has(group.key)),
       ];
 
-  // 4. 所属。最新にある持ち物だけを残す
+  // 4. 所属。最新にある持ち物だけを残す。自分が消した項目は入れない
+  const latestIds = new Set(latest.order);
+  const deleted = draft.deleted.filter((id) => latestIds.has(id));
+  const deletedIds = new Set(deleted);
   const resultKeys = new Set(groups.map((group) => group.key));
   const existing = (key: string | null | undefined): string | null =>
     key != null && resultKeys.has(key) ? key : null;
   const assignment: Record<number, string | null> = {};
   for (const [id, theirs] of Object.entries(latest.assignment)) {
     const itemId = Number(id);
+    if (deletedIds.has(itemId)) continue;
     const mine = draft.assignment[itemId];
     const before = base.assignment[itemId];
     const movedByMe =
@@ -169,14 +198,14 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
   }
 
   // 5. 項目の順番
-  const latestIds = new Set(latest.order);
+  const latestItemOrder = latest.order.filter((id) => !deletedIds.has(id));
   const mine = draft.order.filter((id) => latestIds.has(id) || isAddedItem(id));
   const mineIds = new Set(mine);
   const order = itemsReorderedByMe(draft, base)
-    ? [...mine, ...latest.order.filter((id) => !mineIds.has(id))]
-    : withAddedItems(latest.order, draft.order);
+    ? [...mine, ...latestItemOrder.filter((id) => !mineIds.has(id))]
+    : withAddedItems(latestItemOrder, draft.order);
 
-  return { groups, assignment, order };
+  return { groups, assignment, order, deleted };
 }
 
 /**

@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * API-30 グループ整理の保存（F-19、D-56〜D-61、06_API一覧「グループ整理のAPI仕様」）。
  * グループの作成・名前・チェックの動き（D-122）・順番・削除と、持ち物の所属（group_id）・全体の順番（D-180）を1回で置き換え、
- * グループ整理で足した項目（D-183）を作る。今ある持ち物の名前・チェック・削除日時は書き換えない（D-60）。
+ * グループ整理で足した項目（D-183）を作り、消した項目（D-186）を一時削除する。今ある持ち物の名前・チェックは書き換えない（D-60）。
  */
 class GroupingService
 {
@@ -31,19 +31,20 @@ class GroupingService
      * @param  list<int|string>|null  $itemOrder  D-180：全有効持ち物の新しい順。null（省略）なら順番を変えない。
      *                                            D-183：新しい項目は new_items の key で入れる
      * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems  D-183：グループ整理で足した項目
+     * @param  list<int>  $deletedItemIds  D-186：グループ整理で消した項目（assignments・itemOrder には入れない）
      * @return array<string, int> groups の key と、保存後のグループIDの対応（group_key_map）
      */
-    public function save(User $user, PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder = null, array $newItems = []): array
+    public function save(User $user, PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder = null, array $newItems = [], array $deletedItemIds = []): array
     {
         if ($newItems === []) {
-            return $this->saveLocked($list, $baseRevision, $groups, $assignments, $itemOrder, []);
+            return $this->saveLocked($list, $baseRevision, $groups, $assignments, $itemOrder, [], $deletedItemIds);
         }
 
         // D-97・D-119・D-183：項目が増えるので、操作した本人（所有者か共同編集のメンバー）の1時間の件数に、足した件数を数える
         return $this->additionLimiter->attempt(
             $user->id,
             count($newItems),
-            fn () => $this->saveLocked($list, $baseRevision, $groups, $assignments, $itemOrder, $newItems),
+            fn () => $this->saveLocked($list, $baseRevision, $groups, $assignments, $itemOrder, $newItems, $deletedItemIds),
         );
     }
 
@@ -52,11 +53,12 @@ class GroupingService
      * @param  list<array{item_id: int, group_key: string|null}>  $assignments
      * @param  list<int|string>|null  $itemOrder
      * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems
+     * @param  list<int>  $deletedItemIds
      * @return array<string, int>
      */
-    private function saveLocked(PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder, array $newItems): array
+    private function saveLocked(PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder, array $newItems, array $deletedItemIds): array
     {
-        return DB::transaction(function () use ($list, $baseRevision, $groups, $assignments, $itemOrder, $newItems) {
+        return DB::transaction(function () use ($list, $baseRevision, $groups, $assignments, $itemOrder, $newItems, $deletedItemIds) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // D-59：整理画面を開いた後にリストが変わっていたら上書きしない。応答が届かずに同じ下書きを
@@ -68,12 +70,15 @@ class GroupingService
             $currentGroups = $locked->groups()->orderBy('sort_order')->orderBy('id')->get();
             // 表示順（全体の sort_order ASC、id ASC）で読み、順番が変わったかを比べる
             $currentItems = $locked->items()->orderBy('sort_order')->orderBy('id')->pluck('group_id', 'id');
-            $this->ensureComplete($groups, $assignments, $itemOrder, $newItems, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
-            // D-97・D-183：親リストをロックした後で数えるので、同時に送られても上限を超えない（C-05）
-            if ($newItems !== [] && $currentItems->count() + count($newItems) > PackingListItem::MAX_PER_LIST) {
+            $this->ensureComplete($groups, $assignments, $itemOrder, $newItems, $deletedItemIds, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
+            // D-97・D-183：親リストをロックした後で数えるので、同時に送られても上限を超えない（C-05）。
+            // D-186：同じ保存で消す項目は、残らないので数えない（下書きで消してから足せる）
+            if ($newItems !== [] && $currentItems->count() - count($deletedItemIds) + count($newItems) > PackingListItem::MAX_PER_LIST) {
                 throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');
             }
-            $reordered = $itemOrder !== null && ($newItems !== [] || $itemOrder !== $currentItems->keys()->all());
+            // D-31・D-186：消すだけでは残りの番号を詰めない（SC-07 の削除と同じ）。消した項目を除いた今の順番と比べる
+            $remainingIds = array_values(array_diff($currentItems->keys()->all(), $deletedItemIds));
+            $reordered = $itemOrder !== null && ($newItems !== [] || $itemOrder !== $remainingIds);
 
             $keyToId = [];
             foreach ($groups as $group) {
@@ -81,8 +86,14 @@ class GroupingService
             }
 
             // 28-05：何も変わっていない保存では、revision も更新日時も変えない
-            if (! $reordered && $this->isUnchanged($groups, $assignments, $currentGroups, $currentItems->all(), $keyToId)) {
+            if (! $reordered && $deletedItemIds === [] && $this->isUnchanged($groups, $assignments, $currentGroups, $currentItems->all(), $keyToId)) {
                 return $keyToId;
+            }
+
+            // D-186：消した項目は、SC-07 の削除（API-12・38）と同じく一時削除にし、定期処理で完全に消す（D-35）。
+            // 所属は変えないので、消した後に同じ保存でグループを消しても、DB（ON DELETE SET NULL）が未分類にする
+            if ($deletedItemIds !== []) {
+                $locked->items()->whereKey($deletedItemIds)->delete();
             }
 
             // D-61：送られなかった既存グループは削除する。中の持ち物は、削除済みも含めて
@@ -185,15 +196,17 @@ class GroupingService
      * 所属は、このリストの削除していない持ち物すべてを1件ずつ含むこと。違えば全体を拒否する。
      * 項目の順番（D-180）も、送ったときは同じく全有効持ち物を1件ずつ含むこと（V-10）。
      * D-183：新しい項目を足すときは、項目の順番に新しい項目の key もすべて1件ずつ含むこと。
+     * D-186：消す項目は、このリストの削除していない項目だけ。所属・項目の順番は、消す項目を除いた残りを1件ずつ含むこと。
      *
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups
      * @param  list<array{item_id: int, group_key: string|null}>  $assignments
      * @param  list<int|string>|null  $itemOrder
      * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems
+     * @param  list<int>  $deletedItemIds
      * @param  list<int>  $currentGroupIds
      * @param  list<int>  $activeItemIds
      */
-    private function ensureComplete(array $groups, array $assignments, ?array $itemOrder, array $newItems, array $currentGroupIds, array $activeItemIds): void
+    private function ensureComplete(array $groups, array $assignments, ?array $itemOrder, array $newItems, array $deletedItemIds, array $currentGroupIds, array $activeItemIds): void
     {
         $errors = [];
         foreach ($groups as $index => $group) {
@@ -201,6 +214,12 @@ class GroupingService
                 $errors["groups.{$index}.id"] = [__('validation.grouping.reload')];
             }
         }
+
+        // 別の端末ですでに消した項目・ほかのリストの項目は、読み直してもらう
+        if (array_diff($deletedItemIds, $activeItemIds) !== []) {
+            $errors['deleted_item_ids'] = [__('validation.grouping.reload')];
+        }
+        $activeItemIds = array_values(array_diff($activeItemIds, $deletedItemIds));
 
         $sentItemIds = array_column($assignments, 'item_id');
         sort($sentItemIds);

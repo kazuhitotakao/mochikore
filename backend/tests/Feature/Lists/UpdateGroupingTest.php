@@ -458,6 +458,150 @@ class UpdateGroupingTest extends ListApiTestCase
     }
 
     /**
+     * D-186：消した項目は所属・順番に入れないので、その項目を除いた所属を作る。
+     *
+     * @param  array<string, string|null>  $groupKeys
+     * @return list<array{item_id: int, group_key: string|null}>
+     */
+    private function assignmentsWithout(array $groupKeys, string ...$deleted): array
+    {
+        $deletedIds = array_map(fn (string $name) => $this->items[$name]->id, $deleted);
+
+        return array_values(array_filter(
+            $this->assignments($groupKeys),
+            fn (array $assignment) => ! in_array($assignment['item_id'], $deletedIds, true),
+        ));
+    }
+
+    public function test_消した項目を一時削除し、残りの所属と一緒に保存する(): void
+    {
+        // D-186：グループ整理で消した項目。SC-07 の削除と同じく一時削除にし（D-35）、消すだけでは残りの番号を詰めない（D-31）
+        $group = PackingListGroup::factory()->for($this->list)->create(['name' => '洗面', 'sort_order' => 0]);
+        $this->items['B']->forceFill(['group_id' => $group->id])->save();
+
+        $this->save([
+            'base_revision' => 5,
+            'groups' => [['key' => 'g', 'id' => $group->id, 'name' => '洗面']],
+            'assignments' => $this->assignmentsWithout(['C' => 'g'], 'B'),
+            'deleted_item_ids' => [$this->items['B']->id],
+            'item_ids' => [$this->items['A']->id, $this->items['C']->id],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.grouping_revision', 6)
+            ->assertJsonPath('data.items.*.name', ['A', 'C'])
+            ->assertJsonPath('data.items.*.sort_order', [1, 3])
+            ->assertJsonPath('data.items.*.group_id', [null, $group->id]);
+
+        $deleted = PackingListItem::withTrashed()->find($this->items['B']->id);
+        $this->assertTrue($deleted->trashed());
+        // 所属・番号・チェックは消したときのまま（定期処理で完全に消す）
+        $this->assertSame($group->id, $deleted->group_id);
+        $this->assertSame(2, $deleted->sort_order);
+        $this->assertTrue($this->list->fresh()->updated_at->isAfter(now()->subMinute()));
+        // 消しても追加の回数は変わらない（D-97）
+        $this->assertSame(0, $this->itemAdditions($this->user));
+    }
+
+    public function test_消して並べ替えたら、残りを1から振り直し、消した項目の番号を空にする(): void
+    {
+        $this->save([
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => $this->assignmentsWithout([], 'A'),
+            'deleted_item_ids' => [$this->items['A']->id],
+            'item_ids' => [$this->items['C']->id, $this->items['B']->id],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.items.*.name', ['C', 'B'])
+            ->assertJsonPath('data.items.*.sort_order', [1, 2]);
+
+        $this->assertNull(PackingListItem::withTrashed()->find($this->items['A']->id)->sort_order);
+    }
+
+    public function test_項目を消すだけでも保存し、グループと一緒に消せる(): void
+    {
+        // 順番（item_ids）を送らなくても消せる。消した項目が入っていたグループを同じ保存で消すと、DB が未分類にする
+        $group = PackingListGroup::factory()->for($this->list)->create(['name' => '洗面', 'sort_order' => 0]);
+        $this->items['C']->forceFill(['group_id' => $group->id])->save();
+        $before = $this->list->fresh()->updated_at->toJSON();
+
+        $this->save([
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => $this->assignmentsWithout([], 'C'),
+            'deleted_item_ids' => [$this->items['C']->id],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.grouping_revision', 6)
+            ->assertJsonPath('data.items.*.name', ['A', 'B']);
+
+        $this->assertNotSame($before, $this->list->fresh()->updated_at->toJSON());
+        $this->assertSame(0, $this->list->groups()->count());
+        $deleted = PackingListItem::withTrashed()->find($this->items['C']->id);
+        $this->assertTrue($deleted->trashed());
+        $this->assertNull($deleted->group_id);
+    }
+
+    public function test_同じ保存で消す項目は、安全上限に数えない(): void
+    {
+        // D-97・D-186：削除していない項目が2,000件のリストでも、1件消せば1件足せる
+        $this->fillItems($this->list, 1997);
+        $ids = $this->list->items()->orderBy('sort_order')->orderBy('id')->pluck('id')->all();
+        $body = fn (array $deleted) => [
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => array_values(array_map(
+                fn (int $id) => ['item_id' => $id, 'group_key' => null],
+                array_diff($ids, $deleted),
+            )),
+            'deleted_item_ids' => $deleted,
+            'new_items' => [['key' => 'n1', 'name' => '傘', 'group_key' => null]],
+            'item_ids' => [...array_values(array_diff($ids, $deleted)), 'n1'],
+        ];
+
+        $this->save($body([]))
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'item_limit_reached');
+        $this->assertSame(2000, $this->list->items()->count());
+
+        $this->save($body([$ids[0]]))->assertOk();
+        $this->assertSame(2000, $this->list->items()->count());
+        $this->assertSame(1, PackingListItem::onlyTrashed()->where('packing_list_id', $this->list->id)->count());
+        $this->assertSame(1, $this->itemAdditions($this->user));
+    }
+
+    public function test_共同編集のメンバーも項目を消せる(): void
+    {
+        // D-119：中身の操作（editContents）なので、メンバーも消せる
+        $member = User::factory()->create();
+        $this->list->members()->create(['user_id' => $member->id]);
+
+        $this->actingAsUser($member)->putJson("/api/lists/{$this->list->id}/grouping", [
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => $this->assignmentsWithout([], 'B'),
+            'deleted_item_ids' => [$this->items['B']->id],
+        ])->assertOk()->assertJsonPath('data.items.*.name', ['A', 'C']);
+
+        $this->assertTrue(PackingListItem::withTrashed()->find($this->items['B']->id)->trashed());
+    }
+
+    public function test_古いrevisionで項目を消そうとしたら409で、何も消さない(): void
+    {
+        // 別の端末の変更で revision が進んでいたら上書きしない（共同編集では最新を取り込んでから送り直す、D-119）
+        $this->list->forceFill(['grouping_revision' => 6])->save();
+
+        $this->save([
+            'base_revision' => 5,
+            'groups' => [],
+            'assignments' => $this->assignmentsWithout([], 'B'),
+            'deleted_item_ids' => [$this->items['B']->id],
+        ])->assertStatus(409)->assertJsonPath('code', 'grouping_conflict');
+
+        $this->assertSame(3, $this->list->items()->count());
+    }
+
+    /**
      * @return array<string, array{\Closure(self): array<string, mixed>, string}>
      */
     public static function invalidBodies(): array
@@ -511,6 +655,15 @@ class UpdateGroupingTest extends ListApiTestCase
             '順番に足した項目のkeyがない' => [fn (self $t) => ['new_items' => [['key' => 'n1', 'name' => 'X', 'group_key' => null]], 'item_ids' => $t->ids()], self::REORDER],
             '順番に知らないkey' => [fn (self $t) => ['item_ids' => [...$t->ids(), 'n1']], self::REORDER],
             '順番の足した項目のkeyの重複' => [fn (self $t) => ['new_items' => [['key' => 'n1', 'name' => 'X', 'group_key' => null]], 'item_ids' => [...$t->ids(), 'n1', 'n1']], self::REORDER],
+            // D-186：消す項目は、このリストの削除していない項目のIDを重複なく。所属・順番には入れない
+            '消す項目が配列でない' => [fn (self $t) => ['deleted_item_ids' => $t->items['A']->id], self::RELOAD],
+            '消す項目のIDが文字列' => [fn (self $t) => ['assignments' => $t->assignmentsWithout([], 'A'), 'deleted_item_ids' => [(string) $t->items['A']->id]], self::RELOAD],
+            '消す項目のIDが0' => [fn (self $t) => ['deleted_item_ids' => [0]], self::RELOAD],
+            '消す項目の重複' => [fn (self $t) => ['assignments' => $t->assignmentsWithout([], 'A'), 'deleted_item_ids' => [$t->items['A']->id, $t->items['A']->id]], self::RELOAD],
+            '消す項目がほかのリストの項目' => [fn (self $t) => ['deleted_item_ids' => [PackingListItem::factory()->create()->id]], self::RELOAD],
+            '消す項目が削除済み' => [fn (self $t) => ['deleted_item_ids' => [PackingListItem::factory()->for($t->list)->create(['deleted_at' => now()])->id]], self::RELOAD],
+            '消す項目が所属にもある' => [fn (self $t) => ['deleted_item_ids' => [$t->items['A']->id]], self::RELOAD],
+            '消す項目が順番にもある' => [fn (self $t) => ['assignments' => $t->assignmentsWithout([], 'A'), 'deleted_item_ids' => [$t->items['A']->id], 'item_ids' => $t->ids()], self::REORDER],
         ];
     }
 
