@@ -283,7 +283,7 @@ export function CollaborationDialog({
                           type="button"
                           disabled={sending}
                           onClick={() => setConfirmingId(null)}
-                          className="tap-target text-link"
+                          className="btn-outline btn-sm tap-target"
                         >
                           キャンセル
                         </button>
@@ -291,7 +291,7 @@ export function CollaborationDialog({
                           type="button"
                           disabled={sending}
                           onClick={() => void removeMember(member.id)}
-                          className="tap-target text-danger underline underline-offset-4 press-text disabled:opacity-50"
+                          className="btn-danger btn-sm tap-target"
                         >
                           外す
                         </button>
@@ -305,7 +305,7 @@ export function CollaborationDialog({
                           setError(null);
                           setConfirmingId(member.id);
                         }}
-                        className="tap-target text-danger underline underline-offset-4 press-text disabled:opacity-50"
+                        className="shrink-0 btn-danger-outline btn-sm tap-target"
                       >
                         外す
                       </button>
@@ -371,8 +371,8 @@ export function CollaborationDialog({
               type="button"
               onClick={() => void stopLink()}
               disabled={sending}
-              // 送ったリンクが使えなくなる操作なので、「リンクで共有」と同じ赤い文字のボタンにする
-              className="tap-target text-danger underline underline-offset-4 press-text disabled:opacity-50"
+              // 送ったリンクが使えなくなる操作なので、「リンクで共有」と同じ赤い枠のボタンにする（D-191）
+              className="btn-danger-outline"
             >
               リンクを止める
             </button>

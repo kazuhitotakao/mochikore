@@ -90,13 +90,9 @@ export function EmailVerificationLink({ link }: Props) {
 // 元の画面を閉じた人のための入口。ログイン済みのブラウザならそのまま、未ログインなら SC-02 を通って進む
 function ClosedOriginal({ href, label }: { href: string; label: string }) {
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <p className="text-muted">元の画面を閉じた場合は</p>
-      <AppLink
-        href={href}
-        prefetch={false}
-        className="self-start text-link tap-target"
-      >
+    <div className="flex flex-col gap-2">
+      <p className="text-sm text-muted">元の画面を閉じた場合は</p>
+      <AppLink href={href} prefetch={false} className="self-start btn-outline">
         {label}
       </AppLink>
     </div>

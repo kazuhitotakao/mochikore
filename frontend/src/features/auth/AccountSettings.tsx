@@ -84,7 +84,7 @@ export function AccountSettings({
           <AppLink
             href="/account/email"
             prefetch={false}
-            className="mt-1 self-start text-sm text-link tap-target"
+            className="mt-1 self-start btn-outline btn-sm tap-target"
           >
             確認メールの案内を開く
           </AppLink>

@@ -27,18 +27,18 @@ export function SaveFailedNotice({
       <p id={id} role="alert" className="text-sm text-danger">
         {error}
       </p>
-      <div className="flex gap-6">
+      <div className="flex flex-wrap gap-3">
         <button
           type="button"
           onClick={onRetry}
-          className="tap-target text-sm text-link"
+          className="btn-outline btn-sm tap-target"
         >
           {retryLabel}
         </button>
         <button
           type="button"
           onClick={onDiscard}
-          className="tap-target text-sm text-muted underline underline-offset-[0.2em] press-text"
+          className="btn-outline btn-sm tap-target"
         >
           取り消す
         </button>

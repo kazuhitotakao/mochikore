@@ -77,9 +77,12 @@ export function ResetPasswordForm({ token, email }: Props) {
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
       {formError?.kind === "link_invalid" && (
         // SC-15-5：422 link_invalid のときだけ、メールの送り直しを案内する
-        <div role="alert" className="text-danger">
+        <div role="alert" className="flex flex-col gap-2 text-danger">
           <p>リンクの有効期限が切れているか、すでに使われています。</p>
-          <AppLink href="/forgot-password" className="text-link tap-target">
+          <AppLink
+            href="/forgot-password"
+            className="self-start btn-outline btn-sm tap-target"
+          >
             再設定メールを送り直す
           </AppLink>
         </div>

@@ -31,7 +31,7 @@ export default async function ResetPasswordPage(
           {/* リンクが使えないときは、エラーの近くでメールの送り直しを案内する（利用者の指示、SC-15-5と同じ文言） */}
           <AppLink
             href="/forgot-password"
-            className="self-start text-link tap-target"
+            className="self-start btn-outline btn-sm tap-target"
           >
             再設定メールを送り直す
           </AppLink>

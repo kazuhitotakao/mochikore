@@ -104,12 +104,12 @@ export function DeleteAccountDialog() {
   }
 
   return (
-    // SC-12-7：目立たないよう、ログアウトの下に文字だけで置く
-    <div className="flex justify-center">
+    // SC-12-7：ログアウトの下に、同じ幅の赤い枠のボタンで置く（D-191）
+    <div className="flex flex-col">
       <button
         type="button"
         onClick={start}
-        className="text-danger underline underline-offset-4 press-text tap-target"
+        className="btn-danger-outline w-full"
       >
         アカウントを削除
       </button>

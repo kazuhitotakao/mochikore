@@ -316,7 +316,7 @@ export function PasteItemsDialog({
             onClick={onPasteAsOne}
             disabled={sending}
             // 一覧がないとき（全部外した）も、下のボタンの位置を変えない
-            className="tap-target mt-auto self-start text-link text-sm"
+            className="mt-auto self-start btn-outline btn-sm tap-target"
           >
             分けずに1件として貼る
           </button>

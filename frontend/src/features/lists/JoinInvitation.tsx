@@ -110,11 +110,7 @@ export function JoinInvitation({ token, invitation, displayName }: Props) {
             {sending ? "参加中…" : "参加する"}
           </button>
         )}
-        <AppLink
-          href="/lists"
-          prefetch={false}
-          className="text-link tap-target"
-        >
+        <AppLink href="/lists" prefetch={false} className="btn-outline">
           {full ? "自分のリスト一覧へ" : "参加しない"}
         </AppLink>
       </div>
