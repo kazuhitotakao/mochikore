@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon, type IconName } from "@/components/Icon";
 import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
+import { focusReopenedMenu, useInputModality } from "@/components/menuFocus";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
@@ -157,7 +158,10 @@ export function ListMenu({
   const [menuPage, setMenuPage] = useState<MenuPage>("main");
   const menuContainer = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // D-189：開き直したときのカーソルを、メニューそのものに置けるようにする（focusReopenedMenu）
+  const menuPanel = useRef<HTMLDivElement>(null);
   useDismiss(menuContainer, menuOpen, closeMenu);
+  useInputModality();
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -187,14 +191,18 @@ export function ListMenu({
 
   // 確認（子の ConfirmDialog）が閉じてから項目へカーソルを移す。子の effect が先に動くので、
   // 確認を開いている間（後ろの画面を操作できない間）に移そうとして失敗することはない。
-  // D-169：メニューの中身を切り替えたときも、押したボタンが消えるので、切り替えた先の項目へ移す
+  // D-169：メニューの中身を切り替えたときも、押したボタンが消えるので、切り替えた先の項目へ移す。
+  // D-189：項目へ移すのはキーボードで操作していたときだけ。指・マウスではメニューそのものに置き、枠の線を出さない
   useEffect(() => {
     const item = focusAfterReopen.current;
     if (!menuOpen || !item) return;
     focusAfterReopen.current = null;
-    menuContainer.current
-      ?.querySelector<HTMLElement>(`[data-menu-item="${item}"]`)
-      ?.focus();
+    focusReopenedMenu(
+      menuPanel.current,
+      menuPanel.current?.querySelector<HTMLElement>(
+        `[data-menu-item="${item}"]`,
+      ),
+    );
   }, [menuOpen, menuPage]);
 
   useEffect(() => {
@@ -534,8 +542,10 @@ export function ListMenu({
           一覧の上の「チェック済みを表示」（前面に出している）より手前に重ねる */}
       {menuOpen && (
         <div
+          ref={menuPanel}
           id={menuId}
-          className="absolute right-0 z-30 mt-1 flex max-h-[calc(100dvh-6rem)] w-72 flex-col overflow-y-auto overscroll-contain menu py-1"
+          tabIndex={-1}
+          className="absolute right-0 z-30 mt-1 flex max-h-[calc(100dvh-6rem)] w-72 flex-col overflow-y-auto overscroll-contain menu py-1 outline-none"
         >
           {menuPage === "share" && isOwner ? (
             sharePage

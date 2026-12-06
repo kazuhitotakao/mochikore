@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
+import { focusReopenedMenu, useInputModality } from "./menuFocus";
 import { useDismiss } from "./useDismiss";
 import { useMenuPlacement } from "./useMenuPlacement";
 
@@ -54,6 +55,7 @@ export function RowMenu({
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
   useDismiss(container, open, close);
   useMenuPlacement(open, menu, container);
+  useInputModality();
   // 最後に選んだ項目。「…」を押して開いたときは使わず、親が開き直したときだけカーソルを戻す
   const reopenFocusKey = useRef<string | null>(null);
 
@@ -62,11 +64,15 @@ export function RowMenu({
     const key = reopenFocusKey.current;
     reopenFocusKey.current = null;
     if (key === null) return;
-    // 確認（ConfirmDialog）は自分の effect で閉じ、閉じるときに開く前の場所へカーソルを戻そうとするので、その後で移す
+    // 確認（ConfirmDialog）は自分の effect で閉じ、閉じるときに開く前の場所へカーソルを戻そうとするので、その後で移す。
+    // D-189：項目へ移すのはキーボードで操作していたときだけ。指・マウスではメニューそのものに置き、枠の線を出さない
     const frame = requestAnimationFrame(() => {
-      menu.current
-        ?.querySelector<HTMLElement>(`[data-row-menu-item="${key}"]`)
-        ?.focus();
+      focusReopenedMenu(
+        menu.current,
+        menu.current?.querySelector<HTMLElement>(
+          `[data-row-menu-item="${key}"]`,
+        ),
+      );
     });
     return () => cancelAnimationFrame(frame);
   }, [open]);
@@ -94,7 +100,8 @@ export function RowMenu({
         <ul
           ref={menu}
           id={menuId}
-          className="absolute right-0 z-10 mt-1 w-64 menu py-1 font-normal data-up:bottom-full data-up:mt-0 data-up:mb-1"
+          tabIndex={-1}
+          className="absolute right-0 z-10 mt-1 w-64 menu py-1 font-normal outline-none data-up:bottom-full data-up:mt-0 data-up:mb-1"
         >
           {items.map((item) => (
             <li key={item.key}>
