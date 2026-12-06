@@ -250,8 +250,23 @@ export function OwnListCard({
             data-card-link
             className={`flex flex-col gap-1 px-4 py-3 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
-            <span className="pr-8 font-medium wrap-break-word">
-              {list.title}
+            {/* D-187（利用者が案から選んだ）：iPhone のリマインダーの一覧のように、リスト名の右（「…」の左）に未チェックの数だけを出す。
+                項目がないリスト・全部チェック済みのリストには出さない。数字だけでは読み上げで分からないので、言葉は読み上げとマウスで出す */}
+            <span className="flex items-start gap-3 pr-8">
+              <span className="min-w-0 flex-1 font-medium wrap-break-word">
+                {list.title}
+              </span>
+              {list.unchecked_items_count > 0 && (
+                <span
+                  title={`未チェック ${list.unchecked_items_count}件`}
+                  className="shrink-0 text-muted tabular-nums"
+                >
+                  <span aria-hidden="true">{list.unchecked_items_count}</span>
+                  <span className="sr-only">
+                    {`未チェック ${list.unchecked_items_count}件`}
+                  </span>
+                </span>
+              )}
             </span>
             {list.description && (
               <span className="truncate pr-8 text-sm text-muted">
@@ -259,7 +274,7 @@ export function OwnListCard({
               </span>
             )}
             <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-              {/* 利用者の指示で、持ち物の件数は出さない（D-63） */}
+              {/* 利用者の指示で、全体の件数は出さない（D-63）。未チェックの数はリスト名の右（D-187） */}
               <span className="tag">{list.category.name}</span>
               {/* D-73（利用者の指示）：SC-07と同じく、公開しているリストにだけ「公開中」を付ける */}
               {list.is_public && <PublicBadge />}

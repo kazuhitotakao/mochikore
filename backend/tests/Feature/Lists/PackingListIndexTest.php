@@ -35,6 +35,8 @@ class PackingListIndexTest extends ListApiTestCase
             'description' => 'メモ',
             'category' => ['id' => $this->categoryId('買い物'), 'name' => '買い物'],
             'items_count' => 0,
+            // D-187：未チェックの数
+            'unchecked_items_count' => 0,
             'is_public' => true,
             // D-119：自分のリストで、共同編集のメンバーはいない
             'is_owner' => true,
@@ -60,6 +62,41 @@ class PackingListIndexTest extends ListApiTestCase
         $this->actingAsUser($user)->getJson('/api/lists')
             ->assertOk()
             ->assertJsonPath('data.0.items_count', 2);
+    }
+
+    public function test_未チェックの数は削除済みとチェック済みを数えない(): void
+    {
+        // D-187：カードの右に出す未チェックの数。項目がないリスト・全部チェック済みのリストは0
+        $user = User::factory()->create();
+        $list = PackingList::factory()->for($user)->create(['updated_at' => now()]);
+        PackingListItem::factory()->count(3)->for($list)->create();
+        PackingListItem::factory()->count(2)->for($list)->create(['is_checked' => true]);
+        PackingListItem::factory()->for($list)->create(['deleted_at' => now()]);
+        $allChecked = PackingList::factory()->for($user)->create(['updated_at' => now()->subDay()]);
+        PackingListItem::factory()->for($allChecked)->create(['is_checked' => true]);
+        $empty = PackingList::factory()->for($user)->create(['updated_at' => now()->subDays(2)]);
+
+        $response = $this->actingAsUser($user)->getJson('/api/lists')->assertOk();
+
+        $this->assertSame([$list->id, $allChecked->id, $empty->id], array_column($response->json('data'), 'id'));
+        $this->assertSame([5, 1, 0], array_column($response->json('data'), 'items_count'));
+        $this->assertSame([3, 0, 0], array_column($response->json('data'), 'unchecked_items_count'));
+    }
+
+    public function test_参加しているリストも未チェックの数を返す(): void
+    {
+        // D-187・D-119：共同編集のメンバーにも、所有者と同じ数を返す
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $list = PackingList::factory()->for($owner)->create();
+        $list->members()->create(['user_id' => $member->id]);
+        PackingListItem::factory()->count(2)->for($list)->create();
+        PackingListItem::factory()->for($list)->create(['is_checked' => true]);
+
+        $this->actingAsUser($member)->getJson('/api/lists')
+            ->assertOk()
+            ->assertJsonPath('data.0.is_owner', false)
+            ->assertJsonPath('data.0.unchecked_items_count', 2);
     }
 
     public function test_リストがなければ空の配列を返す(): void

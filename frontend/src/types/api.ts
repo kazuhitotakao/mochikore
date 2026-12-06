@@ -42,6 +42,8 @@ export type PackingListSummary = {
   description: string | null;
   category: CategorySummary;
   items_count: number;
+  // D-187：カードの右に出す未チェックの数（削除済みは数えない）
+  unchecked_items_count: number;
   is_public: boolean;
   // D-119：共同編集で参加しているリストも並ぶ。is_owner は自分が所有者か、member_count は所有者を除くメンバーの数
   is_owner: boolean;
