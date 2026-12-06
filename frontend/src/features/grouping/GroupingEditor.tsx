@@ -79,6 +79,7 @@ import {
   CHIP_SEQ_ATTR,
   DROP_KEY_ATTR,
   dropHitAt,
+  NEW_GROUP_DROP_ATTR,
   keyboardCandidates,
   placeItems,
   samePlacement,
@@ -116,6 +117,8 @@ const NOTICE_DURATION_MS = 5000;
 
 // 未分類の欄を表す、ドラッグの置き場所のID
 const UNGROUPED_DROP_ID = "ungrouped";
+// D-185：「＋ グループを追加」を表す、ドラッグの置き場所のID
+const NEW_GROUP_DROP_ID = "new-group";
 
 // D-97：1つのリストに入れられる項目（削除していないもの）の安全上限。D-183 で足すときに先に確かめる
 const MAX_ITEMS_PER_LIST = 2000;
@@ -133,8 +136,9 @@ function addedItem(id: number, name: string): PackingListItem {
   };
 }
 
-// 丸と未分類の欄に持たせる、置いたときの移し先（groupKey が null なら未分類）
-type DropData = { groupKey: string | null; label: string };
+// 丸と未分類の欄に持たせる、置いたときの移し先（groupKey が null なら未分類）。
+// newGroup は「＋ グループを追加」（新しいグループを作って入れる、D-185）
+type DropData = { groupKey: string | null; label: string; newGroup?: true };
 
 // D-98：丸もドラッグして順番を変えるので、持ち物のID（数）と分けた文字のIDにする
 const CIRCLE_PREFIX = "circle-";
@@ -221,12 +225,13 @@ const detectDropArea: CollisionDetection = (args) => {
     },
   );
   if (!hit) return [];
-  return [
-    {
-      id: hit.groupKey === null ? UNGROUPED_DROP_ID : circleId(hit.groupKey),
-      data: { hit },
-    },
-  ];
+  const id =
+    "newGroup" in hit
+      ? NEW_GROUP_DROP_ID
+      : hit.groupKey === null
+        ? UNGROUPED_DROP_ID
+        : circleId(hit.groupKey);
+  return [{ id, data: { hit } }];
 };
 
 function hitOf(collisions: Collision[] | null): DropHit | undefined {
@@ -235,7 +240,9 @@ function hitOf(collisions: Collision[] | null): DropHit | undefined {
 
 const ARROW_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 
-type NameDialog = { mode: "add" } | { mode: "rename"; key: string } | null;
+// D-185：項目を「＋ グループを追加」で離して開いたときは、作ったグループへ入れる項目（itemIds）を持つ
+type NameDialog =
+  { mode: "add"; itemIds?: number[] } | { mode: "rename"; key: string } | null;
 
 // D-113（利用者の指示）：この画面を開いたときまで何回でも戻せ、戻した分は「やり直す」で進められるよう、
 // 下書きを変えるたびに前の下書きを積む。戻した後に新しく変えたら、進める分は捨てる
@@ -551,7 +558,8 @@ export function GroupingEditor({
     collisions: Collision[] | null,
   ): Placement | null | "keep" {
     const hit = hitOf(collisions);
-    if (!hit) return null;
+    // 「＋ グループを追加」の上では、どの欄にもすき間を出さない（D-185）
+    if (!hit || "newGroup" in hit) return null;
     if ("keep" in hit) return "keep";
     return placeItems(
       draft,
@@ -581,12 +589,19 @@ export function GroupingEditor({
     if (!rect) return undefined;
 
     const moving = movingIdsFor(Number(args.active));
-    for (const point of keyboardCandidates(event.code, {
+    const center = {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
-    })) {
+    };
+    const from = dropHitAt(center);
+    for (const point of keyboardCandidates(event.code, center)) {
       const hit = dropHitAt(point);
       if (!hit || "keep" in hit) continue;
+      // D-185：「＋ グループを追加」も置ける場所の1つにする（今そこにいるときは飛ばす）
+      if ("newGroup" in hit) {
+        if (from && "newGroup" in from) continue;
+        return { x: point.x - rect.width / 2, y: point.y - rect.height / 2 };
+      }
       const next = placeItems(
         draft,
         moving,
@@ -753,8 +768,16 @@ export function GroupingEditor({
       return;
     }
     if (busy) return;
-    // 離した位置で決め直す（最後の動きの後にすき間を描き直す前に離したときも、離した位置に置く）
     const itemId = Number(event.active.id);
+    // D-185（利用者の指示）：「＋ グループを追加」で離したら、名前を決めて新しいグループを作り、そこへ入れる
+    const hit = hitOf(event.collisions);
+    if (hit && "newGroup" in hit) {
+      if (draft.groups.length < MAX_GROUPS) {
+        setNameDialog({ mode: "add", itemIds: movingIdsFor(itemId) });
+      }
+      return;
+    }
+    // 離した位置で決め直す（最後の動きの後にすき間を描き直す前に離したときも、離した位置に置く）
     const found = placementFor(itemId, event.collisions);
     const placed = found === "keep" ? shown : found;
     // 置く位置が今と同じ・欄の外なら何も変えない。選んだ項目は選んだまま残す（D-112）
@@ -778,16 +801,24 @@ export function GroupingEditor({
       : name;
   };
   const labelOf = (data: unknown) => (data as DropData | undefined)?.label;
+  const isNewGroup = (data: unknown) =>
+    (data as DropData | undefined)?.newGroup === true;
   const announcements: Announcements = {
     onDragStart: ({ active }) => `${nameOf(active.id)}を持ち上げました。`,
     onDragOver: ({ active, over }) => {
       if (!over) return undefined;
+      if (isNewGroup(over.data.current)) {
+        return `${nameOf(active.id)}を「グループを追加」の上に動かしています。置くと、新しいグループの名前を決めて入れます。`;
+      }
       return isCircleId(active.id)
         ? `${nameOf(active.id)}を「${labelOf(over.data.current)}」の位置へ動かしています。`
         : `${nameOf(active.id)}を「${labelOf(over.data.current)}」の上に動かしています。`;
     },
     onDragEnd: ({ active, over }) => {
       if (!over) return `${nameOf(active.id)}を移さずに戻しました。`;
+      if (isNewGroup(over.data.current)) {
+        return `${nameOf(active.id)}を入れる新しいグループの名前を入力してください。`;
+      }
       return isCircleId(active.id)
         ? `${nameOf(active.id)}を「${labelOf(over.data.current)}」の位置に置きました。`
         : `${nameOf(active.id)}を「${labelOf(over.data.current)}」へ移しました。`;
@@ -840,14 +871,30 @@ export function GroupingEditor({
   function addGroup(name: string, checkMode: GroupCheckMode) {
     newGroupCount.current += 1;
     const key = `new${newGroupCount.current}`;
-    changeDraft({
+    const withGroup: Draft = {
       ...draft,
       groups: [...draft.groups, { key, id: null, name, checkMode }],
-    });
+    };
+    // D-185：項目を「＋ グループを追加」へ動かして開いたときは、作ったグループへその項目を入れる（グループを作るのと同じ1回の変更）。
+    // 名前を決めている間にほかのメンバーが消した項目は入れない
+    const itemIds = (
+      nameDialog?.mode === "add" ? (nameDialog.itemIds ?? []) : []
+    ).filter((id) => draft.order.includes(id));
+    const placed =
+      itemIds.length > 0
+        ? placeItems(withGroup, itemIds, key, [], "end")
+        : null;
+    changeDraft(placed?.draft ?? withGroup);
     setNameDialog(null);
+    if (itemIds.length > 0) {
+      // D-112：選んだ項目をまとめて入れたときは、置いた後と同じく印を外す
+      if (itemIds.some((id) => selectedIds.has(id))) setSelectedIds(new Set());
+      // ダイアログを閉じた後のカーソルを、入れた項目へ戻す
+      focusItemChip(itemIds[0], key);
+    }
   }
 
-  // D-183（利用者の指示）：丸の「…」の「項目を追加」・画面の下の「＋ 項目を追加」（未分類）で、その欄の項目の最後に入力欄を開く。
+  // D-183（利用者の指示）：丸の「…」の「項目を追加」・未分類の欄（項目があるときは項目の最後の「＋ 項目を追加」も）で、その欄の項目の最後に入力欄を開く。
   // たたんだ丸は開いてから出す。スマホでキーボードを出すため、押した操作の中で欄を描いてカーソルを置く（AddItemField）
   function openAddField(key: string | null) {
     if (busy || draggingId !== null) return;
@@ -1249,25 +1296,23 @@ export function GroupingEditor({
                 />
               ))}
               {/* SC-09-3（利用者の指示）：作ったグループが出る場所の近くで追加できるよう、並びの最後に置く。
-                  20件のときは押せない */}
-              <button
-                type="button"
+                  20件のときは押せない。D-185：項目をここで離すと、名前を決めて作ったグループへ入れる */}
+              <NewGroupButton
                 onClick={() => setNameDialog({ mode: "add" })}
                 disabled={busy || draft.groups.length >= MAX_GROUPS}
-                className="min-h-12 rounded-2xl border-2 border-dashed border-line-strong px-4 py-2 text-brand press-soft hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent"
-              >
-                <span aria-hidden="true">＋ </span>グループを追加
-              </button>
+              />
             </div>
           </SortableContext>
 
-          {/* SC-09-6：未分類の欄 */}
+          {/* SC-09-6：未分類の欄。D-183（利用者の指示）：欄を押すと、項目の最後に入力欄を開く */}
           <UnclassifiedArea
             items={unclassified}
             disabled={busy}
             selection={selectedIds}
             onSelectItem={toggleSelected}
             gap={gapIn(null)}
+            adding={addingTo !== undefined}
+            onAddItem={() => openAddField(null)}
             adder={
               addingTo === null && (
                 <AddItemField
@@ -1278,18 +1323,6 @@ export function GroupingEditor({
               )
             }
           />
-
-          {/* D-183（利用者の指示）：画面のいちばん下に「＋ グループを追加」と同じ点線の枠を置き、押すと未分類の最後に入力欄を開く。
-              入力欄を開いたまま押しても届くよう、押し始めはカーソルを動かさない（keepAddFieldProps） */}
-          <button
-            type="button"
-            {...keepAddFieldProps}
-            onClick={() => openAddField(null)}
-            disabled={busy}
-            className="min-h-12 rounded-2xl border-2 border-dashed border-line-strong px-4 py-2 text-brand press-soft hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent"
-          >
-            <span aria-hidden="true">＋ </span>項目を追加
-          </button>
 
           {/* グループは枠そのものを動かし、持ち物だけ名前を重ねて表示する（SC-09-8、利用者の指示）。 */}
           {!draggingGroup && (
@@ -1392,6 +1425,7 @@ export function GroupingEditor({
           initialName=""
           initialCheckMode="normal"
           otherNames={otherNames(null)}
+          description={newGroupDescription(nameDialog.itemIds ?? [], itemById)}
           onSubmit={addGroup}
           onCancel={() => setNameDialog(null)}
         >
@@ -1693,13 +1727,67 @@ function GroupCircle({
   );
 }
 
-// SC-09-6：未分類の欄へドラッグして離すと戻す（D-58）
+// D-185：「＋ 項目を追加」へ動かして開いた「グループを追加」で、何を入れるかの文。入れる項目がなければ出さない
+function newGroupDescription(
+  itemIds: readonly number[],
+  itemById: ReadonlyMap<number, PackingListItem>,
+): string | undefined {
+  if (itemIds.length === 0) return undefined;
+  if (itemIds.length > 1) {
+    return `選んだ${itemIds.length}件を、このグループに入れます。`;
+  }
+  return `「${itemById.get(itemIds[0])?.name ?? ""}」を、このグループに入れます。`;
+}
+
+// SC-09-3「＋ グループを追加」。D-185（利用者の指示）：項目をここへ動かして離すと、名前を決めて作ったグループへ入れる。
+// 項目を上に動かしている間は、丸・未分類と同じく枠を強調する（すき間は出さない）
+function NewGroupButton({
+  onClick,
+  disabled,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+}) {
+  const dropData: DropData = {
+    groupKey: null,
+    label: "グループを追加",
+    newGroup: true,
+  };
+  const { active, setNodeRef, isOver } = useDroppable({
+    id: NEW_GROUP_DROP_ID,
+    data: dropData,
+    disabled,
+  });
+  const highlighted = isOver && isItemDrag(active);
+
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      // 置ける間だけ印を付け、置く位置の判定（dropHitAt）の対象にする。20件のとき・保存中は置けない
+      {...(disabled ? {} : { [NEW_GROUP_DROP_ATTR]: "" })}
+      className={`min-h-12 rounded-2xl border-2 border-dashed px-4 py-2 text-brand press-soft hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent ${dropAreaBorder(
+        highlighted,
+        "border-line-strong",
+      )} ${highlighted ? "bg-brand-soft" : ""}`}
+    >
+      <span aria-hidden="true">＋ </span>グループを追加
+    </button>
+  );
+}
+
+// SC-09-6：未分類の欄へドラッグして離すと戻す（D-58）。
+// D-183（利用者の指示）：欄を押すと、項目の最後に入力欄を開く。項目があるときは、項目の最後に「＋ 項目を追加」も出す
 function UnclassifiedArea({
   items,
   disabled,
   selection,
   onSelectItem,
   gap,
+  adding,
+  onAddItem,
   adder,
 }: {
   items: PackingListItem[];
@@ -1707,7 +1795,11 @@ function UnclassifiedArea({
   selection: ReadonlySet<number>;
   onSelectItem: (itemId: number) => void;
   gap: ChipGap | null;
-  // D-183：画面の下の「＋ 項目を追加」で開いた入力欄（開いていなければ出さない）
+  // どこかの欄に入力欄を開いているか
+  adding: boolean;
+  // 項目の最後に入力欄を開く
+  onAddItem: () => void;
+  // D-183：開いた入力欄（開いていなければ出さない）
   adder: ReactNode;
 }) {
   const dropData: DropData = { groupKey: null, label: "未分類" };
@@ -1716,18 +1808,40 @@ function UnclassifiedArea({
     data: dropData,
     disabled,
   });
+  // 押し始めにどこかの入力欄を開いていたか。開いていたら、欄を押しても閉じるだけにする（SC-07 の空きと同じ、D-134）
+  const addingAtPointerDown = useRef(false);
+  const empty = items.length === 0 && gap === null && !adder;
 
   return (
     <section
       ref={setNodeRef}
       aria-label="未分類"
       {...{ [DROP_KEY_ATTR]: "" }}
-      className={`flex flex-col gap-2 rounded-2xl border-2 border-dashed bg-white px-4 py-3 ${dropAreaBorder(
+      className={`relative flex flex-col gap-2 rounded-2xl border-2 border-dashed bg-white px-4 py-3 ${dropAreaBorder(
         isOver && isItemDrag(active),
         "border-line-strong",
       )}`}
     >
-      <h2 className="font-bold text-muted">
+      {/* 欄の見出し・余白を押すと開く。項目の間は、項目の押し間違いで開かないよう対象にしない（項目の並びが上に重なる）。
+          キーボード・読み上げでは、項目がないときだけこのボタンを使い、項目があるときは下の「＋ 項目を追加」を使う */}
+      <button
+        type="button"
+        onPointerDown={() => {
+          addingAtPointerDown.current = adding;
+        }}
+        onClick={(event) => {
+          // 指・マウスで押したときは、開いていた入力欄を閉じるだけにする。キーボード（detail が0）はいつも開く
+          if (event.detail !== 0 && addingAtPointerDown.current) return;
+          onAddItem();
+        }}
+        disabled={disabled}
+        tabIndex={empty ? undefined : -1}
+        aria-hidden={empty ? undefined : true}
+        aria-label="未分類に項目を追加"
+        className="absolute inset-0 cursor-text rounded-[14px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      />
+      {/* 見出しを押しても下のボタンに届くよう、見出しは押す対象にしない */}
+      <h2 className="pointer-events-none relative font-bold text-muted">
         未分類
         <span className="inline-block text-sm font-normal whitespace-nowrap">
           （{items.length}件）
@@ -1739,7 +1853,23 @@ function UnclassifiedArea({
         selection={selection}
         onSelect={onSelectItem}
         gap={gap}
-        adder={adder}
+        adder={
+          adder ||
+          (items.length > 0 && (
+            // D-183（利用者の指示）：項目があるときは、項目の最後に「＋ 項目を追加」を出す。押すと、ここが入力欄になる。
+            // 別の丸で入力欄を開いたまま押しても届くよう、押し始めはカーソルを動かさない（keepAddFieldProps）
+            <button
+              type="button"
+              {...keepAddFieldProps}
+              onClick={onAddItem}
+              disabled={disabled}
+              className="flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-brand press-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+            >
+              <Icon name="plus" className="size-5" />
+              項目を追加
+            </button>
+          ))
+        }
       />
     </section>
   );
@@ -1789,9 +1919,10 @@ function ItemChips({
   }
 
   // 利用者の指示：スマホの指でつかみやすいよう、持ち物の左右の間をあける。上下は画面を広く使えるよう詰める（D-73）。
-  // D-183：開いた入力欄は、最後に1行を使って置く。置く位置の判定（chipPlacement）には入れない
+  // D-183：開いた入力欄（未分類は「＋ 項目を追加」も）は、最後に1行を使って置く。置く位置の判定（chipPlacement）には入れない。
+  // 未分類の欄を押すボタン（UnclassifiedArea）より前に出す（relative）
   return (
-    <ul className="flex flex-wrap gap-x-3 gap-y-2">
+    <ul className="relative flex flex-wrap gap-x-3 gap-y-2">
       {chips}
       {adder && <li className="w-full">{adder}</li>}
     </ul>
