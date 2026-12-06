@@ -18,7 +18,7 @@ export type RowMenuItem = {
   danger?: boolean;
   disabled?: boolean;
   // D-190：指の端末で、左スワイプの右端にも並べるときの見せ方（features/lists/SwipeDeleteRow の swipeActionsOf）。
-  // label はアイコンの下に出す短い言葉（5文字まで）、ariaLabel は読み上げ（見える言葉を含める）
+  // label はアイコンの下に出す短い言葉（4文字まで）、ariaLabel は読み上げ（見える言葉を含める）
   swipe?: { label: string; ariaLabel: string; tone: RowSwipeTone };
 };
 
