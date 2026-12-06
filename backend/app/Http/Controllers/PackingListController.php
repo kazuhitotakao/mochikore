@@ -29,7 +29,12 @@ class PackingListController extends Controller
         // D-119：所有するリストと、共同編集のメンバーとして参加しているリストを一緒に並べる
         $lists = PackingList::accessibleBy($user)
             ->with('category')
-            ->withCount(['items', 'members'])
+            ->withCount([
+                'items',
+                // D-187：カードに未チェックの数を出す。1件ずつ数えないよう、一覧と一緒に数える
+                'items as unchecked_items_count' => fn ($query) => $query->where('is_checked', false),
+                'members',
+            ])
             // D-136：公開中かは公開用の写しがあるかで決める。1件ずつ数えないよう、まとめて読む
             ->withExists('publicList as is_public')
             ->inIndexOrder($user, $sort)

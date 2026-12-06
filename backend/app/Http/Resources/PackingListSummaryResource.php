@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * API-05 自分のリスト一覧の1行（D-63）。category と items_count・members_count と、
+ * API-05 自分のリスト一覧の1行（D-63）。category と items_count・unchecked_items_count（D-187）・members_count と、
  * 自分で並べた順の位置（inIndexOrder の sort_order、D-170）を読み込んでから使う。
  */
 class PackingListSummaryResource extends JsonResource
@@ -30,6 +30,8 @@ class PackingListSummaryResource extends JsonResource
             ],
             // 削除済み（SoftDeletes）の持ち物は数えない
             'items_count' => $this->items_count,
+            // D-187：カードの右に出す未チェックの数（削除済みは数えない）
+            'unchecked_items_count' => $this->unchecked_items_count,
             'is_public' => $this->is_public,
             // D-119：参加しているリストも一覧に出すので、所有者かと、メンバーの数（所有者を除く）を返す
             'is_owner' => $isOwner,
