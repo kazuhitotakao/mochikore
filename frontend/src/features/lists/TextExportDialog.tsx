@@ -158,9 +158,10 @@ export function TextExportDialog({ source, hasCheckStates, onClose }: Props) {
         onClose();
       }}
       {...backdrop}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+      // D-188（利用者の指示）：画面に収め、ボタンをいつも見せる。低い画面では、プレビューの欄を縮める（中は欄の中で動かして読む）
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-col gap-4">
         <h2 id={titleId} className="text-lg font-bold">
           テキストでコピー
         </h2>
@@ -225,7 +226,7 @@ export function TextExportDialog({ source, hasCheckStates, onClose }: Props) {
           </div>
         )}
 
-        <div className="flex flex-col gap-1">
+        <div className="flex min-h-0 flex-col gap-1">
           <label htmlFor={previewId} className="text-sm font-bold">
             プレビュー
           </label>
@@ -236,7 +237,7 @@ export function TextExportDialog({ source, hasCheckStates, onClose }: Props) {
             readOnly
             rows={6}
             value={text || emptyNote}
-            className="field w-full resize-none text-sm leading-relaxed"
+            className="field min-h-16 w-full resize-none text-sm leading-relaxed"
           />
           {status && (
             <p role="status" className="text-sm text-brand-deep">

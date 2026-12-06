@@ -225,10 +225,10 @@ export function CollaborationDialog({
         closeIfIdle();
       }}
       {...backdrop}
-      // メンバーが多いときは、ダイアログの中だけを動かす
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+      // D-188（利用者の指示）：画面に収め、招待リンクとボタンをいつも見せる。メンバーが多いときは、メンバーの一覧の中だけを動かす
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-col gap-4">
         <h2 id={titleId} className="text-lg font-bold">
           共同編集
         </h2>
@@ -238,7 +238,7 @@ export function CollaborationDialog({
             : "このリストの項目を、メンバーと一緒に追加・チェックできます。"}
         </p>
 
-        <section className="flex flex-col gap-2">
+        <section className="flex min-h-0 flex-col gap-2">
           <h3 className="font-bold">
             メンバー{peopleCount !== null && `（${peopleCount}人）`}
           </h3>
@@ -251,7 +251,7 @@ export function CollaborationDialog({
             <p className="text-sm text-muted">読み込み中…</p>
           )}
           {members !== null && (
-            <ul className="flex flex-col divide-y divide-line-soft">
+            <ul className="-mx-1 flex min-h-0 flex-col divide-y divide-line-soft overflow-y-auto overscroll-contain px-1">
               <li className="flex min-h-11 items-center gap-2 py-1">
                 {/* D-128：写真（なければ人型）。名前を隣に出すので読ませない */}
                 <Avatar src={members.owner.avatar} size="sm" />

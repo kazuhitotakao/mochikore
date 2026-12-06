@@ -254,7 +254,8 @@ export function AvatarCropDialog({ photo, onCancel, onSaved }: Props) {
         cancelIfIdle();
       }}
       {...backdrop}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+      // D-188（利用者の指示）：画面に収め、ボタンをいつも見せる。低い画面では写真の枠を縮める（それでも入りきらない画面では、ダイアログの中を動かす）
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <h2 id={titleId} className="text-lg font-bold">
         写真の位置と大きさ
@@ -274,8 +275,9 @@ export function AvatarCropDialog({ photo, onCancel, onSaved }: Props) {
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onKeyDown={handleKeyDown}
-        // 指で動かす間に画面がスクロール・拡大しないようにする
-        className="relative mx-auto mt-4 aspect-square w-full max-w-72 cursor-grab touch-none overflow-hidden rounded-xl bg-sunken select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:cursor-grabbing"
+        // 指で動かす間に画面がスクロール・拡大しないようにする。
+        // D-188：枠の大きさは、画面の高さからほかの部分（約19rem）を引いた分まで縮める（切り抜きは枠の大きさに合わせて計算する）
+        className="relative mx-auto mt-4 aspect-square w-full max-w-[max(10rem,min(18rem,calc(100dvh-19rem)))] cursor-grab touch-none overflow-hidden rounded-xl bg-sunken select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:cursor-grabbing"
       >
         <canvas ref={canvasRef} className="absolute inset-0 size-full" />
         {/* 丸の外を暗くして、表示される範囲を示す */}
