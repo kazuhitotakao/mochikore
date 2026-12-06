@@ -24,7 +24,7 @@ class PackingListGroupingController extends Controller
 
     /**
      * API-30 グループ整理の保存（F-19）。画面を離れるとき（「←」・ブラウザの戻る）に、グループの構成・順番・所属と、
-     * 項目の順番（D-180）をまとめて置き換え、グループ整理で足した項目（D-183）を作る（D-59・D-113）。
+     * 項目の順番（D-180）をまとめて置き換え、グループ整理で足した項目（D-183）を作り、消した項目（D-186）を削除する（D-59・D-113）。
      */
     public function update(UpdateGroupingRequest $request, PackingList $list, GroupingService $service): JsonResponse
     {
@@ -38,6 +38,7 @@ class PackingListGroupingController extends Controller
             $request->validated('assignments'),
             $request->validated('item_ids'),
             $request->validated('new_items', []),
+            $request->validated('deleted_item_ids', []),
         );
 
         // 06_API一覧「保存成功」：GET と同じ項目・順序の最新値と、下書きの key → 保存後のグループID

@@ -76,6 +76,11 @@ class UpdateGroupingRequest extends FormRequest
             'new_items.*.name' => ['bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
             'new_items.*.group_key' => ['bail', 'present', 'nullable', 'string', Rule::in($this->groupKeys())],
 
+            // D-186：グループ整理で消した項目。今ある項目のIDで送り、assignments・item_ids には入れない。
+            // このリストの削除していない項目か・所属と重ならないかは、親リストをロックした後に GroupingService で確かめる
+            'deleted_item_ids' => ['bail', 'sometimes', 'array', 'list'],
+            'deleted_item_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
+
             // V-10・D-180：項目の順番。送ったら、削除していない持ち物すべてを新しい順に1回ずつ（API-19 と同じ条件・文）。
             // 省略したときは順番を変えない（D-180 より前の画面が開いたままでも保存できるように）。
             // D-183：新しい項目を足すときは、その置き場所を決めるので必ず送り、新しい項目は key で入れる
@@ -98,6 +103,7 @@ class UpdateGroupingRequest extends FormRequest
     /**
      * V-29：チェックの動きは、省略・型違い・定義外の値のどれでも同じ文にする。
      * D-183：新しい項目の構造（key・所属）の違反は、画面に入力欄がないので読み直しを案内する（V-14）。
+     * D-186：消した項目の違反も、同じく読み直しを案内する。
      * lang の custom の * は階層をまたいで new_items.0.name にも当たるので、ここに書く（ここの * は1階層だけに当たる）。
      *
      * @return array<string, string>
@@ -121,6 +127,11 @@ class UpdateGroupingRequest extends FormRequest
             'new_items.*.group_key.present' => $reload,
             'new_items.*.group_key.string' => $reload,
             'new_items.*.group_key.in' => $reload,
+            'deleted_item_ids.array' => $reload,
+            'deleted_item_ids.list' => $reload,
+            'deleted_item_ids.*.integer' => $reload,
+            'deleted_item_ids.*.min' => $reload,
+            'deleted_item_ids.*.distinct' => $reload,
             'item_ids.required_with' => __('validation.custom.item_ids.list'),
         ];
     }

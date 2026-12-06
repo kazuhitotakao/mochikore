@@ -66,6 +66,7 @@ import {
   rebaseDraft,
   rebaseHistory,
   sameDraft,
+  withoutItems,
   type Draft,
 } from "./draft";
 import {
@@ -80,6 +81,7 @@ import {
   DROP_KEY_ATTR,
   dropHitAt,
   NEW_GROUP_DROP_ATTR,
+  TRASH_DROP_ATTR,
   keyboardCandidates,
   placeItems,
   samePlacement,
@@ -119,6 +121,8 @@ const NOTICE_DURATION_MS = 5000;
 const UNGROUPED_DROP_ID = "ungrouped";
 // D-185：「＋ グループを追加」を表す、ドラッグの置き場所のID
 const NEW_GROUP_DROP_ID = "new-group";
+// D-186：「ここに置くと削除」を表す、ドラッグの置き場所のID
+const TRASH_DROP_ID = "trash";
 
 // D-97：1つのリストに入れられる項目（削除していないもの）の安全上限。D-183 で足すときに先に確かめる
 const MAX_ITEMS_PER_LIST = 2000;
@@ -137,8 +141,13 @@ function addedItem(id: number, name: string): PackingListItem {
 }
 
 // 丸と未分類の欄に持たせる、置いたときの移し先（groupKey が null なら未分類）。
-// newGroup は「＋ グループを追加」（新しいグループを作って入れる、D-185）
-type DropData = { groupKey: string | null; label: string; newGroup?: true };
+// newGroup は「＋ グループを追加」（新しいグループを作って入れる、D-185）、trash は「ここに置くと削除」（D-186）
+type DropData = {
+  groupKey: string | null;
+  label: string;
+  newGroup?: true;
+  trash?: true;
+};
 
 // D-98：丸もドラッグして順番を変えるので、持ち物のID（数）と分けた文字のIDにする
 const CIRCLE_PREFIX = "circle-";
@@ -159,7 +168,7 @@ function isItemDrag(active: Active | null): boolean {
 // 画面読み上げで伝える文。dnd-kit の既定は英語なので、日本語にする
 const screenReaderInstructions: ScreenReaderInstructions = {
   draggable:
-    "項目でEnterキーを押すと、その項目を選びます（もう一度押すと外します）。選んだ項目は、画面下の「移し先を選ぶ」から移せます。項目を並べ替えるときやグループへ移すときは、スペースキーで持ち上げ、矢印キーで置く場所を選び、スペースキーで置くこともできます。選んだ項目を持ち上げて置くと、選んだ項目をまとめて置きます。丸を動かすときは、丸でスペースキーを押して持ち上げ、矢印キーで動かします。Escキーでやめます。",
+    "項目でEnterキーを押すと、その項目を選びます（もう一度押すと外します）。選んだ項目は、画面下の「移し先を選ぶ」から移せ、「削除」で消せます。項目を並べ替えるときやグループへ移すときは、スペースキーで持ち上げ、矢印キーで置く場所を選び、スペースキーで置くこともできます。画面下の「ここに置くと削除」に置くと消します。選んだ項目を持ち上げて置くと、選んだ項目をまとめて置きます。丸を動かすときは、丸でスペースキーを押して持ち上げ、矢印キーで動かします。Escキーでやめます。",
 };
 
 // SC-09-7（利用者の指示）：持ち物の Enter キーは選ぶのに使うので、キーボードで持ち上げるのはスペースキーだけにする（D-112）
@@ -170,7 +179,8 @@ const KEYBOARD_CODES: KeyboardCodes = {
 };
 
 // スマホで0.1秒（D-181）より長く押すとドラッグが始まり、押した操作（click）が届かない。
-// 動かさずに離したときは、短く押したときと同じく移し先を選べるようにする（利用者の指示）。値は指のぶれの許容と同じ
+// 動かさずに離したときは、短く押したときと同じく移し先を選べるようにする（利用者の指示）。値は指のぶれの許容と同じ。
+// D-186：「ここに置くと削除」も、これだけ動かしてから出す（押して離すだけのときにちらつかせない）
 const TAP_TOLERANCE_PX = 5;
 
 function isTouchTap(event: DragEndEvent): boolean {
@@ -226,11 +236,13 @@ const detectDropArea: CollisionDetection = (args) => {
   );
   if (!hit) return [];
   const id =
-    "newGroup" in hit
-      ? NEW_GROUP_DROP_ID
-      : hit.groupKey === null
-        ? UNGROUPED_DROP_ID
-        : circleId(hit.groupKey);
+    "trash" in hit
+      ? TRASH_DROP_ID
+      : "newGroup" in hit
+        ? NEW_GROUP_DROP_ID
+        : hit.groupKey === null
+          ? UNGROUPED_DROP_ID
+          : circleId(hit.groupKey);
   return [{ id, data: { hit } }];
 };
 
@@ -261,7 +273,7 @@ type Props = {
 };
 
 // SC-09 グループ整理（F-19）。分類・順番は下書きで、「←」やブラウザの戻るで画面を離れるときにまとめて保存する（D-59・D-113）。
-// 項目の並べ替えもする（D-180）。項目の追加も下書きでする（D-183、保存は「←」）。チェック・持ち物の削除はここではしない（D-60）
+// 項目の並べ替えもする（D-180）。項目の追加・削除も下書きでする（D-183・D-186、保存は「←」）。チェックはここではしない（D-60）
 export function GroupingEditor({
   listId,
   initialState,
@@ -330,6 +342,10 @@ export function GroupingEditor({
   const placementRef = useRef<Placement | null>(null);
   // 動かしている持ち物のID、または丸のID
   const [draggingId, setDraggingId] = useState<UniqueIdentifier | null>(null);
+  // D-186：項目を動かしている間の「ここに置くと削除」。指・マウスは少し動かしてから出し（キーボードは持ち上げたときから）、
+  // 上にいる間は画面を自動で動かさない（固定した枠の上で、下の一覧が流れないように）
+  const [trashShown, setTrashShown] = useState(false);
+  const [overTrash, setOverTrash] = useState(false);
   // D-112（利用者の指示）：選んだ持ち物。押すだけで選べ、下書きと同じく画面の中だけに持つ
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(
     new Set(),
@@ -388,15 +404,18 @@ export function GroupingEditor({
       itemById.set(id, addedItem(id, addedNames.get(id) ?? ""));
   }
   const addedCount = draft.order.filter(isAddedItem).length;
+  // D-186：消した項目（保存前）は、出さない・数えない・所属を送らない
+  const deletedIds = new Set(draft.deleted);
+  const liveItems = state.items.filter((item) => !deletedIds.has(item.id));
   const inOrder = new Set(draft.order);
   const orderedItems = [
     ...draft.order.flatMap((id) => itemById.get(id) ?? []),
-    ...state.items.filter((item) => !inOrder.has(item.id)),
+    ...liveItems.filter((item) => !inOrder.has(item.id)),
   ];
   const shownItems = showChecked
     ? orderedItems
     : orderedItems.filter((item) => !hidesWhenChecked(item));
-  const checkedCount = state.items.filter(hidesWhenChecked).length;
+  const checkedCount = liveItems.filter(hidesWhenChecked).length;
   // SC-09-2・14：「←」の右のスイッチ。2つとも出すときは、640px未満で上下に重ねる（D-73）
   const hasCollapseSwitch = draft.groups.length > 0;
   const hasCheckedSwitch = checkedCount > 0;
@@ -558,8 +577,8 @@ export function GroupingEditor({
     collisions: Collision[] | null,
   ): Placement | null | "keep" {
     const hit = hitOf(collisions);
-    // 「＋ グループを追加」の上では、どの欄にもすき間を出さない（D-185）
-    if (!hit || "newGroup" in hit) return null;
+    // 「＋ グループを追加」「ここに置くと削除」の上では、どの欄にもすき間を出さない（D-185・D-186）
+    if (!hit || "newGroup" in hit || "trash" in hit) return null;
     if ("keep" in hit) return "keep";
     return placeItems(
       draft,
@@ -597,9 +616,10 @@ export function GroupingEditor({
     for (const point of keyboardCandidates(event.code, center)) {
       const hit = dropHitAt(point);
       if (!hit || "keep" in hit) continue;
-      // D-185：「＋ グループを追加」も置ける場所の1つにする（今そこにいるときは飛ばす）
-      if ("newGroup" in hit) {
-        if (from && "newGroup" in from) continue;
+      // D-185・D-186：「＋ グループを追加」「ここに置くと削除」も置ける場所の1つにする（今そこにいるときは飛ばす）
+      if ("newGroup" in hit || "trash" in hit) {
+        if (from && ("newGroup" in hit ? "newGroup" in from : "trash" in from))
+          continue;
         return { x: point.x - rect.width / 2, y: point.y - rect.height / 2 };
       }
       const next = placeItems(
@@ -735,11 +755,21 @@ export function GroupingEditor({
   function handleDragStart(event: DragStartEvent) {
     setDraggingId(event.active.id);
     showPlacement(null);
+    // D-186：キーボードで持ち上げたときは、矢印キーで選べるよう「ここに置くと削除」をすぐ出す
+    if (
+      !isCircleId(event.active.id) &&
+      event.activatorEvent instanceof KeyboardEvent
+    ) {
+      setTrashShown(true);
+    }
   }
 
   // D-180：動かしている間は、置く位置にすき間を出す（下書きは離すまで変えない）
-  function handleDragMove({ active, collisions }: DragMoveEvent) {
+  function handleDragMove({ active, collisions, delta }: DragMoveEvent) {
     if (isCircleId(active.id)) return;
+    if (Math.hypot(delta.x, delta.y) >= TAP_TOLERANCE_PX) setTrashShown(true);
+    const hit = hitOf(collisions);
+    setOverTrash(hit !== undefined && "trash" in hit);
     const next = placementFor(Number(active.id), collisions);
     if (next !== "keep") showPlacement(next);
   }
@@ -747,6 +777,8 @@ export function GroupingEditor({
   function endDrag() {
     setDraggingId(null);
     showPlacement(null);
+    setTrashShown(false);
+    setOverTrash(false);
   }
 
   // 丸の外に置いたとき・Escキーでやめたときは移さず、元の所属・順番のままにする（D-58）
@@ -769,8 +801,13 @@ export function GroupingEditor({
     }
     if (busy) return;
     const itemId = Number(event.active.id);
-    // D-185（利用者の指示）：「＋ グループを追加」で離したら、名前を決めて新しいグループを作り、そこへ入れる
     const hit = hitOf(event.collisions);
+    // D-186（利用者の指示）：「ここに置くと削除」で離したら、その項目（選んだ項目はまとめて）を消す
+    if (hit && "trash" in hit) {
+      deleteItems(movingIdsFor(itemId));
+      return;
+    }
+    // D-185（利用者の指示）：「＋ グループを追加」で離したら、名前を決めて新しいグループを作り、そこへ入れる
     if (hit && "newGroup" in hit) {
       if (draft.groups.length < MAX_GROUPS) {
         setNameDialog({ mode: "add", itemIds: movingIdsFor(itemId) });
@@ -803,12 +840,17 @@ export function GroupingEditor({
   const labelOf = (data: unknown) => (data as DropData | undefined)?.label;
   const isNewGroup = (data: unknown) =>
     (data as DropData | undefined)?.newGroup === true;
+  const isTrash = (data: unknown) =>
+    (data as DropData | undefined)?.trash === true;
   const announcements: Announcements = {
     onDragStart: ({ active }) => `${nameOf(active.id)}を持ち上げました。`,
     onDragOver: ({ active, over }) => {
       if (!over) return undefined;
       if (isNewGroup(over.data.current)) {
         return `${nameOf(active.id)}を「グループを追加」の上に動かしています。置くと、新しいグループの名前を決めて入れます。`;
+      }
+      if (isTrash(over.data.current)) {
+        return `${nameOf(active.id)}を「ここに置くと削除」の上に動かしています。置くと削除します。`;
       }
       return isCircleId(active.id)
         ? `${nameOf(active.id)}を「${labelOf(over.data.current)}」の位置へ動かしています。`
@@ -818,6 +860,9 @@ export function GroupingEditor({
       if (!over) return `${nameOf(active.id)}を移さずに戻しました。`;
       if (isNewGroup(over.data.current)) {
         return `${nameOf(active.id)}を入れる新しいグループの名前を入力してください。`;
+      }
+      if (isTrash(over.data.current)) {
+        return `${nameOf(active.id)}を削除しました。「元に戻す」で戻せます。`;
       }
       return isCircleId(active.id)
         ? `${nameOf(active.id)}を「${labelOf(over.data.current)}」の位置に置きました。`
@@ -866,6 +911,20 @@ export function GroupingEditor({
     requestAnimationFrame(() =>
       document.getElementById(chooseTargetButtonId)?.focus(),
     );
+  }
+
+  // D-186（利用者の指示）：選んだ項目（画面下の「削除」）・「ここに置くと削除」へ動かした項目を、下書きで消す。
+  // 「元に戻す」で戻せるので確かめない（下書きでの消し方は withoutItems）。消した項目はなくなるので、カーソルは「元に戻す」へ移す
+  function deleteItems(ids: readonly number[]) {
+    if (busy || ids.length === 0) return;
+    changeDraft(withoutItems(draft, ids));
+    setSelectedIds(new Set());
+    setHistoryNotice(
+      ids.length === 1
+        ? `「${itemById.get(ids[0])?.name ?? ""}」を削除しました`
+        : `${ids.length}件を削除しました`,
+    );
+    focusLater(undoButtonId);
   }
 
   function addGroup(name: string, checkMode: GroupCheckMode) {
@@ -921,7 +980,8 @@ export function GroupingEditor({
   // 「←」で戻るときに、グループの変更と一緒に保存する（API-30 の new_items）。足せないときは理由の文を返す
   function addItem(key: string | null, name: string): string | null {
     if (busy) return null;
-    if (state.items.length + addedCount >= MAX_ITEMS_PER_LIST) {
+    // D-186：消した項目（保存前）は、保存のときに消えるので数えない
+    if (liveItems.length + addedCount >= MAX_ITEMS_PER_LIST) {
       return ITEM_LIMIT_MESSAGE;
     }
     lastAddedId.current -= 1;
@@ -951,24 +1011,36 @@ export function GroupingEditor({
     setNameDialog(null);
   }
 
-  // SC-09-5「削除」：中の持ち物は消さずに未分類へ戻す（D-61）
+  // SC-09-5「削除」：SC-07 と同じく中の項目ごと消す（D-186、利用者の指示）。
+  // 隠れているチェック済みと、この画面で足した項目も含める。下書きなので「元に戻す」で戻せ、確かめない
   function deleteGroup(key: string) {
+    if (busy) return;
+    const name = draft.groups.find((group) => group.key === key)?.name ?? "";
+    const itemIds = Object.entries(draft.assignment)
+      .filter(([, groupKeyValue]) => groupKeyValue === key)
+      .map(([itemId]) => Number(itemId));
     if (addingTo === key) setAddingTo(undefined);
     setCollapsedGroups((current) => {
       const next = new Set(current);
       next.delete(key);
       return next;
     });
-    changeDraft({
-      ...draft,
-      groups: draft.groups.filter((group) => group.key !== key),
-      assignment: Object.fromEntries(
-        Object.entries(draft.assignment).map(([itemId, groupKeyValue]) => [
-          itemId,
-          groupKeyValue === key ? null : groupKeyValue,
-        ]),
+    changeDraft(
+      withoutItems(
+        {
+          ...draft,
+          groups: draft.groups.filter((group) => group.key !== key),
+        },
+        itemIds,
       ),
-    });
+    );
+    setHistoryNotice(
+      itemIds.length === 0
+        ? `「${name}」を削除しました`
+        : `「${name}」と中の項目（${itemIds.length}件）を削除しました`,
+    );
+    // 消した丸の「…」はなくなるので、カーソルは「元に戻す」へ移す
+    focusLater(undoButtonId);
   }
 
   function backToList() {
@@ -1065,10 +1137,14 @@ export function GroupingEditor({
               name,
               check_mode: checkMode,
             })),
-            assignments: state.items.map((item) => ({
+            // D-186：消した項目は所属・順番に入れず、deleted_item_ids で送る
+            assignments: liveItems.map((item) => ({
               item_id: item.id,
               group_key: draft.assignment[item.id] ?? null,
             })),
+            ...(draft.deleted.length > 0 && {
+              deleted_item_ids: draft.deleted,
+            }),
             // D-183：足した項目は、仮のIDの代わりに key で送る（所属は group_key、位置は item_ids の中の key）
             ...(addedCount > 0 && {
               new_items: orderedItems
@@ -1148,7 +1224,7 @@ export function GroupingEditor({
       {/* D-180：項目を動かしている間は、すき間を出して並びが変わっても Chrome が画面をずらさないよう、
           scroll anchoring の基準にしない（SC-07 と同じ。ずらすと指の下の欄が変わり、すき間が行き来する） */}
       <div
-        className={`flex flex-col gap-4 ${footerVisible ? "pb-40" : "pb-8"} ${draggingItem ? "[overflow-anchor:none]" : ""}`}
+        className={`flex flex-col gap-4 ${footerVisible || trashShown ? "pb-40" : "pb-8"} ${draggingItem ? "[overflow-anchor:none]" : ""}`}
       >
         {/* SC-09-2・14（D-73、利用者の指示）：「←」と同じ行の右に、表示のスイッチをまとめる。
             行の高さは「←」の丸に固定し、スイッチのまとまりの中央を「←」の中央にそろえる（はみ出す分は上下へ均等に出す）。
@@ -1251,6 +1327,7 @@ export function GroupingEditor({
           onDragMove={handleDragMove}
           onDragEnd={handleDragEnd}
           onDragCancel={endDrag}
+          autoScroll={!overTrash}
         >
           {/* SC-09-4：丸のグループ。スマホは1列、幅がある画面は同じ幅の2列で並べる（D-73）。位置は保存しない。
               D-98：丸を長押しして動かすと、グループの順番を変えられる */}
@@ -1341,11 +1418,20 @@ export function GroupingEditor({
               ) : null}
             </DragOverlay>
           )}
+
+          {/* SC-09-18・D-186（利用者の指示）：項目を動かしている間だけ、画面下の操作の代わりに「ここに置くと削除」を出す */}
+          {trashShown && draggingItem && (
+            <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background sm:border-x">
+              <div className="px-5 py-3">
+                <TrashDropZone />
+              </div>
+            </div>
+          )}
         </DndContext>
       </div>
 
       {/* SC-09-15（D-113、利用者の指示）：「キャンセル」「保存」は置かず、必要なときだけ画面下に出す */}
-      {footerVisible && (
+      {footerVisible && !(trashShown && draggingItem) && (
         <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background sm:border-x">
           <div className="flex flex-col gap-2 px-5 py-3">
             {/* SC-09-5：よく使うグループに保存した結果 */}
@@ -1365,7 +1451,7 @@ export function GroupingEditor({
             {hasSelection && (
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <p role="status">{selectedIds.size}件選択中</p>
-                <div className="flex gap-2">
+                <div className="ml-auto flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
                     onClick={clearSelection}
@@ -1382,6 +1468,18 @@ export function GroupingEditor({
                     className="btn-outline btn-sm tap-target"
                   >
                     移し先を選ぶ
+                  </button>
+                  {/* D-186（利用者の指示）：選んだ項目をまとめて消す（下書き。「元に戻す」で戻せるので確かめない） */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      deleteItems(selectedItems.map((item) => item.id))
+                    }
+                    disabled={busy}
+                    className="btn-danger btn-sm tap-target gap-1.5"
+                  >
+                    <Icon name="trash" className="size-4" />
+                    削除
                   </button>
                 </div>
               </div>
@@ -1775,6 +1873,32 @@ function NewGroupButton({
     >
       <span aria-hidden="true">＋ </span>グループを追加
     </button>
+  );
+}
+
+// SC-09-18「ここに置くと削除」。D-186（利用者の指示）：項目を動かしている間だけ画面下に出し、ここで離すと消す。
+// 上にいる間は赤く塗って示す（すき間は出さない）。置く位置の判定（dropHitAt）は、下に隠れた欄よりこちらを先に見る
+function TrashDropZone() {
+  const dropData: DropData = { groupKey: null, label: "削除", trash: true };
+  const { active, setNodeRef, isOver } = useDroppable({
+    id: TRASH_DROP_ID,
+    data: dropData,
+  });
+  const highlighted = isOver && isItemDrag(active);
+
+  return (
+    <div
+      ref={setNodeRef}
+      {...{ [TRASH_DROP_ATTR]: "" }}
+      className={`flex min-h-16 items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-danger font-medium ${
+        highlighted
+          ? "bg-danger text-white outline-2 outline-offset-2 outline-danger"
+          : "text-danger"
+      }`}
+    >
+      <Icon name="trash" className="size-5" />
+      ここに置くと削除
+    </div>
   );
 }
 
