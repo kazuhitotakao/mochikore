@@ -10,20 +10,26 @@ import {
 } from "react";
 import { TOUCH_DELAY_MS, TOUCH_TOLERANCE_PX } from "@/components/dragSensors";
 
-// 左に引いたときに右端に出す「削除」の幅（SwipeDeleteLayer の w-20 と同じ）
-export const SWIPE_BUTTON_WIDTH = 80;
+// D-190：左に引いたときに右端に並べるボタン1つの幅。アイコンと短い言葉（5文字まで）が1行に入る幅
+export const SWIPE_ACTION_WIDTH = 64;
 // 横か縦かを決めるまでに動かす距離
 const DIRECTION_PX = 10;
-// 行の幅のこの割合より長く引いて離すと、ボタンを押さずに削除する（利用者の指示、D-105）
-const LONG_PULL_RATIO = 0.5;
+// ボタンを並べた先の残りの幅のこの割合より長く引いて離すと、ボタンを押さずに右端の操作（削除など）をする
+// （D-105 は行の幅の半分だった。D-190 でボタンが増えると半分ではボタンの幅に届かないので、ボタンの先から数える）
+const LONG_PULL_RATIO = 0.4;
 // スワイプの直後に届くクリックを、チェックや名前の編集として受け取らない時間
 const SUPPRESS_CLICK_MS = 400;
+
+/** D-190：長く引いたとみなす距離。ボタンを並べた幅を超え、残りの幅の LONG_PULL_RATIO まで引いたところ */
+function longPullDistance(width: number, actionsWidth: number): number {
+  return actionsWidth + Math.max(0, width - actionsWidth) * LONG_PULL_RATIO;
+}
 
 type Gesture = {
   x: number;
   y: number;
   time: number;
-  // 押し始めたときのずれ（開いていた行は -SWIPE_BUTTON_WIDTH）
+  // 押し始めたときのずれ（開いていた行は、ボタンを並べた幅の分だけ左）
   base: number;
   mode: "pending" | "swipe" | "none";
   // ドラッグが始まる前（0.3秒以内、D-179）に5pxを超えて動いたか
@@ -31,17 +37,20 @@ type Gesture = {
 };
 
 type Options = {
-  // 行全体（赤い「削除」と中身を囲む要素）。幅と「行の外を押したか」を測るのに使う。
+  // 行全体（右端のボタンと中身を囲む要素）。幅と「行の外を押したか」を測るのに使う。
   // 呼び出す側で作って渡し、返す値には入れない（描画中に使う値と ref を分けるため）
   container: RefObject<HTMLDivElement | null>;
   disabled: boolean;
+  // 右端に並べるボタンを合わせた幅（ボタンの数 × SWIPE_ACTION_WIDTH）。開いて止まったときにずらす幅
+  actionsWidth: number;
   // 0.3秒押してから動かすと並べ替えが始まる画面か（D-03・D-179）。並べ替えのない自分のリスト一覧（SC-05）は false にし、
   // 押してから少し間をおいて引いても横に動かせるようにする（D-120）
   dragOnHold?: boolean;
   // この行が開いている行か。開けるのは1行だけなので、親が持つ
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onDelete: () => void;
+  // 長く引いて離したとき。右端の操作（削除・リストから抜ける）をする
+  onLongPull: () => void;
 };
 
 // 名前を入力している間は、文字の選択・カーソル移動に使うので横に引かない
@@ -54,24 +63,28 @@ function startsOnTextInput(target: EventTarget | null): boolean {
 
 /**
  * D-105（利用者の指示）：スマホで行を左にスワイプすると、右端に赤い「削除」を出す。
- * 長く引いて離したときは、ボタンを押さずに削除する。指（touch）のときだけ受け付け、パソコンは「…」から削除する。
+ * 長く引いて離したときは、ボタンを押さずに削除する。指（touch）のときだけ受け付け、パソコンは「…」から操作する。
+ * D-190（利用者の指示）：指の端末では「…」の操作をすべて右端のボタンにして並べるので、開く幅はボタンの数で決める。
  * 並べ替えのある画面では、ドラッグ（0.3秒押してから動かす、D-03・D-179）と取り合わないよう、0.3秒以内に動き始めた横の動きだけをスワイプにする。
  * 縦の動きは画面のスクロールに任せる。
  */
 export function useSwipeToDelete({
   container,
   disabled,
+  actionsWidth,
   dragOnHold = true,
   open,
   onOpenChange,
-  onDelete,
+  onLongPull,
 }: Options) {
   const gesture = useRef<Gesture | null>(null);
   const latestOffset = useRef(0);
   const suppressClick = useRef(false);
   const [dragOffset, setDragOffset] = useState<number | null>(null);
+  // D-190：今離すと右端の操作をするところまで引いているか。右端のボタンだけを広げて知らせる（SwipeDeleteLayer）
+  const [longPull, setLongPull] = useState(false);
   const isOpen = open && !disabled;
-  const offset = dragOffset ?? (isOpen ? -SWIPE_BUTTON_WIDTH : 0);
+  const offset = dragOffset ?? (isOpen ? -actionsWidth : 0);
 
   // 開いている間に行の外を押したら閉じる
   useEffect(() => {
@@ -102,17 +115,18 @@ export function useSwipeToDelete({
       suppressClick.current = false;
     }, SUPPRESS_CLICK_MS);
     setDragOffset(null);
+    setLongPull(false);
     // 画面のスクロールなどで取り消されたときは、元の開閉のまま戻す
     if (!released) return;
 
     const width = container.current?.offsetWidth ?? 0;
     const value = latestOffset.current;
-    if (width > 0 && value <= -width * LONG_PULL_RATIO) {
+    if (width > 0 && value <= -longPullDistance(width, actionsWidth)) {
       onOpenChange(false);
-      onDelete();
+      onLongPull();
       return;
     }
-    onOpenChange(value <= -SWIPE_BUTTON_WIDTH / 2);
+    onOpenChange(value <= -actionsWidth / 2);
   }
 
   const handlers = {
@@ -123,7 +137,7 @@ export function useSwipeToDelete({
         x: event.clientX,
         y: event.clientY,
         time: event.timeStamp,
-        base: isOpen ? -SWIPE_BUTTON_WIDTH : 0,
+        base: isOpen ? -actionsWidth : 0,
         mode: "pending",
         movedEarly: false,
       };
@@ -160,6 +174,7 @@ export function useSwipeToDelete({
       const next = Math.min(0, Math.max(-width, current.base + dx));
       latestOffset.current = next;
       setDragOffset(next);
+      setLongPull(width > 0 && next <= -longPullDistance(width, actionsWidth));
     },
     onPointerUp() {
       end(true);
@@ -178,5 +193,5 @@ export function useSwipeToDelete({
     },
   };
 
-  return { offset, swiping: dragOffset !== null, isOpen, handlers };
+  return { offset, swiping: dragOffset !== null, longPull, isOpen, handlers };
 }

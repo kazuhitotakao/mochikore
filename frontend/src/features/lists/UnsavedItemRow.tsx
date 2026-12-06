@@ -30,7 +30,10 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
       className="flex flex-col border-b border-line-soft bg-background"
     >
       <div className="flex flex-col gap-1">
-        <div className={`flex gap-2 ${memo ? "items-start" : "items-center"}`}>
+        {/* 行の高さは保存できた行と同じ（「…」の高さ。指の端末では「…」を出さないので行が持つ、D-190） */}
+        <div
+          className={`flex min-h-11 gap-2 large:min-h-13 xlarge:min-h-15 ${memo ? "items-start" : "items-center"}`}
+        >
           <span className={memo ? FIRST_LINE : "contents"}>
             <input
               type="checkbox"
@@ -53,10 +56,11 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
               </p>
             )}
           </div>
-          {/* 保存できた行の「…」と同じ幅・高さを空け、入れ替えたときに名前の折り返しと行の高さを変えない */}
+          {/* 保存できた行の「…」と同じ幅・高さを空け、入れ替えたときに名前の折り返しと行の高さを変えない。
+              D-190：指の端末では保存できた行も「…」を出さないので、空けない */}
           <span
             aria-hidden="true"
-            className="min-h-11 min-w-11 large:min-h-13 xlarge:min-h-15"
+            className="min-h-11 min-w-11 large:min-h-13 xlarge:min-h-15 pointer-coarse:hidden"
           />
         </div>
         {item.error !== null && (

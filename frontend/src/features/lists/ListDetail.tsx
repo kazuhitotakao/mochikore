@@ -2430,7 +2430,7 @@ export function ListDetail({
                     // 縁取りは ring にして、元の行と高さを変えない（D-98）
                     <div
                       aria-hidden="true"
-                      className="flex items-center gap-2 rounded-lg bg-background pl-1.5 shadow-md ring-1 ring-line"
+                      className="flex min-h-11 items-center gap-2 rounded-lg bg-background pl-1.5 shadow-md ring-1 ring-line large:min-h-13 xlarge:min-h-15"
                     >
                       <input
                         type="checkbox"
@@ -2442,8 +2442,9 @@ export function ListDetail({
                       <span className="min-w-0 flex-1 wrap-break-word large:text-lg xlarge:text-xl">
                         {draggingItem.name}
                       </span>
-                      {/* 元の行と同じ寸法で動かす（D-98）ので、行の「…」と同じ大きさにする（文字の大きさに合わせる、D-135） */}
-                      <span className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted large:min-h-13 xlarge:min-h-15">
+                      {/* 元の行と同じ寸法で動かす（D-98）ので、行の「…」と同じ大きさにする（文字の大きさに合わせる、D-135）。
+                          D-190：指の端末では元の行に「…」がないので出さない */}
+                      <span className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted large:min-h-13 xlarge:min-h-15 pointer-coarse:hidden">
                         …
                       </span>
                     </div>

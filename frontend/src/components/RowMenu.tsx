@@ -6,6 +6,9 @@ import { focusReopenedMenu, useInputModality } from "./menuFocus";
 import { useDismiss } from "./useDismiss";
 import { useMenuPlacement } from "./useMenuPlacement";
 
+// D-190：左スワイプで並べるボタンの地の色（features/lists/SwipeDeleteLayer）。削除などは danger（赤）
+export type RowSwipeTone = "brand" | "deep" | "muted" | "danger";
+
 export type RowMenuItem = {
   key: string;
   label: ReactNode;
@@ -14,6 +17,9 @@ export type RowMenuItem = {
   // 削除など元に戻せない操作は赤い文字にする
   danger?: boolean;
   disabled?: boolean;
+  // D-190：指の端末で、左スワイプの右端にも並べるときの見せ方（features/lists/SwipeDeleteRow の swipeActionsOf）。
+  // label はアイコンの下に出す短い言葉（5文字まで）、ariaLabel は読み上げ（見える言葉を含める）
+  swipe?: { label: string; ariaLabel: string; tone: RowSwipeTone };
 };
 
 type Props = {
@@ -29,6 +35,9 @@ type Props = {
   // 開くボタンとメニューを囲む要素に足す形（行の右端に寄せる余白など）
   className?: string;
   disabled?: boolean;
+  // D-190（利用者の指示）：指の端末では「…」を見せない（同じ操作を左スワイプのボタンに並べる行）。
+  // 読み上げでは今までどおり押せるよう、ボタンは見えないだけにして残す
+  hideOnTouch?: boolean;
 };
 
 /**
@@ -38,6 +47,8 @@ type Props = {
  * 押したときに行の並べ替え（長押し）を始めない（data-no-drag、components/dragSensors）。
  * D-189（利用者の指示）：項目から開いたダイアログを「キャンセル」で閉じたら、親が open を true に戻してメニューを開き直す。
  * そのときは、選んだ項目へカーソルを戻す（SC-07 の「…」と同じ、D-73）。
+ * D-190（利用者の指示）：SC-07・SC-20 の項目・見出しとまとめて追加のプレビューでは、指の端末で「…」を見せず（hideOnTouch）、
+ * 項目を左スワイプのボタンに並べる（swipe）。パソコンは「…」のまま。
  */
 export function RowMenu({
   label,
@@ -48,6 +59,7 @@ export function RowMenu({
   triggerClassName = "flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50",
   className = "",
   disabled = false,
+  hideOnTouch = false,
 }: Props) {
   const menuId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -78,7 +90,12 @@ export function RowMenu({
   }, [open]);
 
   return (
-    <div ref={container} data-no-drag className={`relative ${className}`}>
+    // D-190：指の端末で「…」を見せないときは、行の幅を取らないよう右上に重ね、ボタンは読み上げだけに残す
+    <div
+      ref={container}
+      data-no-drag
+      className={`relative ${hideOnTouch ? "pointer-coarse:absolute pointer-coarse:top-0 pointer-coarse:right-0" : ""} ${className}`}
+    >
       <button
         type="button"
         aria-label={label}
@@ -91,7 +108,8 @@ export function RowMenu({
           reopenFocusKey.current = null;
           onOpenChange(!open);
         }}
-        className={triggerClassName}
+        // sr-only の幅1pxより min-w-11 などが勝つと、見えない44pxのボタンが行の右外へはみ出して画面が横に広がるので、最小の大きさも外す
+        className={`${triggerClassName} ${hideOnTouch ? "pointer-coarse:sr-only pointer-coarse:min-h-0 pointer-coarse:min-w-0" : ""}`}
       >
         {trigger}
       </button>

@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
-import { useSwipeToDelete } from "./useSwipeToDelete";
+import type { RowMenuItem } from "@/components/RowMenu";
+import { SwipeDeleteLayer, type SwipeAction } from "./SwipeDeleteLayer";
+import { SWIPE_ACTION_WIDTH, useSwipeToDelete } from "./useSwipeToDelete";
 
 type Props = {
   // この行が開いている行か。開けるのは1行だけなので、親が持つ
@@ -10,10 +11,9 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   // 名前の入力中・メニューを開いている間・並べ替えの保存中・ドラッグ中などは横に引かない
   disabled: boolean;
-  // 赤い「削除」の読み上げ（「Tシャツを削除」など）
-  label: string;
-  onDelete: () => void;
-  // 行全体（赤い「削除」と中身を囲む要素）に足す形
+  // D-190：右端に並べるボタン。右端（最後）は、長く引いて離したときにもする操作（削除）
+  actions: readonly SwipeAction[];
+  // 行全体（右端のボタンと中身を囲む要素）に足す形
   className?: string;
   // 横にずらす中身に足す形
   contentClassName?: string;
@@ -22,6 +22,7 @@ type Props = {
 
 /**
  * D-105：スマホで行を左にスワイプすると右端に赤い「削除」を出し、長く引いて離したらそのまま削除する。
+ * D-190（利用者の指示）：指の端末では行の「…」を出さず、「…」の操作を全部ボタンにして右端に並べる（削除は右端の赤）。
  * リストの内容（SC-07）の項目・見出しと、まとめて追加のプレビュー（SC-07-26、D-168）で同じものを使う。
  * 行の中身だけを横にずらし、並べ替えの位置（外側の transform）とは分ける
  */
@@ -29,8 +30,7 @@ export function SwipeDeleteRow({
   open,
   onOpenChange,
   disabled,
-  label,
-  onDelete,
+  actions,
   className = "",
   contentClassName = "",
   children,
@@ -39,9 +39,10 @@ export function SwipeDeleteRow({
   const swipe = useSwipeToDelete({
     container,
     disabled,
+    actionsWidth: actions.length * SWIPE_ACTION_WIDTH,
     open,
     onOpenChange,
-    onDelete,
+    onLongPull: () => actions.at(-1)?.onSelect?.(),
   });
 
   return (
@@ -52,12 +53,11 @@ export function SwipeDeleteRow({
       <SwipeDeleteLayer
         visible={swipe.offset < 0}
         open={swipe.isOpen}
-        label={label}
-        // 消す前に閉じる（削除に失敗して行が残ったとき・確認で「キャンセル」を押したときに、開いたままにしない）
-        onDelete={() => {
-          onOpenChange(false);
-          onDelete();
-        }}
+        offset={swipe.offset}
+        longPull={swipe.longPull}
+        actions={actions}
+        // 操作の前に閉じる（削除に失敗して行が残ったとき・確認で「キャンセル」を押したときに、開いたまま残さない）
+        onClose={() => onOpenChange(false)}
       />
       <div
         {...swipe.handlers}
@@ -71,6 +71,29 @@ export function SwipeDeleteRow({
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * D-190：行の「…」のメニューの項目のうち、スワイプにも並べるもの（swipe があるもの）を右端のボタンにする。
+ * 「…」とスワイプで同じ操作を別々に書かない（D-168）。ダイアログを「キャンセル」で閉じたときに「…」を開き直す（D-189）のは
+ * 「…」から開いたときだけ（指の端末では「…」を出さないため）なので、呼ぶ側はスワイプ用に開き直さない項目を作って渡す
+ */
+export function swipeActionsOf(items: readonly RowMenuItem[]): SwipeAction[] {
+  return items.flatMap((item) =>
+    item.swipe
+      ? [
+          {
+            key: item.key,
+            label: item.swipe.label,
+            ariaLabel: item.swipe.ariaLabel,
+            icon: item.icon,
+            tone: item.swipe.tone,
+            onSelect: item.onSelect,
+            disabled: item.disabled,
+          },
+        ]
+      : [],
   );
 }
 

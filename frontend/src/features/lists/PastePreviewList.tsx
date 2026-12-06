@@ -60,7 +60,11 @@ import {
   type PasteItem,
 } from "./pasteDraft";
 import { UNGROUPED_NAME } from "./pasteText";
-import { SwipeDeleteRow, useSwipeOpenRow } from "./SwipeDeleteRow";
+import {
+  SwipeDeleteRow,
+  swipeActionsOf,
+  useSwipeOpenRow,
+} from "./SwipeDeleteRow";
 import { useCombineDwell } from "./useCombineDwell";
 import {
   animateLayoutChangesAfterDrop,
@@ -344,6 +348,12 @@ export function PastePreviewList({
               key: "group",
               label: "グループにする",
               icon: "group-add" as const,
+              // D-190：指の端末では「…」を出さず、左スワイプのボタンに並べる（削除は右端、PreviewItemRow）
+              swipe: {
+                label: "グループ",
+                ariaLabel: `${item.name}をグループにする`,
+                tone: "brand" as const,
+              },
               onSelect: () => {
                 // D-167：SC-07 と同じく、プレビューに同じ名前のグループがあれば作らずに理由を出す（V-14）
                 const invalid = validateGroupName(
@@ -448,6 +458,12 @@ export function PastePreviewList({
                     key: "item",
                     label: "項目にする",
                     icon: "item",
+                    // D-190：指の端末では「…」を出さず、左スワイプのボタンに並べる（削除は右端、PreviewGroupSection）
+                    swipe: {
+                      label: "項目にする",
+                      ariaLabel: `${group.name}を項目にする`,
+                      tone: "brand",
+                    },
                     onSelect: () =>
                       change(
                         (current) => dropGroup(current, group.id, "item"),
@@ -489,7 +505,7 @@ export function PastePreviewList({
           {draggingItem && (
             <div
               aria-hidden="true"
-              className="flex min-h-11 items-center gap-2 rounded-lg bg-background pl-3 shadow-md ring-1 ring-line"
+              className="flex min-h-11 items-center gap-2 rounded-lg bg-background pl-3 shadow-md ring-1 ring-line pointer-coarse:pr-3"
             >
               {showSquares && (
                 <span
@@ -499,7 +515,8 @@ export function PastePreviewList({
               <span className="min-w-0 flex-1 py-2 wrap-break-word">
                 {draggingItem.name}
               </span>
-              <span className="flex min-h-11 min-w-11 items-center justify-center text-xl text-muted">
+              {/* D-190：指の端末では元の行に「…」がないので出さない */}
+              <span className="flex min-h-11 min-w-11 items-center justify-center text-xl text-muted pointer-coarse:hidden">
                 …
               </span>
             </div>
@@ -570,6 +587,7 @@ function PreviewGroupSection({
       className={`mt-1 flex flex-col rounded-lg bg-background first:mt-0 ${isDragging ? "relative z-10 shadow-md" : ""}`}
     >
       {/* D-168：SC-07 と同じく、見出しを左にスワイプすると赤い「削除」（中の項目ごと。確認してから消す、D-105）。
+          D-190：指の端末では「…」を出さず、「…」の操作も同じスワイプに並べる。
           名前の入力中・メニューを開いている間・追加している間・ドラッグ中は横に引かない。
           見出しは、項目が別のグループへ移ってずれたときに滑らせる（useSlideOnRegroup。グループごと動かすと中の項目と二重になる） */}
       <div data-slide-key={`head-${group.id}`}>
@@ -577,8 +595,17 @@ function PreviewGroupSection({
           open={swipeOpen}
           onOpenChange={onSwipeOpenChange}
           disabled={disabled || editing || menuOpen || active !== null}
-          label={`${group.name}と中の項目を削除`}
-          onDelete={onDelete}
+          actions={[
+            ...swipeActionsOf(menuItems),
+            {
+              key: "delete",
+              label: "削除",
+              ariaLabel: `${group.name}と中の項目を削除`,
+              icon: "trash",
+              tone: "danger",
+              onSelect: onDelete,
+            },
+          ]}
           className="rounded-lg"
           contentClassName="rounded-lg bg-brand-soft"
         >
@@ -587,7 +614,7 @@ function PreviewGroupSection({
             {...attributes}
             {...listeners}
             // ブラウザには縦のスクロールと拡大だけを任せる（横は左スワイプ、長押しの後は並べ替え）
-            className="flex min-h-11 cursor-grab touch-pan-y touch-pinch-zoom items-center gap-2 rounded-lg pl-3 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            className="flex min-h-11 cursor-grab touch-pan-y touch-pinch-zoom items-center gap-2 rounded-lg pl-3 select-none pointer-coarse:pr-3 [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             {editing ? (
               <span className="flex min-w-0 flex-1 flex-col py-1">
@@ -623,6 +650,7 @@ function PreviewGroupSection({
               open={menuOpen}
               onOpenChange={onMenuOpenChange}
               disabled={disabled}
+              hideOnTouch
               items={menuItems}
             />
           </div>
@@ -792,17 +820,27 @@ function PreviewItemRow({
       {/* 動かしている行の元の場所は、緑の点線の枠で収まる場所を示す（SC-07 と同じ）。
           置き場所の枠の上にあるときは、離すと枠へ入るので、元の場所の印は出さない */}
       {isDragging && over?.id !== sectionId(null) && <DragInsertionMark />}
-      {/* D-168：SC-07 と同じく、左にスワイプすると赤い「削除」。名前の入力中・メニューを開いている間・ドラッグ中は横に引かない */}
+      {/* D-168：SC-07 と同じく、左にスワイプすると赤い「削除」。名前の入力中・メニューを開いている間・ドラッグ中は横に引かない。
+          D-190：指の端末では「…」を出さず、「…」の操作も同じスワイプに並べる */}
       <SwipeDeleteRow
         open={swipeOpen}
         onOpenChange={onSwipeOpenChange}
         disabled={disabled || editing || menuOpen || active !== null}
-        label={`${item.name}を削除`}
-        onDelete={onDelete}
+        actions={[
+          ...swipeActionsOf(menuItems),
+          {
+            key: "delete",
+            label: "削除",
+            ariaLabel: `${item.name}を削除`,
+            icon: "trash",
+            tone: "danger",
+            onSelect: onDelete,
+          },
+        ]}
         contentClassName="bg-background"
       >
         <div
-          className={`flex min-h-11 items-center gap-2 ${groupId !== null ? "pl-7" : "pl-3"} ${isDragging ? "opacity-0" : ""}`}
+          className={`flex min-h-11 items-center gap-2 pointer-coarse:pr-3 ${groupId !== null ? "pl-7" : "pl-3"} ${isDragging ? "opacity-0" : ""}`}
         >
           {showSquare && (
             <span
@@ -841,6 +879,7 @@ function PreviewItemRow({
             open={menuOpen}
             onOpenChange={onMenuOpenChange}
             disabled={disabled}
+            hideOnTouch
             items={menuItems}
           />
         </div>

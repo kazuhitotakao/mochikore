@@ -9,8 +9,14 @@ import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { MENU_ITEM, MenuLabel, MenuSection } from "@/features/lists/ListMenu";
-import { SwipeDeleteLayer } from "@/features/lists/SwipeDeleteLayer";
-import { useSwipeToDelete } from "@/features/lists/useSwipeToDelete";
+import {
+  SwipeDeleteLayer,
+  type SwipeAction,
+} from "@/features/lists/SwipeDeleteLayer";
+import {
+  SWIPE_ACTION_WIDTH,
+  useSwipeToDelete,
+} from "@/features/lists/useSwipeToDelete";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { CombinedView, PackingListSummary } from "@/types/api";
@@ -28,7 +34,7 @@ type Props = {
   view: CombinedView;
   // 編集で選べるリスト（自分のリスト一覧と同じ順）
   lists: PackingListSummary[];
-  // D-105：左スワイプで「削除」を出しているカードか。開けるのは1枚だけなので、親が持つ
+  // D-105：左スワイプで「削除」などのボタンを出しているカードか（D-190）。開けるのは1枚だけなので、親が持つ
   swipeOpen: boolean;
   onSwipeOpenChange: (open: boolean) => void;
   onRemoved: (reason: CombinedViewRemovedReason) => void;
@@ -43,6 +49,7 @@ const CARD_RADIUS = "rounded-[0.875rem]";
 /**
  * SC-05-9 まとめ表示のカード（F-37、D-124）。押すとまとめ表示（SC-20）を開き、右上の「…」から編集・削除ができる。
  * スマホでは左にスワイプしても削除できる（リストのカードと同じ、D-105・D-120）。
+ * D-190（利用者の指示）：指の端末では「…」を出さず、「編集」「削除」を左スワイプのボタンに並べる。
  * 消してもリストと持ち物は残るが、まとめ表示は戻せないので確認する。
  */
 export function CombinedViewCard({
@@ -66,6 +73,8 @@ export function CombinedViewCard({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const focusAfterReopen = useRef<MenuItemKey | null>(null);
+  // D-190：編集のダイアログを「…」から開いたか。「キャンセル」で「…」へ戻すのは「…」から開いたときだけ
+  const [editFromMenu, setEditFromMenu] = useState(false);
   // 「…」を開いている間・確認や編集のダイアログを出している間は、並べ替えも横に引くこともしない
   const busy = menuOpen || confirming !== null || editing || sending;
   // D-171：カードそのものを持ち手にする（リストのカード OwnListCard と同じ、D-170）。キーボードはカードにカーソルがあるときだけ持ち上げ、
@@ -93,16 +102,37 @@ export function CombinedViewCard({
     },
     [setNodeRef, setActivatorNodeRef],
   );
+  // D-190（利用者の指示）：指の端末で左スワイプの右端に並べるボタン。「…」と同じ操作で、右端は削除
+  const swipeActions: SwipeAction[] = [
+    {
+      key: "edit",
+      label: "編集",
+      ariaLabel: `${view.name}を編集`,
+      icon: "edit",
+      tone: "deep",
+      onSelect: () => openEdit(false),
+    },
+    {
+      key: "delete",
+      label: "削除",
+      ariaLabel: `${view.name}を削除`,
+      icon: "trash",
+      tone: "danger",
+      onSelect: () => openConfirm("swipe"),
+    },
+  ];
   const swipeContainer = useRef<HTMLDivElement>(null);
   const swipe = useSwipeToDelete({
     container: swipeContainer,
     disabled: busy,
+    actionsWidth: swipeActions.length * SWIPE_ACTION_WIDTH,
     // D-171：手動で並べ替えでは、リストのカードと同じく0.3秒押してから（D-179）動かすと並べ替えにする。
     // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
     dragOnHold: sortable,
     open: swipeOpen,
     onOpenChange: onSwipeOpenChange,
-    onDelete: () => openConfirm("swipe"),
+    // 長く引いて離したときも、消す前に確認する
+    onLongPull: () => openConfirm("swipe"),
   });
 
   // 子の確認・編集のダイアログが閉じてから項目へカーソルを移す（リストのカードと同じ）
@@ -118,6 +148,12 @@ export function CombinedViewCard({
   function reopenMenu(item: MenuItemKey) {
     focusAfterReopen.current = item;
     setMenuOpen(true);
+  }
+
+  function openEdit(fromMenu: boolean) {
+    setEditFromMenu(fromMenu);
+    setMenuOpen(false);
+    setEditing(true);
   }
 
   function openConfirm(from: "menu" | "swipe") {
@@ -163,11 +199,10 @@ export function CombinedViewCard({
         <SwipeDeleteLayer
           visible={swipe.offset < 0}
           open={swipe.isOpen}
-          label={`${view.name}を削除`}
-          onDelete={() => {
-            onSwipeOpenChange(false);
-            openConfirm("swipe");
-          }}
+          offset={swipe.offset}
+          longPull={swipe.longPull}
+          actions={swipeActions}
+          onClose={() => onSwipeOpenChange(false)}
         />
         <div
           {...swipe.handlers}
@@ -191,7 +226,8 @@ export function CombinedViewCard({
             }
             data-combined-view-link
             data-card-link
-            className={`flex min-w-0 flex-1 items-start gap-3 py-3 pl-4 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
+            // D-190：指の端末では右の「…」を出さないので、右にも同じ余白をとる
+            className={`flex min-w-0 flex-1 items-start gap-3 py-3 pl-4 pointer-coarse:pr-4 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
             {/* 縦に並んだ2枚のカードの印で、1つのリストではないことを形でも示す */}
             <Icon
@@ -208,8 +244,12 @@ export function CombinedViewCard({
             </span>
           </AppLink>
 
-          {/* リストのカードと同じく、右上に「…」を置く */}
-          <div ref={menuContainer} className="relative shrink-0 p-0.5">
+          {/* リストのカードと同じく、右上に「…」を置く。D-190：指の端末では見せず（操作は左スワイプ）、
+              幅を取らないよう右上に重ねて、読み上げでは今までどおり押せるよう残す */}
+          <div
+            ref={menuContainer}
+            className="relative shrink-0 p-0.5 pointer-coarse:absolute pointer-coarse:top-0 pointer-coarse:right-0"
+          >
             <button
               type="button"
               aria-label={`${view.name}の操作`}
@@ -217,7 +257,7 @@ export function CombinedViewCard({
               aria-controls={menuId}
               disabled={sending}
               onClick={() => setMenuOpen((open) => !open)}
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 pointer-coarse:sr-only pointer-coarse:min-h-0 pointer-coarse:min-w-0"
             >
               …
             </button>
@@ -231,10 +271,7 @@ export function CombinedViewCard({
                     <button
                       type="button"
                       data-menu-item="edit"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setEditing(true);
-                      }}
+                      onClick={() => openEdit(true)}
                       className={MENU_ITEM}
                     >
                       <MenuLabel icon="edit">まとめ表示を編集</MenuLabel>
@@ -284,7 +321,7 @@ export function CombinedViewCard({
           lists={lists}
           onCancel={() => {
             setEditing(false);
-            reopenMenu("edit");
+            if (editFromMenu) reopenMenu("edit");
           }}
           onSaved={() => {
             setEditing(false);

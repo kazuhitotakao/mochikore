@@ -16,7 +16,7 @@ import {
   focusWithoutReveal,
   keepAboveKeyboard,
 } from "@/lib/keepAboveKeyboard";
-import { RowMenu } from "@/components/RowMenu";
+import { RowMenu, type RowMenuItem } from "@/components/RowMenu";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { RESERVED_GROUP_NAME } from "@/features/grouping/validation";
 import type { PackingListItem } from "@/types/api";
@@ -25,7 +25,7 @@ import { ItemNameField } from "./ItemNameField";
 import { MemoField } from "./MemoField";
 import { SaveFailedNotice } from "./SaveFailedNotice";
 import { CombineTargetFrame, DragInsertionMark } from "./dragMarks";
-import { SwipeDeleteRow } from "./SwipeDeleteRow";
+import { SwipeDeleteRow, swipeActionsOf } from "./SwipeDeleteRow";
 import {
   withUnsavedEdit,
   type ItemEditBody,
@@ -81,7 +81,7 @@ type Props = {
   dropAllowed?: boolean;
   // D-111：ほかの持ち物が重ねられていて、離すとこの持ち物がグループになるか
   combineTarget?: boolean;
-  // D-105：左スワイプで「削除」を出している行か。開けるのは1行だけなので、親が持つ
+  // D-105：左スワイプで「削除」などのボタンを出している行か（D-190）。開けるのは1行だけなので、親が持つ
   swipeOpen: boolean;
   onSwipeOpenChange: (open: boolean) => void;
 };
@@ -273,6 +273,55 @@ export function ItemRow({
     onDelete(item);
   }
 
+  // SC-07-10：行の「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目を左スワイプのボタンに並べる。
+  // backToMenu は「よく使う項目に保存」をキャンセルしたときに「…」を開き直す（D-189）。スワイプから開いたときは開き直さない
+  function rowActions(backToMenu: () => void): RowMenuItem[] {
+    return [
+      {
+        key: "save",
+        label: "よく使う項目に保存",
+        icon: "save",
+        swipe: {
+          label: "保存",
+          ariaLabel: `${shown.name}をよく使う項目に保存`,
+          tone: "muted",
+        },
+        onSelect: () => onSaveAsFavorite(shown, backToMenu),
+      },
+      // D-166（利用者が案から選んだ）：項目の名前で空のグループを作る。中へ入れるのは長押しで行う。
+      // 「未分類」の名前のグループは作れない（V-14）ので、その名前の項目には出さない
+      ...(shown.name !== RESERVED_GROUP_NAME
+        ? [
+            {
+              key: "group",
+              label: "グループにする",
+              icon: "group-add" as const,
+              swipe: {
+                label: "グループ",
+                ariaLabel: `${shown.name}をグループにする`,
+                tone: "brand" as const,
+              },
+              // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
+              disabled: sortDisabled,
+              onSelect: () => onConvertToGroup(item),
+            },
+          ]
+        : []),
+      {
+        key: "delete",
+        label: "削除",
+        icon: "trash",
+        danger: true,
+        swipe: {
+          label: "削除",
+          ariaLabel: `${shown.name}を削除`,
+          tone: "danger",
+        },
+        onSelect: () => deleteItem(),
+      },
+    ];
+  }
+
   return (
     // SC-07-9・D-03（利用者の指示で変更）：行のどこをつかんでも上下に動かせる。
     // チェック・名前の入力欄・「…」から始めた操作は、並べ替えにしない（components/dragSensors）
@@ -288,17 +337,19 @@ export function ItemRow({
       {/* D-98：すき間の寸法と移動先の判定を変えず、収まる場所を枠の形でも示す */}
       {isDragging && dropAllowed && <DragInsertionMark />}
       {/* D-105：「…」の「削除」と同じく、確認なしで削除する（押した時点で確定し、戻す操作はない、D-140）。
+          D-190：指の端末では「…」の項目を全部ボタンにして並べる（長く引いて離したときは削除）。
           名前の入力中・メニューを開いている間・並べ替えの保存中・ドラッグ中は横に引かない */}
       <SwipeDeleteRow
         open={swipeOpen}
         onOpenChange={onSwipeOpenChange}
         disabled={sortDisabled || editing || menuOpen || active !== null}
-        label={`${shown.name}を削除`}
-        onDelete={() => deleteItem()}
+        actions={swipeActionsOf(rowActions(() => {}))}
         contentClassName="flex flex-col gap-1 bg-background"
       >
+        {/* 行の高さは「…」と同じ（文字の大きさが小は44px、中は52px、大は60px、D-135・D-153）。
+            D-190：指の端末では「…」を出さないので、行そのものにその高さを持たせる */}
         <div
-          className={`flex gap-2 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
+          className={`flex min-h-11 gap-2 large:min-h-13 xlarge:min-h-15 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
         >
           <span className={firstLine}>
             <input
@@ -461,36 +512,8 @@ export function ItemRow({
             onOpenChange={setMenuOpen}
             // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）。行の高さは文字の大きさに合わせる（D-135）
             triggerClassName="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 large:min-h-13 xlarge:min-h-15"
-            items={[
-              {
-                key: "save",
-                label: "よく使う項目に保存",
-                icon: "save",
-                onSelect: () =>
-                  onSaveAsFavorite(shown, () => setMenuOpen(true)),
-              },
-              // D-166（利用者が案から選んだ）：項目の名前で空のグループを作る。中へ入れるのは長押しで行う。
-              // 「未分類」の名前のグループは作れない（V-14）ので、その名前の項目には出さない
-              ...(shown.name !== RESERVED_GROUP_NAME
-                ? [
-                    {
-                      key: "group",
-                      label: "グループにする",
-                      icon: "group-add" as const,
-                      // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
-                      disabled: sortDisabled,
-                      onSelect: () => onConvertToGroup(item),
-                    },
-                  ]
-                : []),
-              {
-                key: "delete",
-                label: "削除",
-                icon: "trash",
-                danger: true,
-                onSelect: () => deleteItem(),
-              },
-            ]}
+            hideOnTouch
+            items={rowActions(() => setMenuOpen(true))}
           />
         </div>
 

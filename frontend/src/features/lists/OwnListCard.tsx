@@ -20,8 +20,8 @@ import { DuplicateListDialog } from "./DuplicateListDialog";
 import { editHrefFromIndex } from "./editReturn";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
 import { PublicBadge } from "./PublicBadge";
-import { SwipeDeleteLayer } from "./SwipeDeleteLayer";
-import { useSwipeToDelete } from "./useSwipeToDelete";
+import { SwipeDeleteLayer, type SwipeAction } from "./SwipeDeleteLayer";
+import { SWIPE_ACTION_WIDTH, useSwipeToDelete } from "./useSwipeToDelete";
 
 // 確認・複製のダイアログで「キャンセル」を押した後に、カーソルを戻す「…」の項目
 type MenuItemKey = "duplicate" | "combine" | "delete" | "leave";
@@ -31,7 +31,7 @@ export type RemovedReason = "deleted" | "left" | "gone";
 
 type Props = {
   list: PackingListSummary;
-  // D-105：左スワイプで「削除」を出しているカードか。開けるのは1枚だけなので、親が持つ
+  // D-105：左スワイプで「削除」などのボタンを出しているカードか（D-190）。開けるのは1枚だけなので、親が持つ
   swipeOpen: boolean;
   onSwipeOpenChange: (open: boolean) => void;
   onRemoved: (reason: RemovedReason) => void;
@@ -52,9 +52,10 @@ const CARD_RADIUS = "rounded-[0.875rem]";
 /**
  * SC-05-4・6 自分のリストのカード（D-120）。押すとリストの内容（SC-07）へ移り、右上の「…」から
  * 編集・複製・削除ができる。スマホでは左にスワイプしても削除できる（持ち物の行と同じ、D-105）。
+ * D-190（利用者の指示）：指の端末では「…」を出さず、「…」の操作を全部、左スワイプのボタンに並べる（削除は右端）。
  * リストの削除は元に戻せないので、どこから消すときも確認する（D-26）。
- * 共同編集で参加しているリスト（所有者でない）は、編集・削除の代わりに「このリストから抜ける」を出し、
- * 左スワイプは使わない（D-119）。
+ * 共同編集で参加しているリスト（所有者でない）は、編集・削除の代わりに「このリストから抜ける」を出す（D-119）。
+ * 左スワイプでも右端に「抜ける」を置き、長く引いて離したときは抜ける確認を出す（D-190）。
  */
 export function OwnListCard({
   list,
@@ -78,6 +79,9 @@ export function OwnListCard({
   const [confirming, setConfirming] = useState<"menu" | "swipe" | null>(null);
   // D-119：参加しているリストから抜ける確認
   const [confirmingLeave, setConfirmingLeave] = useState(false);
+  // D-190：複製・まとめ表示・抜けるのダイアログを「…」から開いたか。「キャンセル」で「…」へ戻すのは「…」から開いたときだけ
+  // （左スワイプから開いたときは戻さない。指の端末では「…」を出さないため）
+  const [dialogFromMenu, setDialogFromMenu] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   // D-124：このリストを選んだ状態で、まとめ表示を作るダイアログを出しているか
   const [combining, setCombining] = useState(false);
@@ -114,17 +118,70 @@ export function OwnListCard({
     },
     [setNodeRef, setActivatorNodeRef],
   );
+  // D-190（利用者の指示）：指の端末で左スワイプの右端に並べるボタン。「…」と同じ操作で、右端は削除（メンバーは抜ける）
+  const swipeActions: SwipeAction[] = [
+    ...(list.is_owner
+      ? [
+          {
+            key: "edit",
+            label: "編集",
+            ariaLabel: `${list.title}を編集`,
+            icon: "edit" as const,
+            tone: "deep" as const,
+            href: editHrefFromIndex(list.id),
+          },
+        ]
+      : []),
+    {
+      key: "duplicate",
+      label: "複製",
+      ariaLabel: `${list.title}を複製`,
+      icon: "copy",
+      tone: "brand",
+      onSelect: () => openDuplicate(false),
+    },
+    ...(combineChoices
+      ? [
+          {
+            key: "combine",
+            label: "まとめ",
+            ariaLabel: `${list.title}でまとめ表示を作る`,
+            icon: "combined" as const,
+            tone: "muted" as const,
+            onSelect: () => openCombine(false),
+          },
+        ]
+      : []),
+    list.is_owner
+      ? {
+          key: "delete",
+          label: "削除",
+          ariaLabel: `${list.title}を削除`,
+          icon: "trash",
+          tone: "danger",
+          onSelect: () => openConfirm("swipe"),
+        }
+      : {
+          key: "leave",
+          label: "抜ける",
+          ariaLabel: `${list.title}から抜ける`,
+          icon: "leave",
+          tone: "danger",
+          onSelect: () => openLeave(false),
+        },
+  ];
   const swipeContainer = useRef<HTMLDivElement>(null);
   const swipe = useSwipeToDelete({
     container: swipeContainer,
-    disabled: !list.is_owner || busy,
+    disabled: busy,
+    actionsWidth: swipeActions.length * SWIPE_ACTION_WIDTH,
     // D-170：自分で並べた順では、SC-07 と同じく0.3秒押してから（D-179）動かすと並べ替えにする。
     // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
     dragOnHold: sortable,
     open: swipeOpen,
     onOpenChange: onSwipeOpenChange,
-    // 長く引いて離したときも、消す前に確認する（グループの見出しと同じ、D-105）
-    onDelete: () => openConfirm("swipe"),
+    // 長く引いて離したときも、消す（抜ける）前に確認する（グループの見出しと同じ、D-105）
+    onLongPull: () => swipeActions.at(-1)?.onSelect?.(),
   });
 
   // 子の確認・複製のダイアログが閉じてから項目へカーソルを移す（ListMenu と同じ）
@@ -154,6 +211,25 @@ export function OwnListCard({
     setMenuOpen(false);
     setError(null);
     setConfirming(from);
+  }
+
+  function openDuplicate(fromMenu: boolean) {
+    setDialogFromMenu(fromMenu);
+    setMenuOpen(false);
+    setDuplicating(true);
+  }
+
+  function openCombine(fromMenu: boolean) {
+    setDialogFromMenu(fromMenu);
+    setMenuOpen(false);
+    setCombining(true);
+  }
+
+  function openLeave(fromMenu: boolean) {
+    setDialogFromMenu(fromMenu);
+    setMenuOpen(false);
+    setError(null);
+    setConfirmingLeave(true);
   }
 
   // SC-05-6：API-09 で削除する。一覧から外れるとこのカードと確認も消えるので、送信中のまま親へ渡す（二重に送らない）
@@ -215,12 +291,11 @@ export function OwnListCard({
         <SwipeDeleteLayer
           visible={swipe.offset < 0}
           open={swipe.isOpen}
-          label={`${list.title}を削除`}
-          // 確認を出す前に閉じる。確認で「キャンセル」を押したときに、開いたまま残さない
-          onDelete={() => {
-            onSwipeOpenChange(false);
-            openConfirm("swipe");
-          }}
+          offset={swipe.offset}
+          longPull={swipe.longPull}
+          actions={swipeActions}
+          // 確認・ダイアログを出す前に閉じる。「キャンセル」を押したときに、開いたまま残さない
+          onClose={() => onSwipeOpenChange(false)}
         />
         {/* カードだけを横にずらし、下の赤い「削除」を見せる */}
         <div
@@ -252,7 +327,8 @@ export function OwnListCard({
           >
             {/* D-187：リスト名の右（「…」の左）に未チェックの数を「3件」の形で出す（数字だけの形から、利用者の指示で「件」を付けた）。
                 項目がないリスト・全部チェック済みのリストには出さない。「件」だけでは何の数か読み上げで分からないので、言葉は読み上げとマウスで出す */}
-            <span className="flex items-start gap-3 pr-8">
+            {/* 右上の「…」の分を右に空ける。D-190：指の端末では「…」を出さないので空けない */}
+            <span className="flex items-start gap-3 pr-8 pointer-coarse:pr-0">
               <span className="min-w-0 flex-1 font-medium wrap-break-word">
                 {list.title}
               </span>
@@ -269,7 +345,7 @@ export function OwnListCard({
               )}
             </span>
             {list.description && (
-              <span className="truncate pr-8 text-sm text-muted">
+              <span className="truncate pr-8 text-sm text-muted pointer-coarse:pr-0">
                 {list.description}
               </span>
             )}
@@ -294,7 +370,8 @@ export function OwnListCard({
             </span>
           </AppLink>
 
-          {/* SC-05-6（D-120）：持ち物の行と同じく、カードの右上に「…」を置く */}
+          {/* SC-05-6（D-120）：持ち物の行と同じく、カードの右上に「…」を置く。
+              D-190（利用者の指示）：指の端末では見せず（操作は左スワイプ）、読み上げでは今までどおり押せるよう残す */}
           <div ref={menuContainer} className="absolute top-0 right-0 p-0.5">
             <button
               type="button"
@@ -304,7 +381,7 @@ export function OwnListCard({
               disabled={sending}
               onClick={() => setMenuOpen((open) => !open)}
               // 指で押しやすいよう、押せる範囲を44px四方以上にする（D-73）
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 pointer-coarse:sr-only pointer-coarse:min-h-0 pointer-coarse:min-w-0"
             >
               …
             </button>
@@ -333,10 +410,7 @@ export function OwnListCard({
                     <button
                       type="button"
                       data-menu-item="duplicate"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setDuplicating(true);
-                      }}
+                      onClick={() => openDuplicate(true)}
                       className={MENU_ITEM}
                     >
                       <MenuLabel icon="copy">このリストを複製</MenuLabel>
@@ -349,10 +423,7 @@ export function OwnListCard({
                       <button
                         type="button"
                         data-menu-item="combine"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setCombining(true);
-                        }}
+                        onClick={() => openCombine(true)}
                         className={MENU_ITEM}
                       >
                         <MenuLabel icon="combined">まとめ表示を作る</MenuLabel>
@@ -380,11 +451,7 @@ export function OwnListCard({
                       <button
                         type="button"
                         data-menu-item="leave"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setError(null);
-                          setConfirmingLeave(true);
-                        }}
+                        onClick={() => openLeave(true)}
                         className={`${MENU_ITEM} text-danger`}
                       >
                         <MenuLabel icon="leave" danger>
@@ -430,7 +497,7 @@ export function OwnListCard({
         onConfirm={() => void handleLeave()}
         onCancel={() => {
           setConfirmingLeave(false);
-          reopenMenu("leave");
+          if (dialogFromMenu) reopenMenu("leave");
         }}
       />
 
@@ -442,10 +509,11 @@ export function OwnListCard({
           title={list.title}
           onCancel={() => {
             setDuplicating(false);
-            reopenMenu("duplicate");
+            if (dialogFromMenu) reopenMenu("duplicate");
           }}
           onDuplicated={() => {
-            focusAfterDuplicate.current = true;
+            // 左スワイプから開いたときは「…」を見せていないので戻さない（D-190）
+            focusAfterDuplicate.current = dialogFromMenu;
             setDuplicating(false);
             onDuplicated();
           }}
@@ -461,7 +529,7 @@ export function OwnListCard({
           limitReached={combinedLimitReached}
           onCancel={() => {
             setCombining(false);
-            reopenMenu("combine");
+            if (dialogFromMenu) reopenMenu("combine");
           }}
           onSaved={(saved) => router.push(combinedViewPath(saved.id))}
         />
