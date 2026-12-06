@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { useDismiss } from "./useDismiss";
 import { useMenuPlacement } from "./useMenuPlacement";
@@ -35,6 +35,8 @@ type Props = {
  * 外を押す・Esc で閉じ、下に入りきらないときは上に開く（D-125）。リストの内容（SC-07）の項目・見出しと、
  * まとめて追加のプレビュー（SC-07-26、D-168）で同じものを使う。
  * 押したときに行の並べ替え（長押し）を始めない（data-no-drag、components/dragSensors）。
+ * D-189（利用者の指示）：項目から開いたダイアログを「キャンセル」で閉じたら、親が open を true に戻してメニューを開き直す。
+ * そのときは、選んだ項目へカーソルを戻す（SC-07 の「…」と同じ、D-73）。
  */
 export function RowMenu({
   label,
@@ -52,6 +54,22 @@ export function RowMenu({
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
   useDismiss(container, open, close);
   useMenuPlacement(open, menu, container);
+  // 最後に選んだ項目。「…」を押して開いたときは使わず、親が開き直したときだけカーソルを戻す
+  const reopenFocusKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const key = reopenFocusKey.current;
+    reopenFocusKey.current = null;
+    if (key === null) return;
+    // 確認（ConfirmDialog）は自分の effect で閉じ、閉じるときに開く前の場所へカーソルを戻そうとするので、その後で移す
+    const frame = requestAnimationFrame(() => {
+      menu.current
+        ?.querySelector<HTMLElement>(`[data-row-menu-item="${key}"]`)
+        ?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
 
   return (
     <div ref={container} data-no-drag className={`relative ${className}`}>
@@ -63,7 +81,10 @@ export function RowMenu({
         aria-expanded={open}
         aria-controls={menuId}
         disabled={disabled}
-        onClick={() => onOpenChange(!open)}
+        onClick={() => {
+          reopenFocusKey.current = null;
+          onOpenChange(!open);
+        }}
         className={triggerClassName}
       >
         {trigger}
@@ -80,7 +101,9 @@ export function RowMenu({
               <button
                 type="button"
                 disabled={item.disabled}
+                data-row-menu-item={item.key}
                 onClick={() => {
+                  reopenFocusKey.current = item.key;
                   onOpenChange(false);
                   item.onSelect();
                 }}

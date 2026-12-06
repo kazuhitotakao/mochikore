@@ -52,11 +52,12 @@ type Props = {
   // D-122：チェックの動き。たたむ矢印の左のボタン（通常は「…」、繰り返し利用はくり返しの矢印）のメニュー
   // （D-166）の「チェックの動き」から、ダイアログ（SC-07-25）を開く
   checkMode?: GroupCheckMode;
-  onOpenCheckMode?: () => void;
+  // D-189：backToMenu はダイアログを「キャンセル」で閉じたときに、この見出しの「…」を開き直す
+  onOpenCheckMode?: (backToMenu: () => void) => void;
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
   // D-172：同じメニューの「よく使うグループに保存」。名前・グループの種類・中の項目を保存するダイアログ（SC-07-27）を開く
-  onSaveAsFavorite?: () => void;
+  onSaveAsFavorite?: (backToMenu: () => void) => void;
   // D-110：見出しの右端の矢印でたたむ・開く。たたんだときに出さない持ち物は、親が children から外す
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
@@ -320,7 +321,7 @@ function SortableGroupSection({
               key: "kind",
               label: "グループの種類",
               icon: "repeat",
-              onSelect: onOpenCheckMode,
+              onSelect: () => onOpenCheckMode(() => setMenuOpen(true)),
             },
             {
               key: "item",
@@ -334,7 +335,7 @@ function SortableGroupSection({
               key: "save",
               label: "よく使うグループに保存",
               icon: "save",
-              onSelect: onSaveAsFavorite,
+              onSelect: () => onSaveAsFavorite(() => setMenuOpen(true)),
             },
           ]}
         />

@@ -72,9 +72,12 @@ export function PublicListMenu({
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuContainer, menuOpen, closeMenu);
   // ダイアログを閉じた後にカーソルを移す先。「キャンセル」では「…」を開き直して「通報する」へ（SC-07-4 と同じ、D-73）、
+  // 「テキストでコピー」を閉じたときも「…」を開き直してその項目へ（D-189、利用者の指示）。
   // 通報を送った後・リンクをコピーした後・共有画面を開いた後は「…」へ戻す（押した項目はメニューごと消えるため）。
   // ダイアログの close() が開く前の場所へ戻すので、閉じた後で移す
-  const focusAfterClose = useRef<"report" | "more" | null>(null);
+  const focusAfterClose = useRef<"report" | "text-export" | "more" | null>(
+    null,
+  );
   const busy = useRef(false);
   const titleId = useId();
   const [open, setOpen] = useState(false);
@@ -90,11 +93,11 @@ export function PublicListMenu({
   function closeIfIdle() {
     if (busy.current) return;
     setOpen(false);
-    reopenMenu();
+    reopenMenu("report");
   }
 
-  function reopenMenu() {
-    focusAfterClose.current = "report";
+  function reopenMenu(item: "report" | "text-export") {
+    focusAfterClose.current = item;
     setMenuOpen(true);
   }
 
@@ -111,13 +114,13 @@ export function PublicListMenu({
       open ||
       exporting ||
       target === null ||
-      (target === "report" && !menuOpen)
+      (target !== "more" && !menuOpen)
     )
       return;
     focusAfterClose.current = null;
     menuContainer.current
       ?.querySelector<HTMLElement>(
-        target === "report" ? "[data-menu-item=report]" : "button",
+        target === "more" ? "button" : `[data-menu-item="${target}"]`,
       )
       ?.focus();
   }, [open, menuOpen, exporting]);
@@ -258,6 +261,7 @@ export function PublicListMenu({
               <button
                 type="button"
                 disabled={textSource.items.length === 0}
+                data-menu-item="text-export"
                 onClick={() => {
                   setMenuOpen(false);
                   setExporting(true);
@@ -290,8 +294,8 @@ export function PublicListMenu({
           source={textSource}
           hasCheckStates={false}
           onClose={() => {
-            focusAfterClose.current = "more";
             setExporting(false);
+            reopenMenu("text-export");
           }}
         />
       )}

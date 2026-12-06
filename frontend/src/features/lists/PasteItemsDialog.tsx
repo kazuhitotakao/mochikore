@@ -11,7 +11,7 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { fullViewportHeight } from "@/lib/screenKeyboard";
 import type { PasteItemsResult } from "@/types/api";
 import { ITEM_LIMIT_MESSAGE, itemAdditionLimitMessage } from "./itemErrors";
-import { PastePreviewList } from "./PastePreviewList";
+import { groupKey, PastePreviewList } from "./PastePreviewList";
 import {
   allItems,
   draftFromRows,
@@ -94,6 +94,8 @@ export function PasteItemsDialog({
   const [keepChecks, setKeepChecks] = useState(false);
   // D-168：中の項目ごと削除しようとしているグループ（SC-07 の見出しの左スワイプと同じく、確認してから消す）
   const [deletingGroup, setDeletingGroup] = useState<PasteGroup | null>(null);
+  // D-189（利用者の指示）：見出しの「…」から削除を選んだか。確認の「キャンセル」でその「…」を開き直す
+  const deletingFromMenu = useRef(false);
   // D-165：行を動かしている間か。その間の Esc は並べ替えだけをやめ、ダイアログは閉じない
   const dragging = useRef(false);
   // D-168：行の「…」のメニューを開いているか。メニュー（RowMenu）は Esc を受けると自分で閉じるので、
@@ -302,7 +304,10 @@ export function PasteItemsDialog({
                 dragging.current = value;
               }}
               onError={setError}
-              onDeleteGroup={setDeletingGroup}
+              onDeleteGroup={(group, fromMenu) => {
+                deletingFromMenu.current = fromMenu;
+                setDeletingGroup(group);
+              }}
             />
           )}
 
@@ -365,7 +370,11 @@ export function PasteItemsDialog({
           }
           setDeletingGroup(null);
         }}
-        onCancel={() => setDeletingGroup(null)}
+        onCancel={() => {
+          if (deletingGroup && deletingFromMenu.current)
+            setOpenKey(groupKey(deletingGroup.id));
+          setDeletingGroup(null);
+        }}
       />
     </>
   );
