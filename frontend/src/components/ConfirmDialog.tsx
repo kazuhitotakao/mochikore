@@ -83,7 +83,8 @@ export function ConfirmDialog({
           type="button"
           onClick={onConfirm}
           disabled={busy}
-          className={`rounded px-4 py-2 text-white transition-colors pressed:duration-0 disabled:opacity-50 ${destructive ? "bg-danger pressed:bg-press-danger" : "bg-brand pressed:bg-press-brand"}`}
+          // 「キャンセル」（btn-outline）と角の丸さ・高さをそろえる（D-73）
+          className={destructive ? "btn-danger" : "btn-primary"}
         >
           {confirmLabel}
         </button>
