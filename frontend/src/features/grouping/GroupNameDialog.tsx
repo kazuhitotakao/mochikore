@@ -28,6 +28,8 @@ type Props = {
   onSubmit: (name: string, checkMode: GroupCheckMode) => void;
   // 「キャンセル」・Esc・外枠を押したとき（外枠は利用者の指示）
   onCancel: () => void;
+  // D-185：項目を「＋ グループを追加」へ動かして開いたときに、見出しの下で何を入れるかを伝える
+  description?: string;
   // SC-09-11：「グループを追加」のときだけ、入力欄の下によく使うグループの候補を出す（D-102）
   children?: ReactNode;
 };
@@ -42,10 +44,12 @@ export function GroupNameDialog({
   otherNames,
   onSubmit,
   onCancel,
+  description,
   children,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const descriptionId = useId();
   const inputId = useId();
   const errorId = useId();
   const checkModeName = useId();
@@ -73,6 +77,7 @@ export function GroupNameDialog({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {
         event.preventDefault();
         onCancel();
@@ -81,9 +86,19 @@ export function GroupNameDialog({
       className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <h2 id={titleId} className="text-lg font-bold">
-          {title}
-        </h2>
+        <div className="flex flex-col gap-1">
+          <h2 id={titleId} className="text-lg font-bold">
+            {title}
+          </h2>
+          {description && (
+            <p
+              id={descriptionId}
+              className="text-sm wrap-break-word text-muted"
+            >
+              {description}
+            </p>
+          )}
+        </div>
         {/* D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput）。
             開いたときはカーソルを置かない（ダイアログそのものに置く） */}
         <div>

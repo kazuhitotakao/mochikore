@@ -11,12 +11,22 @@ export const DROP_KEY_ATTR = "data-drop-key";
 export const CHIP_SEQ_ATTR = "data-chip-seq";
 // すき間（置く位置）に付ける印
 export const CHIP_GAP_ATTR = "data-chip-gap";
+// D-185：「＋ グループを追加」に付ける印。項目をここで離すと、新しいグループを作ってそこへ入れる
+export const NEW_GROUP_DROP_ATTR = "data-new-group-drop";
 
 // 指の位置の判定。どの欄の、出している項目の何番目の前に置くか（end はその欄の最後）。keep は、すき間の上なので今のまま。
-// たたんだ丸は項目を描いていないので、最後は画面の項目の数ではなく end で表す
+// たたんだ丸は項目を描いていないので、最後は画面の項目の数ではなく end で表す。newGroup は「＋ グループを追加」の上（D-185）
 export type DropHit =
   | { groupKey: string | null; index: number | "end" }
-  | { groupKey: string | null; keep: true };
+  | { groupKey: string | null; keep: true }
+  | { newGroup: true };
+
+// 置ける所（丸・未分類の欄と「＋ グループを追加」）を、画面の順に
+function dropTargets(): NodeListOf<HTMLElement> {
+  return document.querySelectorAll<HTMLElement>(
+    `[${DROP_KEY_ATTR}], [${NEW_GROUP_DROP_ATTR}]`,
+  );
+}
 
 type Point = { x: number; y: number };
 
@@ -85,12 +95,12 @@ function groupKeyOf(area: HTMLElement): string | null {
  * - 項目の並ぶ範囲の上（見出し）・下の空き、たたんだ丸、項目のない欄では、その欄の最後に置く（利用者が選んだ）。
  * - 項目の並ぶ範囲では、指のある行で、真ん中が指より右にある最初の項目の前に置く（なければその行の最後の後ろ）。
  * - すき間の上・すき間の隣なら、今の位置のまま（keep）。
+ * - 「＋ グループを追加」の上なら newGroup（D-185）。
  */
 export function dropHitAt(point: Point): DropHit | null {
-  for (const area of document.querySelectorAll<HTMLElement>(
-    `[${DROP_KEY_ATTR}]`,
-  )) {
+  for (const area of dropTargets()) {
     if (!contains(area.getBoundingClientRect(), point)) continue;
+    if (area.hasAttribute(NEW_GROUP_DROP_ATTR)) return { newGroup: true };
     const groupKey = groupKeyOf(area);
     const rows = rowsOf(chipBoxes(area));
     if (
@@ -129,14 +139,14 @@ export function dropHitAt(point: Point): DropHit | null {
 
 /**
  * キーボードで置ける場所の候補（指の位置）を、読む順（欄の順・上の行から・行の中は左から）に並べる。
- * 項目のある欄は各項目の前と各行の最後の後ろ、たたんだ丸・項目のない欄は欄の真ん中（その欄の最後に置く）。
+ * 項目のある欄は各項目の前と各行の最後の後ろ、たたんだ丸・項目のない欄・「＋ グループを追加」は真ん中（欄はその最後に置く）。
  */
 export function keyboardDropPoints(): Point[] {
   const points: Point[] = [];
-  for (const area of document.querySelectorAll<HTMLElement>(
-    `[${DROP_KEY_ATTR}]`,
-  )) {
-    const rows = rowsOf(chipBoxes(area));
+  for (const area of dropTargets()) {
+    const rows = area.hasAttribute(NEW_GROUP_DROP_ATTR)
+      ? []
+      : rowsOf(chipBoxes(area));
     if (rows.length === 0) {
       const rect = area.getBoundingClientRect();
       points.push({
