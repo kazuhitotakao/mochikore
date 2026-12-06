@@ -14,7 +14,7 @@ import {
 } from "react";
 import { Icon } from "@/components/Icon";
 import { LimitedInput } from "@/components/LimitedInput";
-import { RowMenu } from "@/components/RowMenu";
+import { RowMenu, type RowMenuItem } from "@/components/RowMenu";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import {
@@ -26,7 +26,7 @@ import type { GroupCheckMode, PackingListGroup } from "@/types/api";
 import { isNotFound, itemErrorMessage } from "./itemErrors";
 import { ITEM_NAME_FIELD } from "./ItemRow";
 import { sectionId } from "./itemSorting";
-import { SwipeDeleteRow } from "./SwipeDeleteRow";
+import { SwipeDeleteRow, swipeActionsOf } from "./SwipeDeleteRow";
 
 type Props = {
   // null は未分類
@@ -41,7 +41,7 @@ type Props = {
   checkDisabled: boolean;
   onToggleCheck: () => void;
   // D-105：名前付きグループの見出しを左スワイプで削除する。開けるのは1行だけなので、開閉は親が持つ。
-  // 削除は確認してから、中の持ち物ごと消す（親が確認を出す）
+  // 削除は確認してから、中の持ち物ごと消す（親が確認を出す）。D-190：指の端末では「…」の操作も同じスワイプに並べる
   swipeOpen?: boolean;
   onSwipeOpenChange?: (open: boolean) => void;
   swipeDisabled?: boolean;
@@ -213,6 +213,49 @@ function SortableGroupSection({
     attributes: { role: "heading", roleDescription: "並べ替えできるグループ" },
   });
 
+  // D-166・D-172：見出しの「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目と「削除」を
+  // 左スワイプのボタンに並べる。backToMenu はダイアログをキャンセルしたときに「…」を開き直す（D-189）。
+  // スワイプから開いたときは開き直さない
+  function headingActions(backToMenu: () => void): RowMenuItem[] {
+    return [
+      {
+        key: "kind",
+        label: "グループの種類",
+        icon: "repeat",
+        swipe: {
+          label: "種類",
+          ariaLabel: `${title}のグループの種類`,
+          tone: "deep",
+        },
+        onSelect: () => onOpenCheckMode(backToMenu),
+      },
+      {
+        key: "item",
+        label: "項目にする",
+        icon: "item",
+        swipe: {
+          label: "項目にする",
+          ariaLabel: `${title}を項目にする`,
+          tone: "brand",
+        },
+        // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
+        disabled: sortDisabled,
+        onSelect: onConvertToItem,
+      },
+      {
+        key: "save",
+        label: "よく使うグループに保存",
+        icon: "save",
+        swipe: {
+          label: "保存",
+          ariaLabel: `${title}をよく使うグループに保存`,
+          tone: "muted",
+        },
+        onSelect: () => onSaveAsFavorite(backToMenu),
+      },
+    ];
+  }
+
   return (
     <section
       ref={setNodeRef}
@@ -236,8 +279,18 @@ function SortableGroupSection({
           menuOpen ||
           active !== null
         }
-        label={`${title}と中の項目を削除`}
-        onDelete={onSwipeDelete}
+        actions={[
+          ...swipeActionsOf(headingActions(() => {})),
+          // 見出しの削除はスワイプだけ（パソコンは項目を整理 SC-09 から）。長く引いて離したときも、確認してから消す
+          {
+            key: "delete",
+            label: "削除",
+            ariaLabel: `${title}と中の項目を削除`,
+            icon: "trash",
+            tone: "danger",
+            onSelect: onSwipeDelete,
+          },
+        ]}
         className="-mx-2 touch-pan-y touch-pinch-zoom rounded-lg"
         contentClassName="flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-2 large:min-h-13 xlarge:min-h-15"
       >
@@ -302,42 +355,25 @@ function SortableGroupSection({
         {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
               くり返しの矢印を白い丸に入れた印にする（色だけでなく形でも見分けられる）。
               D-166：押すと「グループの種類」（SC-07-25 を開く）と「項目にする」のメニューを出す。
-              D-172：3つ目に「よく使うグループに保存」（項目の「よく使う項目に保存」と同じしおりのアイコン） */}
+              D-172：3つ目に「よく使うグループに保存」（項目の「よく使う項目に保存」と同じしおりのアイコン）。
+              D-190：指の端末ではボタンを出さず（操作は左スワイプ）、繰り返し利用のグループには同じ印を押せない形で出す */}
+        {checkMode === "repeat" && (
+          <span
+            aria-hidden="true"
+            className="hidden size-11 shrink-0 items-center justify-center pointer-coarse:flex"
+          >
+            <RepeatMark />
+          </span>
+        )}
         <RowMenu
           label={`${title}の操作（グループの種類は${checkMode === "repeat" ? "繰り返し利用" : "通常"}）`}
           open={menuOpen}
           onOpenChange={setMenuOpen}
           className="-mr-2 shrink-0"
           triggerClassName="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-          trigger={
-            checkMode === "repeat" ? (
-              <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft">
-                <Icon name="repeat" className="size-4.5" />
-              </span>
-            ) : undefined
-          }
-          items={[
-            {
-              key: "kind",
-              label: "グループの種類",
-              icon: "repeat",
-              onSelect: () => onOpenCheckMode(() => setMenuOpen(true)),
-            },
-            {
-              key: "item",
-              label: "項目にする",
-              icon: "item",
-              // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
-              disabled: sortDisabled,
-              onSelect: onConvertToItem,
-            },
-            {
-              key: "save",
-              label: "よく使うグループに保存",
-              icon: "save",
-              onSelect: () => onSaveAsFavorite(() => setMenuOpen(true)),
-            },
-          ]}
+          trigger={checkMode === "repeat" ? <RepeatMark /> : undefined}
+          hideOnTouch
+          items={headingActions(() => setMenuOpen(true))}
         />
         {/* D-110（利用者の指示）：名前を押すと名前の編集になるので、たたむ操作は右端の矢印に分ける。
               持ち物の行の「…」と同じ列・大きさ（44px）。開いているときは下向き、たたんだときは右向き */}
@@ -406,5 +442,14 @@ function GroupCheckbox({
       // D-135・D-153：文字の大きさが「中」「大」のときは、持ち物の行と同じくチェック欄も大きくする
       className="size-5 shrink-0 large:size-6 xlarge:size-7"
     />
+  );
+}
+
+// D-122：繰り返し利用のグループの印。くり返しの矢印を白い丸に入れる（パソコンは「…」の代わりのボタン、指の端末は押せない印、D-190）
+function RepeatMark() {
+  return (
+    <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft">
+      <Icon name="repeat" className="size-4.5" />
+    </span>
   );
 }
