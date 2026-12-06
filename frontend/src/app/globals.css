@@ -147,8 +147,10 @@
     vertical-align: middle;
   }
 
+  /* D-192（利用者の指示）：角を丸くする。丸みは大きさの35%にして、文字の大きさ（小・中・大）を問わず同じ形に見せる。
+    丸（選ぶ表示の丸い印・選択肢の丸）とは見分けられる四角にとどめる */
   input[type="checkbox"] {
-    border-radius: 0.3125rem;
+    border-radius: 35%;
     background-position: center;
     background-size: 100% 100%;
     background-repeat: no-repeat;
@@ -538,7 +540,8 @@
   width: 1.25rem;
   height: 1.25rem;
   border: 1.5px solid var(--color-line-strong);
-  border-radius: 0.3125rem;
+  /* チェック欄と同じ丸み（D-192） */
+  border-radius: 35%;
   background-color: #fff;
   background-position: center;
   background-size: 100% 100%;

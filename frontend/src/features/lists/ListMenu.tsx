@@ -54,7 +54,7 @@ type Props = {
   // SC-07-18・D-100：「選んで削除」で、この画面のまま選ぶ表示にする。選ぶものがなければ押せない
   canSelectToDelete: boolean;
   onSelectToDelete: () => void;
-  // SC-07-21・D-118：「選んでコピー・移動」で同じ選ぶ表示にする。持ち物がなければ押せない
+  // SC-07-21・D-118：「別のリストへコピー・移動」で同じ選ぶ表示にする。持ち物がなければ押せない
   canSelectToTransfer: boolean;
   onSelectToTransfer: () => void;
   // SC-07-4・F-08：公開の切り替え。処理（確認・送信・エラー）は画面側の useVisibilityToggle が持つ
@@ -566,7 +566,8 @@ export function ListMenu({
                   </li>
                 )}
                 {/* D-184（利用者の指示）：グループ整理（SC-09）は、ここではなくすぐ左の「項目を整理」のアイコンから開く */}
-                {/* SC-07-21・D-118：選んだ持ち物を自分の別のリストへコピー・移動する。選ぶ表示は「選んで削除」と同じ */}
+                {/* SC-07-21・D-118：選んだ持ち物を自分の別のリストへコピー・移動する。選ぶ表示は「選んで削除」と同じ。
+                D-192（利用者の指示）：行き先が分かるよう、移し先のダイアログの見出しと同じ「別のリストへ」で始める */}
                 <li>
                   <button
                     type="button"
@@ -582,7 +583,9 @@ export function ListMenu({
                     }}
                     className={MENU_ITEM}
                   >
-                    <MenuLabel icon="transfer">選んでコピー・移動</MenuLabel>
+                    <MenuLabel icon="transfer">
+                      別のリストへコピー・移動
+                    </MenuLabel>
                   </button>
                 </li>
               </MenuSection>
