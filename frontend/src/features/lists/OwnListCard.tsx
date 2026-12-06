@@ -250,8 +250,8 @@ export function OwnListCard({
             data-card-link
             className={`flex flex-col gap-1 px-4 py-3 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
-            {/* D-187（利用者が案から選んだ）：iPhone のリマインダーの一覧のように、リスト名の右（「…」の左）に未チェックの数だけを出す。
-                項目がないリスト・全部チェック済みのリストには出さない。数字だけでは読み上げで分からないので、言葉は読み上げとマウスで出す */}
+            {/* D-187：リスト名の右（「…」の左）に未チェックの数を「3件」の形で出す（数字だけの形から、利用者の指示で「件」を付けた）。
+                項目がないリスト・全部チェック済みのリストには出さない。「件」だけでは何の数か読み上げで分からないので、言葉は読み上げとマウスで出す */}
             <span className="flex items-start gap-3 pr-8">
               <span className="min-w-0 flex-1 font-medium wrap-break-word">
                 {list.title}
@@ -259,9 +259,9 @@ export function OwnListCard({
               {list.unchecked_items_count > 0 && (
                 <span
                   title={`未チェック ${list.unchecked_items_count}件`}
-                  className="shrink-0 text-muted tabular-nums"
+                  className="shrink-0 whitespace-nowrap text-muted tabular-nums"
                 >
-                  <span aria-hidden="true">{list.unchecked_items_count}</span>
+                  <span aria-hidden="true">{`${list.unchecked_items_count}件`}</span>
                   <span className="sr-only">
                     {`未チェック ${list.unchecked_items_count}件`}
                   </span>
