@@ -2594,7 +2594,11 @@ export function ListDetail({
               </p>
             )}
             {notice && (
-              <p role="status" className="text-sm">
+              // D-191：通知の操作は小さなボタンにし、文の右に並べる（入らなければ次の行）
+              <p
+                role="status"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+              >
                 {typeof notice === "string" ? (
                   notice
                 ) : "undo" in notice ? (
@@ -2604,7 +2608,7 @@ export function ListDetail({
                     <button
                       type="button"
                       onClick={() => void undoGroupFromItem(notice.undo)}
-                      className="tap-target ml-2 text-link"
+                      className="btn-outline btn-sm tap-target"
                     >
                       元に戻す
                     </button>
@@ -2615,7 +2619,7 @@ export function ListDetail({
                     <AppLink
                       href={notice.href}
                       prefetch={false}
-                      className="tap-target ml-2 text-link"
+                      className="btn-outline btn-sm tap-target"
                     >
                       開く
                     </AppLink>

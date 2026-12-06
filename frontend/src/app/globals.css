@@ -324,6 +324,47 @@
   }
 }
 
+/*
+  D-191：削除・外す・止めるなど、赤い操作のボタン（赤の枠と文字）。文字だけの赤い下線はリンクと見分けにくいので、
+  ボタンにした（利用者の指示）。確認のダイアログで確定するボタンは、塗った btn-danger にする
+*/
+@utility btn-danger-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  border: 1.5px solid var(--color-danger);
+  border-radius: 0.625rem;
+  background-color: var(--color-background);
+  color: var(--color-danger);
+  font-weight: 500;
+  text-align: center;
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background-color: var(--color-sand);
+    }
+  }
+
+  @variant pressed {
+    background-color: var(--color-sand);
+    transition-duration: 0s;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-danger);
+    outline-offset: 2px;
+  }
+}
+
 /* 行の中に置く小さめのボタン。btn-outline などに足して使う */
 @utility btn-sm {
   min-height: 2.25rem;

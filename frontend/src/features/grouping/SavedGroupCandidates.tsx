@@ -144,7 +144,7 @@ export function SavedGroupCandidates({
                       setDeleteError(null);
                       setDeleteTarget(savedGroup);
                     }}
-                    className="min-h-11 shrink-0 rounded px-3 text-sm text-danger underline underline-offset-4 press"
+                    className="shrink-0 btn-danger-outline btn-sm tap-target"
                   >
                     削除
                   </button>

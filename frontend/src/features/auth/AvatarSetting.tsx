@@ -124,7 +124,7 @@ export function AvatarSetting({ avatar }: Props) {
             setDeleteError(null);
             setConfirmingDelete(true);
           }}
-          className="mt-1 self-start text-sm text-danger underline underline-offset-4 press-text tap-target"
+          className="mt-1 self-start btn-danger-outline btn-sm tap-target"
         >
           写真を削除
         </button>
@@ -155,7 +155,7 @@ export function AvatarSetting({ avatar }: Props) {
       )}
       <ConfirmDialog
         open={confirmingDelete}
-        message="写真を削除しますか？人型のアイコンに戻ります。"
+        message="写真を削除しますか？"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         destructive

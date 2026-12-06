@@ -141,13 +141,17 @@ export function PublicListView({
       <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background sm:border-x">
         <div className="flex flex-col gap-2 px-5 py-3">
           {notice && (
-            <p role="status" className="text-sm">
+            // D-191：「開く」は小さなボタンにし、文の右に並べる（入らなければ次の行）
+            <p
+              role="status"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+            >
               {notice.text}
               {notice.href && (
                 <AppLink
                   href={notice.href}
                   prefetch={false}
-                  className="tap-target ml-2 text-link"
+                  className="btn-outline btn-sm tap-target"
                 >
                   開く
                 </AppLink>

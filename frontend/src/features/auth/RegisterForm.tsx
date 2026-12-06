@@ -170,13 +170,13 @@ function RegisterError({
         <p>
           このメールアドレスはすでに登録されています。ログインするか、パスワードを再設定してください。
         </p>
-        <div className="flex gap-4">
-          <AppLink href={loginHref} className="text-link tap-target">
+        <div className="mt-2 flex flex-wrap gap-3">
+          <AppLink href={loginHref} className="btn-outline btn-sm tap-target">
             ログイン
           </AppLink>
           <AppLink
             href={withFrom("/forgot-password", currentPath)}
-            className="text-link tap-target"
+            className="btn-outline btn-sm tap-target"
           >
             パスワードを再設定
           </AppLink>
