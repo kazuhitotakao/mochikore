@@ -349,7 +349,7 @@ export function ListDetail({
   const groupCheckUndo = useRef(new Map<number | null, ReadonlySet<number>>());
   // SC-07-18・D-100：「選んで削除」の選ぶ表示。選んだ持ち物とグループは、この画面の中だけに持つ
   const [selecting, setSelecting] = useState(false);
-  // SC-07-21・D-118：同じ選ぶ表示を「選んでコピー・移動」でも使う。画面下のボタンだけが変わる
+  // SC-07-21・D-118：同じ選ぶ表示を「別のリストへコピー・移動」でも使う。画面下のボタンだけが変わる
   const [selectPurpose, setSelectPurpose] = useState<"delete" | "transfer">(
     "delete",
   );

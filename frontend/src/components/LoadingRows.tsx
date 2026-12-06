@@ -32,7 +32,7 @@ export function LoadingRows({
             <span className="size-6 shrink-0 rounded-full border-2 border-line-soft" />
           )}
           {listItems && (
-            <span className="size-5 shrink-0 rounded-[0.3125rem] border-[1.5px] border-line-soft large:size-6 xlarge:size-7" />
+            <span className="size-5 shrink-0 rounded-[35%] border-[1.5px] border-line-soft large:size-6 xlarge:size-7" />
           )}
           <span
             className={`h-3 rounded bg-sunken ${index % 2 === 0 ? "w-2/5" : "w-3/5"}`}
