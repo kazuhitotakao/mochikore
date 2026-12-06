@@ -2185,13 +2185,26 @@ export function ListDetail({
                 // 高さは「←」の丸（44px、D-162）にそろえ、中央を合わせる
                 <p className="flex min-h-11 min-w-0 flex-wrap items-center gap-2">
                   <span className="tag">{meta.category.name}</span>
-                  {isPublic && <PublicBadge />}
+                  {isPublic && (
+                    <CompactOnPhone
+                      full={<PublicBadge />}
+                      compact={<PublicBadge compact />}
+                    />
+                  )}
                   {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける（公開中とは両立しない）。
                     D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
                   {!list.is_owner || memberCount > 0 ? (
-                    <CollaborativeBadge />
+                    <CompactOnPhone
+                      full={<CollaborativeBadge />}
+                      compact={<CollaborativeBadge compact />}
+                    />
                   ) : (
-                    invite !== null && <InvitingBadge />
+                    invite !== null && (
+                      <CompactOnPhone
+                        full={<InvitingBadge />}
+                        compact={<InvitingBadge compact />}
+                      />
+                    )
                   )}
                 </p>
               }
@@ -2721,6 +2734,27 @@ export function ListDetail({
           setBulkDeleteError(null);
         }}
       />
+    </>
+  );
+}
+
+/**
+ * D-184（利用者の指示）：SC-07 の「←」の行は右に「項目を整理」と「…」が並ぶので、スマホ幅（640px未満）では
+ * カテゴリーの隣の印（公開中・共同編集・招待中）を、まとめ表示の見出しと同じアイコンだけの丸にする
+ * （文字つきのままだと、長いカテゴリーでは印が次の段に落ちた）。PC は幅が足りるので文字つきのまま。
+ * どちらも p の flex の並びに入るよう、包みは contents にする
+ */
+function CompactOnPhone({
+  full,
+  compact,
+}: {
+  full: ReactNode;
+  compact: ReactNode;
+}) {
+  return (
+    <>
+      <span className="contents sm:hidden">{compact}</span>
+      <span className="hidden sm:contents">{full}</span>
     </>
   );
 }
