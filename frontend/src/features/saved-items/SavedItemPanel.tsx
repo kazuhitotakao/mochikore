@@ -572,7 +572,12 @@ export function SavedItemPanel({
         destructive
         error={deleteError}
         onConfirm={() => void handleDelete()}
-        onCancel={() => setDeleteTarget(null)}
+        // D-189（利用者の指示）：「キャンセル」（Esc・外枠も同じ）では、その行の「…」を開き直す
+        onCancel={() => {
+          if (deleteTarget)
+            setMenuKey(`${deleteTarget.kind}-${deleteTarget.id}`);
+          setDeleteTarget(null);
+        }}
       />
     </dialog>
   );

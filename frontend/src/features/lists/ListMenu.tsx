@@ -89,7 +89,7 @@ type Props = {
 
 type Confirming = "reset-checks" | "delete-checked" | "delete-all" | null;
 
-// 確認で「キャンセル」を押した後や、メニューの中身を切り替えた後に、カーソルを移す「…」の項目
+// 確認で「キャンセル」を押した後・ダイアログを閉じた後や、メニューの中身を切り替えた後に、カーソルを移す「…」の項目
 type MenuItemKey =
   | "public"
   | "refresh"
@@ -97,16 +97,21 @@ type MenuItemKey =
   | "delete-checked"
   | "delete-all"
   | "share-publish"
-  | "share-back";
+  | "share-back"
+  | "share-link"
+  | "collaboration"
+  | "text-export";
 
 // D-169：「…」の中身。「共有・公開」を押すと、同じ枠の中身がその詳細に切り替わる
 type MenuPage = "main" | "share";
 
 // D-169：「共有・公開」の詳細メニューの中にある項目。確認の「キャンセル」で戻るときは、詳細メニューを開いて戻す
+// 「共同編集」は所有者だけ詳細メニューに置くので、ここには入れず reopenMenu で分ける
 const SHARE_PAGE_ITEMS: readonly MenuItemKey[] = [
   "public",
   "refresh",
   "share-back",
+  "share-link",
 ];
 
 // SC-07-4「…」メニュー
@@ -168,7 +173,6 @@ export function ListMenu({
   const focusAfterCheckedDelete = useRef(false);
   // SC-07-4・D-114：「リンクで共有」のダイアログを開いているか
   const [sharing, setSharing] = useState(false);
-  const focusAfterSharing = useRef(false);
   // SC-07-4・D-119：「共同編集」のダイアログを開いているか
   const [collaborating, setCollaborating] = useState(false);
   // D-160：「テキストでコピー」のダイアログを開いているか
@@ -193,14 +197,6 @@ export function ListMenu({
       ?.focus();
   }, [menuOpen, menuPage]);
 
-  // 「リンクで共有」「共同編集」「テキストでコピー」を閉じた後は、「…」のボタンへカーソルを戻す（開いた元の操作へ戻れるように）
-  useEffect(() => {
-    if (sharing || collaborating || exporting || !focusAfterSharing.current)
-      return;
-    focusAfterSharing.current = false;
-    menuContainer.current?.querySelector("button")?.focus();
-  }, [sharing, collaborating, exporting]);
-
   useEffect(() => {
     if (confirming !== null || sending || !focusAfterCheckedDelete.current)
       return;
@@ -211,10 +207,15 @@ export function ListMenu({
 
   // SC-07-4（利用者の指示）：「…」から開いた確認で「キャンセル」を押したら（Esc・外枠も同じ）、
   // 「…」を開いたまま戻し、続けて別の操作を選べるようにする。押した項目へカーソルを戻す（D-73）
-  // D-169：詳細メニュー（「共有・公開」）の項目なら、詳細メニューを開いて戻す
+  // D-169：詳細メニュー（「共有・公開」）の項目なら、詳細メニューを開いて戻す。
+  // D-189（利用者の指示）：「リンクで共有」「共同編集」「テキストでコピー」のダイアログも、閉じたら同じく開いた元のメニューへ戻す
   function reopenMenu(item: MenuItemKey) {
     focusAfterReopen.current = item;
-    setMenuPage(SHARE_PAGE_ITEMS.includes(item) ? "share" : "main");
+    setMenuPage(
+      SHARE_PAGE_ITEMS.includes(item) || (item === "collaboration" && isOwner)
+        ? "share"
+        : "main",
+    );
     setMenuOpen(true);
   }
 
@@ -365,6 +366,7 @@ export function ListMenu({
     <li>
       <button
         type="button"
+        data-menu-item="collaboration"
         onClick={() => {
           setMenuOpen(false);
           setCollaborating(true);
@@ -474,6 +476,7 @@ export function ListMenu({
                   : undefined
             }
             disabled={shareDisabled || collaborative}
+            data-menu-item="share-link"
             onClick={() => {
               setMenuOpen(false);
               setSharing(true);
@@ -606,6 +609,7 @@ export function ListMenu({
                   <button
                     type="button"
                     disabled={!canExportText}
+                    data-menu-item="text-export"
                     onClick={() => {
                       setMenuOpen(false);
                       setExporting(true);
@@ -766,8 +770,8 @@ export function ListMenu({
           onMemberCountChange={onMemberCountChange}
           inviteBlockedReason={inviteBlockedReason}
           onClose={() => {
-            focusAfterSharing.current = true;
             setCollaborating(false);
+            reopenMenu("collaboration");
           }}
         />
       )}
@@ -777,8 +781,8 @@ export function ListMenu({
           source={getTextSource()}
           hasCheckStates
           onClose={() => {
-            focusAfterSharing.current = true;
             setExporting(false);
+            reopenMenu("text-export");
           }}
         />
       )}
@@ -791,8 +795,8 @@ export function ListMenu({
           onShareTokenChange={onShareTokenChange}
           onModerated={onModerated}
           onClose={() => {
-            focusAfterSharing.current = true;
             setSharing(false);
+            reopenMenu("share-link");
           }}
         />
       )}

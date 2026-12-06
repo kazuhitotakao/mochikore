@@ -66,8 +66,9 @@ type Props = {
   // D-150：失敗した編集の「もう一度保存」「取り消す」
   onRetryEdit: (item: PackingListItem) => void;
   onDiscardEdit: (item: PackingListItem) => void;
-  // SC-07-10・17：「よく使う項目に保存」を選んだとき
-  onSaveAsFavorite: (item: PackingListItem) => void;
+  // SC-07-10・17：「よく使う項目に保存」を選んだとき。backToMenu はダイアログを「キャンセル」で閉じたときに
+  // この行の「…」を開き直す（D-189）
+  onSaveAsFavorite: (item: PackingListItem, backToMenu: () => void) => void;
   // D-166：「グループにする」を選んだとき。項目の名前で空のグループを作り、この項目は見出しに変わる
   onConvertToGroup: (item: PackingListItem) => void;
   // 並べ替えの保存中は、続けて動かせないようにする
@@ -465,7 +466,8 @@ export function ItemRow({
                 key: "save",
                 label: "よく使う項目に保存",
                 icon: "save",
-                onSelect: () => onSaveAsFavorite(shown),
+                onSelect: () =>
+                  onSaveAsFavorite(shown, () => setMenuOpen(true)),
               },
               // D-166（利用者が案から選んだ）：項目の名前で空のグループを作る。中へ入れるのは長押しで行う。
               // 「未分類」の名前のグループは作れない（V-14）ので、その名前の項目には出さない

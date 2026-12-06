@@ -381,6 +381,19 @@ export function ListDetail({
   const [savingGroupId, setSavingGroupId] = useState<number | null>(null);
   // SC-07-25・D-122：「チェックの動き」のダイアログを開いているグループ。null なら出さない
   const [checkModeGroupId, setCheckModeGroupId] = useState<number | null>(null);
+  // D-189（利用者の指示）：上の3つは行・見出しの「…」から開く。「キャンセル」（Esc・外枠も同じ）で閉じたら、
+  // 開いた行の「…」を開き直す。保存できたときは開き直さない（次に開くときに置き換わる）
+  const backToRowMenu = useRef<(() => void) | null>(null);
+  function openFromRowMenu(open: () => void, backToMenu: () => void) {
+    backToRowMenu.current = backToMenu;
+    open();
+  }
+  function cancelRowMenuDialog(close: () => void) {
+    const back = backToRowMenu.current;
+    backToRowMenu.current = null;
+    close();
+    back?.();
+  }
   // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、
   // チェック済みの表示（SC-07-20）は、開け閉めしても消えない（D-94）
   const [panelOpen, setPanelOpen] = useState(false);
@@ -1462,7 +1475,9 @@ export function ListDetail({
               onDelete={handleDeleteItem}
               onRetryEdit={(target) => retryItemEdit(list.id, target.id)}
               onDiscardEdit={(target) => discardItemEdit(list.id, target.id)}
-              onSaveAsFavorite={setSavingItem}
+              onSaveAsFavorite={(target, backToMenu) =>
+                openFromRowMenu(() => setSavingItem(target), backToMenu)
+              }
               onConvertToGroup={handleConvertToGroup}
               sortDisabled={reordering}
               sinks={sinksInRepeat(item)}
@@ -1944,14 +1959,17 @@ export function ListDetail({
         }
         // D-122：チェックの動き。見出しのボタンから「チェックの動き」のダイアログを開く
         checkMode={isRepeatGroup(groupId) ? "repeat" : "normal"}
-        onOpenCheckMode={() => setCheckModeGroupId(groupId)}
+        onOpenCheckMode={(backToMenu) =>
+          openFromRowMenu(() => setCheckModeGroupId(groupId), backToMenu)
+        }
         // D-166：同じボタンのメニューの「項目にする」。未分類には見出しがないので使わない
         onConvertToItem={() => {
           if (groupId !== null) handleConvertToItem(groupId);
         }}
         // D-172：同じメニューの「よく使うグループに保存」。未分類には見出しがないので使わない
-        onSaveAsFavorite={() => {
-          if (groupId !== null) setSavingGroupId(groupId);
+        onSaveAsFavorite={(backToMenu) => {
+          if (groupId !== null)
+            openFromRowMenu(() => setSavingGroupId(groupId), backToMenu);
         }}
         collapsed={collapsed}
         onToggleCollapsed={() => {
@@ -2500,7 +2518,9 @@ export function ListDetail({
                     item.group_id === checkModeGroup.id && item.is_checked,
                 )
                 .map((item) => item.id)}
-              onCancel={() => setCheckModeGroupId(null)}
+              onCancel={() =>
+                cancelRowMenuDialog(() => setCheckModeGroupId(null))
+              }
               onSaved={(saved) => {
                 setCheckModeGroupId(null);
                 groupCheckUndo.current.delete(saved.id);
@@ -2537,7 +2557,7 @@ export function ListDetail({
                 )}
               categories={categories}
               defaultCategoryId={meta.category.id}
-              onClose={() => setSavingGroupId(null)}
+              onClose={() => cancelRowMenuDialog(() => setSavingGroupId(null))}
               onSaved={() => {
                 setSavingGroupId(null);
                 // SC-07-27・共通4：保存できたら知らせる。グループそのものは変わらない（D-66）
@@ -2552,7 +2572,7 @@ export function ListDetail({
               item={savingItem}
               categories={categories}
               defaultCategoryId={meta.category.id}
-              onClose={() => setSavingItem(null)}
+              onClose={() => cancelRowMenuDialog(() => setSavingItem(null))}
               onSaved={() => {
                 setSavingItem(null);
                 // SC-07-17・共通4：保存できたら知らせる。保存した持ち物そのものは変わらない（D-66）

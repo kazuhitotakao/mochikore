@@ -99,8 +99,9 @@ type Props = {
   onDraggingChange: (dragging: boolean) => void;
   // 行の操作ができなかった理由（同じ名前のグループがあるなど）。ダイアログの下に出す
   onError: (message: string) => void;
-  // D-168：グループを中の項目ごと削除する（見出しの左スワイプ・「…」の「削除」）。確認はダイアログが出す（SC-07 と同じ）
-  onDeleteGroup: (group: PasteGroup) => void;
+  // D-168：グループを中の項目ごと削除する（見出しの左スワイプ・「…」の「削除」）。確認はダイアログが出す（SC-07 と同じ）。
+  // D-189：「…」から選んだときは、確認の「キャンセル」でその「…」を開き直す
+  onDeleteGroup: (group: PasteGroup, fromMenu: boolean) => void;
 };
 
 /**
@@ -435,7 +436,7 @@ export function PastePreviewList({
                 disabled={disabled}
                 {...menuProps(key)}
                 {...swipeProps(key)}
-                onDelete={() => onDeleteGroup(group)}
+                onDelete={() => onDeleteGroup(group, false)}
                 editing={editingKey === key}
                 onStartEditing={() => startEditing(key)}
                 otherGroupNames={draft.groups
@@ -458,7 +459,7 @@ export function PastePreviewList({
                     label: "削除",
                     icon: "trash",
                     danger: true,
-                    onSelect: () => onDeleteGroup(group),
+                    onSelect: () => onDeleteGroup(group, true),
                   },
                 ]}
               >
