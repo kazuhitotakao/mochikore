@@ -12,6 +12,7 @@ import {
 import { FieldError } from "@/components/FieldError";
 import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
+import { focusReopenedMenu, useInputModality } from "@/components/menuFocus";
 import { useDismiss } from "@/components/useDismiss";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
 import { firstErrors, focusFirstError } from "@/features/auth/validation";
@@ -70,7 +71,10 @@ export function PublicListMenu({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainer = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // D-189：開き直したときのカーソルを、メニューそのものに置けるようにする（focusReopenedMenu）
+  const menuPanel = useRef<HTMLDivElement>(null);
   useDismiss(menuContainer, menuOpen, closeMenu);
+  useInputModality();
   // ダイアログを閉じた後にカーソルを移す先。「キャンセル」では「…」を開き直して「通報する」へ（SC-07-4 と同じ、D-73）、
   // 「テキストでコピー」を閉じたときも「…」を開き直してその項目へ（D-189、利用者の指示）。
   // 通報を送った後・リンクをコピーした後・共有画面を開いた後は「…」へ戻す（押した項目はメニューごと消えるため）。
@@ -118,11 +122,17 @@ export function PublicListMenu({
     )
       return;
     focusAfterClose.current = null;
-    menuContainer.current
-      ?.querySelector<HTMLElement>(
-        target === "more" ? "button" : `[data-menu-item="${target}"]`,
-      )
-      ?.focus();
+    if (target === "more") {
+      menuContainer.current?.querySelector("button")?.focus();
+      return;
+    }
+    // D-189：開き直したメニューの項目へ移すのは、キーボードで操作していたときだけ。指・マウスではメニューそのものに置く
+    focusReopenedMenu(
+      menuPanel.current,
+      menuPanel.current?.querySelector<HTMLElement>(
+        `[data-menu-item="${target}"]`,
+      ),
+    );
   }, [open, menuOpen, exporting]);
 
   useEffect(() => {
@@ -233,8 +243,10 @@ export function PublicListMenu({
       </button>
       {menuOpen && (
         <div
+          ref={menuPanel}
           id={menuId}
-          className="absolute right-0 z-30 mt-1 flex w-60 flex-col menu py-1"
+          tabIndex={-1}
+          className="absolute right-0 z-30 mt-1 flex w-60 flex-col menu py-1 outline-none"
         >
           {/* SC-07 の「…」と同じく、種類ごとに線で区切る（ほかの人へ渡す｜通報） */}
           <MenuSection>
