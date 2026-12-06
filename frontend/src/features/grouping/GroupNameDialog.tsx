@@ -83,9 +83,15 @@ export function GroupNameDialog({
         onCancel();
       }}
       {...backdrop}
-      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+      // D-188（利用者の指示）：画面に収め、ボタンをいつも見せる。低い画面では、よく使うグループの候補の欄だけを縮める
+      // （それでも入りきらない画面では、ダイアログの中を動かす）
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="flex min-h-0 flex-col gap-4"
+      >
         <div className="flex flex-col gap-1">
           <h2 id={titleId} className="text-lg font-bold">
             {title}

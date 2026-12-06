@@ -74,10 +74,17 @@ export function SavedGroupCandidates({
   }
 
   return (
-    <section aria-label="よく使うグループ" className="flex flex-col gap-2">
+    <section
+      aria-label="よく使うグループ"
+      className="flex min-h-0 flex-col gap-2"
+    >
       <h3 className="text-sm font-bold">よく使うグループ</h3>
-      {/* D-73（利用者の指示）：候補が届いても、名前の入力欄や追加ボタンの位置を変えない。 */}
-      <div aria-busy={candidates === null} className="h-48 overflow-y-auto">
+      {/* D-73（利用者の指示）：候補が届いても、名前の入力欄や追加ボタンの位置を変えない（高さは候補の数で変えない）。
+          D-188：ダイアログが画面に入りきらないときだけ、この欄を縮めてボタンを画面の中に残す */}
+      <div
+        aria-busy={candidates === null}
+        className="h-48 min-h-24 overflow-y-auto overscroll-contain"
+      >
         {candidates === null ? (
           <LoadingRows />
         ) : "error" in candidates ? (

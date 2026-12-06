@@ -122,19 +122,23 @@ export function DeleteAccountDialog() {
           closeIfIdle();
         }}
         {...backdrop}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+        // D-188（利用者の指示）：画面に収め、パスワードの欄とボタンをいつも見せる。低い画面では、消えるものの説明の中だけを動かす
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
       >
         {/* 閉じるたびに入力と表示切替を作り直し、パスワードを残さない */}
         <form
           key={String(open)}
           onSubmit={submit}
           noValidate
-          className="flex flex-col gap-4"
+          className="flex min-h-0 flex-col gap-4"
         >
           <h2 id={titleId} className="text-lg font-bold">
             アカウント削除
           </h2>
-          <div id={descriptionId} className="flex flex-col gap-2 text-sm">
+          <div
+            id={descriptionId}
+            className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain text-sm"
+          >
             <p>アカウントと、次のデータを削除します。</p>
             <ul className="list-disc space-y-1 pl-5">
               <li>

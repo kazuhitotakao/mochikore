@@ -66,6 +66,7 @@ export function CombinedViewDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const noteId = useId();
+  const listsLabelId = useId();
   const [fetchedLists, setFetchedLists] = useState<PackingListSummary[] | null>(
     null,
   );
@@ -201,9 +202,14 @@ export function CombinedViewDialog({
         closeIfIdle();
       }}
       {...backdrop}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
+      // D-188（利用者の指示）：画面に収め、名前の欄とボタンをいつも見せる。リストが多いときは、選ぶリストの一覧の中だけを動かす
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="flex min-h-0 flex-col gap-4"
+      >
         <h2 id={titleId} className="text-lg font-bold">
           {view ? "まとめ表示を編集" : "まとめ表示を作る"}
         </h2>
@@ -240,16 +246,23 @@ export function CombinedViewDialog({
           />
         </div>
 
-        <fieldset
+        {/* D-188：fieldset は、Chrome で縮めた高さを中に伝えず一覧が動かせないので、同じ読み上げになる role="group" にする */}
+        <div
+          role="group"
           id={`${ID_PREFIX}list_ids`}
           tabIndex={-1}
+          aria-labelledby={listsLabelId}
           aria-describedby={`${noteId} ${ID_PREFIX}list_ids-error`}
-          className="flex flex-col gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          className="flex min-h-0 flex-col gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
-          <legend className="mb-1 font-bold">表示するリスト</legend>
-          <p id={noteId} className="text-sm text-muted">
-            2〜5件選びます。上から順に並びます。
-          </p>
+          <div className="flex flex-col gap-1">
+            <p id={listsLabelId} className="font-bold">
+              表示するリスト
+            </p>
+            <p id={noteId} className="text-sm text-muted">
+              2〜5件選びます。上から順に並びます。
+            </p>
+          </div>
 
           {loadError ? (
             <p role="alert" className="text-danger">
@@ -260,7 +273,8 @@ export function CombinedViewDialog({
               読み込み中…
             </p>
           ) : (
-            <>
+            // 動かす範囲の端でカーソルの線が切れないよう、外側に少し余白を取る
+            <div className="-m-1 min-h-0 overflow-y-auto overscroll-contain p-1">
               {selectedLists.length > 0 && (
                 <ol className="flex flex-col">
                   {selectedLists.map((list, index) => (
@@ -317,13 +331,13 @@ export function CombinedViewDialog({
                   </ul>
                 </div>
               )}
-            </>
+            </div>
           )}
           <FieldError
             id={`${ID_PREFIX}list_ids-error`}
             message={fieldErrors.errors.list_ids}
           />
-        </fieldset>
+        </div>
 
         {/* D-124：個人用のリストを入れても、共同編集のメンバーには見えないことを伝える */}
         <p className="text-sm text-muted">
