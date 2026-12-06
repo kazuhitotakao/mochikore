@@ -60,7 +60,7 @@ export function sameDraft(a: Draft, b: Draft): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-// D-186：項目を下書きで消す（選んで「削除」・「ここに置くと削除」・丸の「削除」で中の項目ごと）。
+// D-186：項目を下書きで消す（選んで「削除」・丸の「削除」で中の項目ごと）。
 // 今ある項目は deleted に入れて保存で消し、この画面で足した項目（D-183）は所属・順番から外すだけ
 export function withoutItems(draft: Draft, ids: readonly number[]): Draft {
   const removing = new Set(ids);
