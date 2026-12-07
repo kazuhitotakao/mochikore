@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { Icon } from "@/components/Icon";
 import { AccountSettings } from "@/features/auth/AccountSettings";
 import { DeleteAccountDialog } from "@/features/auth/DeleteAccountDialog";
@@ -34,8 +35,13 @@ export default async function AccountPage(props: PageProps<"/account">) {
   return (
     <main className="flex flex-col gap-5 py-8">
       {/* メール未認証ならSC-05を開いたときにSC-04へ移る（共通8） */}
-      <BackLink href={back ?? "/lists"} />
-      <h1 className="text-2xl font-medium">アカウント設定</h1>
+      <PageTopRow
+        back={<BackLink href={back ?? "/lists"} />}
+        title="アカウント設定"
+      />
+      <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+        アカウント設定
+      </h1>
 
       <AccountSettings
         // D-148：手元に残した画面を使い回して出したときは、裏で本人の情報と写真だけを読み直す

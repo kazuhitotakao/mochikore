@@ -2048,7 +2048,8 @@ export function ListDetail({
     return (
       <div
         data-split-head
-        className="sticky top-0 z-20 -mx-5 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-background px-5 lg:mx-0 lg:px-0 large:min-h-14 xlarge:min-h-16"
+        // D-193：まとめ表示の通常表示では、上に残る「←」の行のすぐ下に残す（分割表示はリストの入れ物の上端、0px）
+        className="sticky top-[var(--combined-pinned-top,0px)] z-20 -mx-5 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-background px-5 lg:mx-0 lg:px-0 large:min-h-14 xlarge:min-h-16"
       >
         <h2
           id={combinedHeadingId}

@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { LoginForm } from "@/features/auth/LoginForm";
 import { safeNextPath } from "@/features/auth/nextPath";
 import { fromPath, withFrom } from "@/lib/backPath";
@@ -22,8 +23,10 @@ export default async function LoginPage(props: PageProps<"/login">) {
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      <BackLink href={back} />
-      <h1 className="text-2xl font-medium">ログイン</h1>
+      <PageTopRow back={<BackLink href={back} />} title="ログイン" />
+      <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+        ログイン
+      </h1>
 
       {/* 02_画面配置 共通7：ログインが必要な画面で401になったとき */}
       {searchParams.expired === "1" && (

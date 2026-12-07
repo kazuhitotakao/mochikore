@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { inviteTokenFromLoginPath } from "@/features/auth/nextPath";
 import { RegisterForm } from "@/features/auth/RegisterForm";
 import { fromPath, pathWithFrom, withFrom } from "@/lib/backPath";
@@ -20,8 +21,10 @@ export default async function RegisterPage(props: PageProps<"/register">) {
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      <BackLink href={back ?? "/"} />
-      <h1 className="text-2xl font-medium">新規会員登録</h1>
+      <PageTopRow back={<BackLink href={back ?? "/"} />} title="新規会員登録" />
+      <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+        新規会員登録
+      </h1>
 
       <p className="text-sm">
         <AppLink

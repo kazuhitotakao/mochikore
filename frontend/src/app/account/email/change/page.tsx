@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { EmailChangeInput } from "@/features/auth/EmailChangeInput";
 import { requireUser } from "@/features/auth/requireUser";
 import { fromPath, pathWithFrom } from "@/lib/backPath";
@@ -18,8 +19,13 @@ export default async function EmailChangeInputPage(
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      <BackLink href={back ?? "/account"} />
-      <h1 className="text-2xl font-medium">メールアドレスの変更</h1>
+      <PageTopRow
+        back={<BackLink href={back ?? "/account"} />}
+        title="メールアドレスの変更"
+      />
+      <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+        メールアドレスの変更
+      </h1>
       <EmailChangeInput
         // D-148：手元に残した画面を使い回して出したときは、裏で本人の情報だけを読み直す
         renderId={crypto.randomUUID()}
