@@ -38,7 +38,6 @@ import {
   onMutationsSettled,
 } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
-import { CheckModeDialog } from "@/features/grouping/CheckModeDialog";
 import { SaveGroupDialog } from "@/features/saved-items/SaveGroupDialog";
 import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
 import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
@@ -49,10 +48,12 @@ import type {
   GroupToItemResult,
   ItemToGroupResult,
   GroupFromItemUndoResult,
+  GroupCheckMode,
   InviteLink,
   ItemDeleteResult,
   ItemTransferResult,
   PackingListDetail,
+  PackingListGroup,
   PackingListItem,
   PasteItemsResult,
 } from "@/types/api";
@@ -379,9 +380,7 @@ export function ListDetail({
   const [savingItem, setSavingItem] = useState<PackingListItem | null>(null);
   // SC-07-27・D-172：よく使うグループに保存しようとしているグループ。null なら保存のダイアログを出さない
   const [savingGroupId, setSavingGroupId] = useState<number | null>(null);
-  // SC-07-25・D-122：「チェックの動き」のダイアログを開いているグループ。null なら出さない
-  const [checkModeGroupId, setCheckModeGroupId] = useState<number | null>(null);
-  // D-189（利用者の指示）：上の3つは行・見出しの「…」から開く。「キャンセル」（Esc・外枠も同じ）で閉じたら、
+  // D-189（利用者の指示）：上の2つは行・見出しの「…」から開く。「キャンセル」（Esc・外枠も同じ）で閉じたら、
   // 開いた行の「…」を開き直す。保存できたときは開き直さない（次に開くときに置き換わる）
   const backToRowMenu = useRef<(() => void) | null>(null);
   function openFromRowMenu(open: () => void, backToMenu: () => void) {
@@ -559,8 +558,6 @@ export function ListDetail({
           item.id === draggingItemId,
       );
   const draggingItem = items.find((item) => item.id === draggingItemId);
-  // 「チェックの動き」のダイアログの対象。ほかのメンバーがグループを消したら、ダイアログも出さない
-  const checkModeGroup = groups.find((group) => group.id === checkModeGroupId);
   // 「よく使うグループに保存」の対象。ほかのメンバーがグループを消したら、ダイアログも出さない
   const savingGroup = groups.find((group) => group.id === savingGroupId);
   const checkedItemIds = items.filter(hidesWhenChecked).map((item) => item.id);
@@ -1436,6 +1433,77 @@ export function ListDetail({
     });
   }
 
+  // まだ送っていないグループの種類の変更。送る前に押し直したら、送る値だけを変える（チェックの pendingItemChecks と同じ）
+  const pendingCheckModes = useRef(
+    new Map<number, { wanted: GroupCheckMode; before: GroupCheckMode }>(),
+  );
+
+  // D-194（利用者が案から選んだ）：見出しの「…」・左スワイプの1回の操作で、通常と繰り返し利用を切り替える。
+  // チェック（D-146）と同じく押した瞬間に表示を変え（チェック済みを隠す・下に並べる）、画面下に知らせを出す。
+  // 戻すのはもう一度押すだけなので「元に戻す」は付けない。保存（API-44）は名前・チェックの保存と同じ列で裏で送り、
+  // 失敗したら押す前の種類に戻して画面下に理由を出す。自動では送り直さない
+  function handleToggleCheckMode(groupId: number) {
+    const group = groups.find((candidate) => candidate.id === groupId);
+    if (!group) return;
+    const next: GroupCheckMode =
+      group.check_mode === "repeat" ? "normal" : "repeat";
+    setGroupCheckError(null);
+    // 全件チェック直後の猶予中の取り消し（D-99）は、種類が変わると隠し方が変わるので使わない
+    groupCheckUndo.current.delete(groupId);
+    setGroups((current) =>
+      current.map((candidate) =>
+        candidate.id === groupId
+          ? { ...candidate, check_mode: next }
+          : candidate,
+      ),
+    );
+    setNotice(checkModeChangedNotice(group.name, next));
+    const pending = pendingCheckModes.current.get(groupId);
+    if (pending) {
+      pending.wanted = next;
+      return;
+    }
+    pendingCheckModes.current.set(groupId, {
+      wanted: next,
+      before: group.check_mode,
+    });
+    enqueueItemSave(list.id, () => saveCheckMode(groupId, group.name));
+  }
+
+  async function saveCheckMode(groupId: number, name: string) {
+    const pending = pendingCheckModes.current.get(groupId);
+    pendingCheckModes.current.delete(groupId);
+    // 送る前に押し直して元に戻っていれば、送らない
+    if (!pending || pending.wanted === pending.before) return;
+    try {
+      await clientApi<PackingListGroup>(`/groups/${groupId}`, {
+        method: "PATCH",
+        body: { check_mode: pending.wanted },
+      });
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return;
+      // ほかのメンバーがグループを消していたら、最新の内容を読み直す
+      if (isNotFound(failure)) {
+        router.refresh();
+        return;
+      }
+      // その後にまた押していれば、その操作の保存に任せる
+      if (!pendingCheckModes.current.has(groupId)) {
+        setGroups((current) =>
+          current.map((candidate) =>
+            candidate.id === groupId
+              ? { ...candidate, check_mode: pending.before }
+              : candidate,
+          ),
+        );
+        // 切り替えた知らせが残っていれば消し、保存できなかった理由だけを出す
+        const changed = checkModeChangedNotice(name, pending.wanted);
+        setNotice((current) => (current === changed ? null : current));
+      }
+      setGroupCheckError(checkModeErrorMessage(failure));
+    }
+  }
+
   // 名前付きグループの中だけ1段下げ、末尾の持ち物は見出しと同じ列にそろえる（利用者の指示）。
   // pl-7 はチェック欄（size-5）と見出しとのすき間（gap-2）を合わせた幅
   function renderItems(
@@ -1560,24 +1628,6 @@ export function ListDetail({
           ? { ...existing, is_checked: checked }
           : existing,
       ),
-    );
-  }
-
-  // API-37 で保存できたチェックと前回の日付で表示する（D-122。まとめて外したときは、前回の日付は残る）
-  function applySavedChecks(saved: PackingListItem[]) {
-    const savedById = new Map(saved.map((item) => [item.id, item]));
-    setItems((current) =>
-      current.map((item) => {
-        const latest = savedById.get(item.id);
-        return latest
-          ? {
-              ...item,
-              is_checked: latest.is_checked,
-              last_checked_at: latest.last_checked_at,
-              checked_by: keepChecker(latest, item).checked_by,
-            }
-          : item;
-      }),
     );
   }
 
@@ -1957,11 +2007,11 @@ export function ListDetail({
             ),
           )
         }
-        // D-122：チェックの動き。見出しのボタンから「チェックの動き」のダイアログを開く
+        // D-122・D-194：グループの種類。見出しの「…」・左スワイプから、その場で通常と繰り返し利用を切り替える
         checkMode={isRepeatGroup(groupId) ? "repeat" : "normal"}
-        onOpenCheckMode={(backToMenu) =>
-          openFromRowMenu(() => setCheckModeGroupId(groupId), backToMenu)
-        }
+        onToggleCheckMode={() => {
+          if (groupId !== null) handleToggleCheckMode(groupId);
+        }}
         // D-166：同じボタンのメニューの「項目にする」。未分類には見出しがないので使わない
         onConvertToItem={() => {
           if (groupId !== null) handleConvertToItem(groupId);
@@ -2507,42 +2557,6 @@ export function ListDetail({
             />
           )}
 
-          {/* SC-07-25・D-122：グループの見出しのメニューから開く「グループの種類」（D-166） */}
-          {checkModeGroup && (
-            <CheckModeDialog
-              key={checkModeGroup.id}
-              listId={list.id}
-              group={checkModeGroup}
-              // D-122：繰り返し利用のグループのチェックは自動では外れないので、このダイアログからまとめて外す
-              checkedItemIds={items
-                .filter(
-                  (item) =>
-                    item.group_id === checkModeGroup.id && item.is_checked,
-                )
-                .map((item) => item.id)}
-              onCancel={() =>
-                cancelRowMenuDialog(() => setCheckModeGroupId(null))
-              }
-              onSaved={(saved) => {
-                setCheckModeGroupId(null);
-                groupCheckUndo.current.delete(saved.id);
-                setGroups((current) =>
-                  current.map((group) =>
-                    group.id === saved.id
-                      ? { ...group, check_mode: saved.check_mode }
-                      : group,
-                  ),
-                );
-              }}
-              onUnchecked={(saved) => {
-                setCheckModeGroupId(null);
-                groupCheckUndo.current.delete(checkModeGroup.id);
-                for (const item of saved) cancelSink(item.id);
-                applySavedChecks(saved);
-              }}
-            />
-          )}
-
           {savingGroup && (
             <SaveGroupDialog
               key={savingGroup.id}
@@ -2813,6 +2827,23 @@ function groupFromItemUndoErrorMessage(error: unknown): string {
   return error.code === "item_limit_reached"
     ? ITEM_LIMIT_MESSAGE
     : NETWORK_ERROR_MESSAGE;
+}
+
+// D-194：グループの種類を切り替えたときの画面下の知らせ。誤って押してチェック済みが隠れた・出てきたときに理由が分かるようにする
+function checkModeChangedNotice(name: string, mode: GroupCheckMode): string {
+  return mode === "repeat"
+    ? `「${name}」を繰り返し利用にしました。`
+    : `「${name}」を通常に戻しました。`;
+}
+
+// V-29：画面は2つの種類からしか送らないので、入力エラーはふつうは起きない。起きたときは Laravel の文を出す
+function checkModeErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === "validation_error") {
+    return (
+      error.errors.check_mode?.[0] ?? error.errors._form?.[0] ?? error.message
+    );
+  }
+  return NETWORK_ERROR_MESSAGE;
 }
 
 // D-166：項目をグループにする（V-35、名前・20個は API-45 と同じ文）・グループを項目にする（V-36、安全上限と1時間の回数、D-97）
