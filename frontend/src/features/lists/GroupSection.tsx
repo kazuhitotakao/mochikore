@@ -49,11 +49,10 @@ type Props = {
   // D-109：見出しの名前を押して変える。同じリストのほかのグループ名は、同名の確認（V-14）に使う
   otherGroupNames?: readonly string[];
   onRenamed?: (group: PackingListGroup) => void;
-  // D-122：チェックの動き。たたむ矢印の左のボタン（通常は「…」、繰り返し利用はくり返しの矢印）のメニュー
-  // （D-166）の「チェックの動き」から、ダイアログ（SC-07-25）を開く
+  // D-122：グループの種類。たたむ矢印の左のボタン（通常は「…」、繰り返し利用はくり返しの矢印）のメニュー（D-166）と
+  // 左スワイプ（D-190）の項目を押すと、ダイアログを開かずにその場で通常と繰り返し利用を切り替える（D-194）
   checkMode?: GroupCheckMode;
-  // D-189：backToMenu はダイアログを「キャンセル」で閉じたときに、この見出しの「…」を開き直す
-  onOpenCheckMode?: (backToMenu: () => void) => void;
+  onToggleCheckMode?: () => void;
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
   // D-172：同じメニューの「よく使うグループに保存」。名前・グループの種類・中の項目を保存するダイアログ（SC-07-27）を開く
@@ -96,7 +95,7 @@ function SortableGroupSection({
   otherGroupNames = [],
   onRenamed = () => {},
   checkMode = "normal",
-  onOpenCheckMode = () => {},
+  onToggleCheckMode = () => {},
   onConvertToItem = () => {},
   onSaveAsFavorite = () => {},
   collapsed = false,
@@ -214,21 +213,35 @@ function SortableGroupSection({
   });
 
   // D-166・D-172：見出しの「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目と「削除」を
-  // 左スワイプのボタンに並べる。backToMenu はダイアログをキャンセルしたときに「…」を開き直す（D-189）。
+  // 左スワイプのボタンに並べる。backToMenu は「よく使うグループに保存」をキャンセルしたときに「…」を開き直す（D-189）。
   // スワイプから開いたときは開き直さない
   function headingActions(backToMenu: () => void): RowMenuItem[] {
     return [
-      {
-        key: "kind",
-        label: "グループの種類",
-        icon: "repeat",
-        swipe: {
-          label: "種類",
-          ariaLabel: `${title}のグループの種類`,
-          tone: "deep",
-        },
-        onSelect: () => onOpenCheckMode(backToMenu),
-      },
+      // D-194（利用者が案から選んだ）：ダイアログを開かず、押すとすぐ通常と繰り返し利用を切り替える。
+      // 言葉は押した後の種類を示す（繰り返し利用のグループでは「通常」に戻す）
+      checkMode === "repeat"
+        ? {
+            key: "kind",
+            label: "通常に戻す",
+            icon: "repeat-off",
+            swipe: {
+              label: "通常",
+              ariaLabel: `${title}を通常のグループに戻す`,
+              tone: "deep",
+            },
+            onSelect: onToggleCheckMode,
+          }
+        : {
+            key: "kind",
+            label: "繰り返し利用にする",
+            icon: "repeat",
+            swipe: {
+              label: "繰り返し",
+              ariaLabel: `${title}を繰り返し利用にする`,
+              tone: "deep",
+            },
+            onSelect: onToggleCheckMode,
+          },
       {
         key: "item",
         label: "項目にする",
@@ -355,7 +368,7 @@ function SortableGroupSection({
         </Heading>
         {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
               くり返しの矢印を白い丸に入れた印にする（色だけでなく形でも見分けられる）。
-              D-166：押すと「グループの種類」（SC-07-25 を開く）と「項目にする」のメニューを出す。
+              D-166：押すと「グループの種類」と「項目にする」のメニューを出す（D-194 で種類はその場で切り替える）。
               D-172：3つ目に「よく使うグループに保存」（項目の「よく使う項目に保存」と同じしおりのアイコン）。
               D-190：指の端末ではボタンを出さず（操作は左スワイプ）、繰り返し利用のグループには同じ印を押せない形で出す */}
         {checkMode === "repeat" && (
