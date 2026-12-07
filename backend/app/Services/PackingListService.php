@@ -17,17 +17,17 @@ class PackingListService
 
     /**
      * API-17 公開リストを自分用にコピーする。D-136：元のリストの今の内容ではなく、公開用の写しを写す。
-     * コピー元には元のリストの番号を記録し、よくコピーされている順（D-117）に数える。
+     * コピー元には公開内容の番号を記録し、よくコピーされている順（D-117）に数える。
      */
-    public function copyPublic(User $user, PackingList $source): PackingList
+    public function copyPublic(User $user, PublicList $source): PackingList
     {
         return DB::transaction(function () use ($user, $source) {
             // C-05・D-50：通常の新規作成と同じ本人のロックで、同時操作でも100件に収める
             User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-            // 公開内容の更新（PublicListService::refresh）と直列にし、置き換えの途中を写さない
-            $original = PublicList::whereKey($source->id)->lockForUpdate()->first() ?? abort(404);
+            // 公開内容の削除と直列にし、消えた内容はコピーしない
+            $original = PublicList::listed()->whereKey($source->id)->lockForUpdate()->first() ?? abort(404);
 
-            return $this->copyLocked($user, $original, $original->title, $original->packing_list_id);
+            return $this->copyLocked($user, $original, $original->title, null);
         });
     }
 
@@ -128,6 +128,7 @@ class PackingListService
             'category_id' => $original->category_id,
         ]);
         $copy->source_list_id = $sourceListId;
+        $copy->source_public_list_id = $original instanceof PublicList ? $original->id : null;
         $copy->save();
 
         $groupIds = [];

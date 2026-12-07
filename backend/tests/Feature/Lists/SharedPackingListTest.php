@@ -43,7 +43,7 @@ class SharedPackingListTest extends ListApiTestCase
         // API-16 と同じ項目にそろえる。日時だけは、公開リストは最初に公開した日時、リンクはリストの作成日時（D-136）
         $public = $this->publish(PackingList::factory()->create());
         $this->assertSame(
-            array_values(array_diff(array_keys($this->getJson("/api/public/lists/{$public->id}")->json('data')), ['published_at'])),
+            array_values(array_diff(array_keys($this->getJson("/api/public/lists/{$this->publicId($public)}")->json('data')), ['published_at'])),
             array_values(array_diff(array_keys($response->json('data')), ['created_at'])),
         );
         $response->assertJsonPath('data.title', '家族の旅行')
@@ -68,7 +68,7 @@ class SharedPackingListTest extends ListApiTestCase
     public function test_公開リストの_ap_iでは、リンクだけのリストは見られない(): void
     {
         // D-114：公開一覧・公開詳細には出さない
-        $this->getJson("/api/public/lists/{$this->list->id}")->assertNotFound();
+        $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertNotFound();
         $this->getJson('/api/public/lists')->assertOk()->assertJsonCount(0, 'data');
     }
 

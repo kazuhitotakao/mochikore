@@ -3,19 +3,18 @@
 namespace App\Services;
 
 use App\Models\ListReport;
-use App\Models\PackingList;
+use App\Models\PublicList;
 use Illuminate\Support\Facades\DB;
 
 class ListReportService
 {
-    public function create(PackingList $list, string $reason): ListReport
+    public function create(PublicList $publicList, string $reason): ListReport
     {
-        return DB::transaction(function () use ($list, $reason) {
-            // D-46・48：受付中に非公開・削除になったリストへ保存しないよう、親の変更と直列にする
-            $current = PackingList::query()->lockForUpdate()->findOrFail($list->id);
-            abort_unless($current->is_public && $current->moderated_at === null, 404);
+        return DB::transaction(function () use ($publicList, $reason) {
+            // D-46・48：削除済みの公開内容へ保存しないよう、削除と直列にする（D-196）
+            $current = PublicList::listed()->lockForUpdate()->findOrFail($publicList->id);
 
-            return ListReport::create(['packing_list_id' => $current->id, 'reason' => $reason]);
+            return ListReport::create(['public_list_id' => $current->id, 'reason' => $reason]);
         });
     }
 }

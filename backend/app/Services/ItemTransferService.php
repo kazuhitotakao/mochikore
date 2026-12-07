@@ -61,16 +61,13 @@ class ItemTransferService
      * @param  list<int>  $itemIds
      * @return array{list: PackingList, count: int, is_public: bool}
      */
-    public function importFromPublic(User $user, PackingList $source, array $itemIds, ?int $destinationListId, ?string $newListTitle, ?int $groupId): array
+    public function importFromPublic(User $user, PublicList $public, array $itemIds, ?int $destinationListId, ?string $newListTitle, ?int $groupId): array
     {
-        $public = PublicList::whereKey($source->id)->first() ?? abort(404);
-
         return $this->additionLimiter->attempt(
             $user->id,
             count($itemIds),
-            // D-43・D-48：ロックした後も写しがあり（公開中）、運営が非公開にしていないリストだけ。そうでなければ存在を知らせない404
             fn () => $this->transfer($user, $public, $itemIds, $destinationListId, $newListTitle, $groupId, self::IMPORT,
-                fn (PublicList $from) => abort_unless($from->packingList()->whereNull('moderated_at')->exists(), 404)),
+                null),
         );
     }
 
@@ -106,10 +103,10 @@ class ItemTransferService
     /**
      * @param  PackingList|PublicList  $source  元のリスト。公開リストからの取り込みは公開用の写し（D-136）
      * @param  list<int>  $itemIds
-     * @param  Closure(PackingList|PublicList): void  $ensureSource  ロックした元を、操作ごとの条件で確かめる
+     * @param  (Closure(PackingList|PublicList): void)|null  $ensureSource  ロックした元を、操作ごとの条件で確かめる
      * @return array{list: PackingList, count: int, is_public: bool}
      */
-    private function transfer(User $user, PackingList|PublicList $source, array $itemIds, ?int $destinationListId, ?string $newListTitle, ?int $groupId, string $mode, Closure $ensureSource): array
+    private function transfer(User $user, PackingList|PublicList $source, array $itemIds, ?int $destinationListId, ?string $newListTitle, ?int $groupId, string $mode, ?Closure $ensureSource): array
     {
         return DB::transaction(function () use ($user, $source, $itemIds, $destinationListId, $newListTitle, $groupId, $mode, $ensureSource) {
             if ($destinationListId === null) {
@@ -117,14 +114,14 @@ class ItemTransferService
                 User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             }
             // 2つのリストはIDの順にロックし、逆向きのコピー・移動が同時に来ても互いに待ち続けないようにする。
-            // 公開用の写しは、リストのロックの後でロックする（公開内容の更新と同じ順にし、置き換えの途中を写さない）
-            $sourceListId = $source instanceof PublicList ? $source->packing_list_id : $source->id;
+            // 公開内容は、移し先の後でロックし、削除と並行しても途中の状態を取り込まない（D-196）。
             $locked = PackingList::whereKey(array_filter([$source instanceof PackingList ? $source->id : null, $destinationListId]))
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $from = $source instanceof PublicList
-                ? (PublicList::whereKey($sourceListId)->lockForUpdate()->first() ?? abort(404))
+                ? (PublicList::listed()->whereKey($source->id)->lockForUpdate()->first() ?? abort(404))
                 : ($locked->get($source->id) ?? abort(404));
-            $ensureSource($from);
+            $ensureSource?->__invoke($from);
+            $sourceListId = $from instanceof PublicList ? $from->packing_list_id : $from->id;
 
             $to = null;
             if ($destinationListId !== null) {

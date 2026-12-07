@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\NoBodyRequest;
+use App\Http\Resources\PublicListSummaryResource;
+use App\Models\PackingList;
+use App\Models\PublicList;
+use App\Services\PublicListService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Gate;
+
+class ManagePublicListController extends Controller
+{
+    public function store(NoBodyRequest $request, PackingList $list, PublicListService $service): JsonResponse
+    {
+        Gate::authorize('update', $list);
+        $publicList = $service->publish($request->user(), $list);
+
+        return (new PublicListSummaryResource($publicList->load('category')))
+            ->response()->setStatusCode($publicList->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        $fields = $request->validate(
+            ['page' => ['bail', 'sometimes', 'required', 'string', 'regex:/\A[1-9][0-9]*\z/', 'integer', 'max:9007199254740991']],
+            ['page.*' => __('validation.public_search.page')],
+        );
+        $lists = $request->user()->publicLists()->listed()->with('category')
+            ->orderByDesc('published_at')->orderByDesc('id')
+            ->paginate(20, ['*'], 'page', (int) ($fields['page'] ?? 1));
+
+        return PublicListSummaryResource::collection($lists);
+    }
+
+    public function destroy(NoBodyRequest $request, PublicList $publicList, PublicListService $service): Response
+    {
+        $service->delete($request->user(), $publicList);
+
+        return response()->noContent();
+    }
+}

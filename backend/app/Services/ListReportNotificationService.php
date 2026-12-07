@@ -11,8 +11,8 @@ class ListReportNotificationService
     public function sendPending(): int
     {
         $pending = ListReport::query()->whereNull('reviewed_at')
-            ->select('packing_list_id')->selectRaw('COUNT(*) as reports_count')
-            ->groupBy('packing_list_id')->orderBy('packing_list_id')->get();
+            ->whereNotNull('public_list_id')->select('public_list_id')->selectRaw('COUNT(*) as reports_count')
+            ->groupBy('public_list_id')->orderBy('public_list_id')->get();
         $total = (int) $pending->sum('reports_count');
         if ($total === 0) {
             return 0;
@@ -20,7 +20,7 @@ class ListReportNotificationService
 
         $lines = ["未確認の通報が{$total}件あります。", ''];
         foreach ($pending as $report) {
-            $url = rtrim(config('app.frontend_url'), '/').'/public/lists/'.$report->packing_list_id;
+            $url = rtrim(config('app.frontend_url'), '/').'/public/lists/'.$report->public_list_id;
             $lines[] = "{$report->reports_count}件：{$url}";
         }
 

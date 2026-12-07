@@ -4,10 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ImportItemsRequest;
 use App\Models\PackingList;
+use App\Models\PublicList;
 use App\Services\ItemTransferService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Gate;
 
 /**
  * 公開リスト（SC-11）・限定公開のリスト（SC-18）から、選んだ持ち物を自分のリストへ取り込む（F-33、D-118）。
@@ -16,13 +16,11 @@ use Illuminate\Support\Facades\Gate;
 class ImportItemsController extends Controller
 {
     /**
-     * API-53 公開リストから取り込む。公開中かはルートの EnsurePackingListIsPublic で先に確かめる。
+     * API-53 公開リストから取り込む。公開IDを使い、元のリストが消えても取り込める（D-196）。
      */
-    public function fromPublic(ImportItemsRequest $request, PackingList $list, ItemTransferService $service): JsonResponse
+    public function fromPublic(ImportItemsRequest $request, PublicList $publicList, ItemTransferService $service): JsonResponse
     {
-        Gate::authorize('copy', $list);
-
-        return $this->respond($service->importFromPublic($request->user(), $list, ...$this->destination($request)));
+        return $this->respond($service->importFromPublic($request->user(), $publicList, ...$this->destination($request)));
     }
 
     /**

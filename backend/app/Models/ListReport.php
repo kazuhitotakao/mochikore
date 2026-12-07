@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['packing_list_id', 'reason', 'reviewed_at'])]
+#[Fillable(['public_list_id', 'packing_list_id', 'reason', 'reviewed_at'])]
 class ListReport extends Model
 {
     protected function casts(): array

@@ -57,17 +57,18 @@ class ImportItemsTest extends ListApiTestCase
     private function publishItems(?PackingList $list = null): array
     {
         $list ??= $this->public;
+        $list->publicList()->delete();
         $this->publish($list);
 
         return array_combine(
             $list->items()->orderBy('sort_order')->orderBy('id')->pluck('id')->all(),
-            PublicListItem::where('packing_list_id', $list->id)->orderBy('sort_order')->orderBy('id')->pluck('id')->all(),
+            PublicListItem::where('public_list_id', $this->publicId($list))->orderBy('sort_order')->orderBy('id')->pluck('id')->all(),
         );
     }
 
     private function publicPath(?PackingList $list = null): string
     {
-        return '/api/public/lists/'.($list ?? $this->public)->id.'/items/import';
+        return '/api/public/lists/'.$this->publicId($list ?? $this->public).'/items/import';
     }
 
     private function sharedPath(?string $token = null): string
@@ -164,7 +165,7 @@ class ImportItemsTest extends ListApiTestCase
         // D-118（利用者の指示）：一部の取り込みは、よくコピーされている順（D-117）に数えない
         $this->assertNull($created->source_list_id);
         $this->assertSame(['テント'], $created->items()->pluck('name')->all());
-        $this->getJson('/api/public/lists?sort=most_copied')->assertJsonPath('data.0.id', $this->public->id);
+        $this->getJson('/api/public/lists?sort=most_copied')->assertJsonPath('data.0.id', $this->publicId($this->public));
     }
 
     public function test_自分の公開リストからも取り込め、元と同じリストは選べない(): void

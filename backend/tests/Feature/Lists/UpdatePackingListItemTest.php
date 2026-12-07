@@ -86,7 +86,7 @@ class UpdatePackingListItemTest extends ListApiTestCase
             ->assertOk();
 
         $this->assertTrue($this->list->fresh()->is_public);
-        $this->getJson("/api/public/lists/{$this->list->id}")->assertOk()->assertJsonCount(2, 'data.items');
+        $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()->assertJsonCount(2, 'data.items');
 
         $this->postJson("/api/lists/{$this->list->id}/items", ['name' => '歯ブラシ'])->assertCreated();
 

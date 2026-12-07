@@ -82,7 +82,7 @@ export default async function AccountPage(props: PageProps<"/account">) {
       </section>
 
       <LogoutButton />
-      <DeleteAccountDialog />
+      <DeleteAccountDialog hasPublishedLists={user.has_public_lists === true} />
     </main>
   );
 }

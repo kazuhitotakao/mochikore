@@ -22,20 +22,20 @@ class NotifyPendingListReportsTest extends ListApiTestCase
     {
         Mail::spy();
         config(['app.frontend_url' => 'https://mochikore.example/']);
-        $first = PackingList::factory()->create(['title' => 'メールへ出さないリスト名']);
-        $second = PackingList::factory()->create();
-        $reviewed = PackingList::factory()->create();
+        $first = $this->publish(PackingList::factory()->create(['title' => 'メールへ出さないリスト名']));
+        $second = $this->publish(PackingList::factory()->create());
+        $reviewed = $this->publish(PackingList::factory()->create());
         foreach ([$first, $first, $second] as $list) {
-            ListReport::create(['packing_list_id' => $list->id, 'reason' => 'spam']);
+            ListReport::create(['public_list_id' => $this->publicId($list), 'reason' => 'spam']);
         }
-        ListReport::create(['packing_list_id' => $reviewed->id, 'reason' => 'other', 'reviewed_at' => now()]);
+        ListReport::create(['public_list_id' => $this->publicId($reviewed), 'reason' => 'other', 'reviewed_at' => now()]);
 
         $this->artisan('reports:notify')->expectsOutput('未確認の通報3件を通知しました。')->assertSuccessful();
         Mail::shouldHaveReceived('raw')->once()->withArgs(function (string $body, callable $configure) use ($first, $second, $reviewed) {
             $this->assertStringContainsString('未確認の通報が3件あります。', $body);
-            $this->assertStringContainsString("2件：https://mochikore.example/public/lists/{$first->id}", $body);
-            $this->assertStringContainsString("1件：https://mochikore.example/public/lists/{$second->id}", $body);
-            $this->assertStringNotContainsString("/public/lists/{$reviewed->id}", $body);
+            $this->assertStringContainsString("2件：https://mochikore.example/public/lists/{$this->publicId($first)}", $body);
+            $this->assertStringContainsString("1件：https://mochikore.example/public/lists/{$this->publicId($second)}", $body);
+            $this->assertStringNotContainsString("/public/lists/{$this->publicId($reviewed)}", $body);
             $this->assertStringNotContainsString($first->title, $body);
             $message = new Message(new Email);
             $configure($message);
@@ -47,21 +47,21 @@ class NotifyPendingListReportsTest extends ListApiTestCase
         $this->assertSame(3, ListReport::whereNull('reviewed_at')->count());
     }
 
-    public function test_確認済みだけなら通知せずリストの削除で通報も消える(): void
+    public function test_確認済みだけなら通知せず公開内容の削除で通報も消える(): void
     {
         Mail::spy();
-        $list = PackingList::factory()->create();
-        ListReport::create(['packing_list_id' => $list->id, 'reason' => 'other', 'reviewed_at' => now()]);
+        $list = $this->publish(PackingList::factory()->create());
+        ListReport::create(['public_list_id' => $this->publicId($list), 'reason' => 'other', 'reviewed_at' => now()]);
         $this->artisan('reports:notify')->assertSuccessful();
         Mail::shouldNotHaveReceived('raw');
-        $list->delete();
+        $list->publicList()->delete();
         $this->assertDatabaseCount('list_reports', 0);
     }
 
     public function test_送信失敗は失敗終了し未確認の通報を残す(): void
     {
-        $list = PackingList::factory()->create();
-        ListReport::create(['packing_list_id' => $list->id, 'reason' => 'other']);
+        $list = $this->publish(PackingList::factory()->create());
+        ListReport::create(['public_list_id' => $this->publicId($list), 'reason' => 'other']);
         Mail::shouldReceive('raw')->once()->andThrow(new \RuntimeException('mail unavailable'));
         $this->artisan('reports:notify')->expectsOutput('通報の通知に失敗しました。メールの設定と接続を確認してください。')->assertFailed();
         $this->assertSame(1, ListReport::whereNull('reviewed_at')->count());

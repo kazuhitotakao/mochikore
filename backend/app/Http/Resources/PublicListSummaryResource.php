@@ -17,8 +17,7 @@ class PublicListSummaryResource extends JsonResource
     {
         // D-32・63：作成者の情報・持ち物の件数・本人用の項目を公開用の応答に含めない
         return [
-            // URL・通報・コピー元は、今までどおり元のリストの番号（D-136）
-            'id' => $this->packing_list_id,
+            'id' => $this->id,
             'title' => $this->title,
             'description' => $this->description,
             'category' => [

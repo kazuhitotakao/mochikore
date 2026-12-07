@@ -59,7 +59,7 @@ class DestroyPackingListItemTest extends ListApiTestCase
             ->assertOk()
             ->assertJsonPath('data.is_public', true);
         $this->assertTrue($list->fresh()->is_public);
-        $this->getJson("/api/public/lists/{$list->id}")->assertOk()->assertJsonCount(2, 'data.items');
+        $this->getJson("/api/public/lists/{$this->publicId($list)}")->assertOk()->assertJsonCount(2, 'data.items');
     }
 
     public function test_削除済みの持ち物をもう一度削除すると404で、revisionを増やさない(): void

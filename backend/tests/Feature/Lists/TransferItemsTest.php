@@ -129,7 +129,7 @@ class TransferItemsTest extends ListApiTestCase
 
         $this->assertTrue($this->source->fresh()->is_public);
         $this->assertSame(2, $this->target->items()->count());
-        $this->getJson("/api/public/lists/{$this->source->id}")->assertOk()->assertJsonCount(2, 'data.items');
+        $this->getJson("/api/public/lists/{$this->publicId($this->source)}")->assertOk()->assertJsonCount(2, 'data.items');
     }
 
     public function test_新しいリストを作ってコピーでき、カテゴリーは元と同じで非公開、コピー元は記録しない(): void

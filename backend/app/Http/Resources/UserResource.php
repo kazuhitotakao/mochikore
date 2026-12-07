@@ -15,6 +15,7 @@ class UserResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'has_public_lists' => $this->whenHas('public_lists_exists', fn () => (bool) $this->public_lists_exists),
             'email' => $this->email,
             'email_verified_at' => $this->email_verified_at,
             // D-119・D-127：共同編集のメンバーに見せる表示名。会員登録で必ず入れる

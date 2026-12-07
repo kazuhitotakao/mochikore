@@ -27,6 +27,7 @@ class MeTest extends TestCase
                     // D-127：表示名は会員登録で入れるので、メール認証の前から返る
                     'display_name' => 'たろう',
                     'pending_email' => null,
+                    'has_public_lists' => false,
                 ],
             ]);
     }

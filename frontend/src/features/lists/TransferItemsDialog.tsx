@@ -70,6 +70,7 @@ const WORDING: Record<
 type Props<R extends ItemImportResult> = {
   // 元のリスト。自分のリストなら移し先の候補から外す
   listId: number;
+  sourceIsPublication?: boolean;
   listTitle: string;
   itemIds: number[];
   mode: TransferMode;
@@ -90,6 +91,7 @@ type Props<R extends ItemImportResult> = {
  */
 export function TransferItemsDialog<R extends ItemImportResult>({
   listId,
+  sourceIsPublication = false,
   listTitle,
   itemIds,
   mode,
@@ -133,7 +135,10 @@ export function TransferItemsDialog<R extends ItemImportResult>({
     clientApi<PackingListSummary[]>("/lists")
       .then((result) => {
         if (!active) return;
-        const others = result.filter((list) => list.id !== listId);
+        const others = result.filter(
+          (list) =>
+            (sourceIsPublication ? list.public_list_id : list.id) !== listId,
+        );
         setLists(others);
         // 移し先になるリストがなければ、新しいリストを作るしかないので選んでおく
         if (others.length === 0) setDestination(NEW_LIST);
@@ -145,7 +150,7 @@ export function TransferItemsDialog<R extends ItemImportResult>({
     return () => {
       active = false;
     };
-  }, [listId, redirectIfAuthError]);
+  }, [listId, sourceIsPublication, redirectIfAuthError]);
 
   // 選んだリストのグループ（API-29）を読む。最初は「グループに入れない」
   useEffect(() => {

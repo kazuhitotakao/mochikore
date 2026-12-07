@@ -121,9 +121,8 @@ import { useCollapsedGroups } from "./useCollapsedGroups";
 import { useHiddenRepeatGroups } from "./useHiddenRepeatGroups";
 import { useRemoteListSync } from "./useRemoteListSync";
 import { useTokyoDay } from "./useTokyoDay";
-import { useVisibilityToggle } from "./useVisibilityToggle";
-import { REFRESHED_NOTICE, visibilityChangedNotice } from "./visibility";
-import { ModeratedNotice } from "./VisibilitySwitch";
+import { usePublishList } from "./usePublishList";
+import { ModeratedNotice } from "./PublishConfirmDialog";
 
 // 02_画面配置 共通4：結果の通知は数秒で消す
 const NOTICE_DURATION_MS = 5000;
@@ -313,6 +312,7 @@ export function ListDetail({
     category: initial.category,
   });
   const [isPublic, setIsPublic] = useState(initial.is_public);
+  const [publicListId, setPublicListId] = useState(initial.public_list_id);
   // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
   const [publicUpdatedAt, setPublicUpdatedAt] = useState(
     initial.public_updated_at,
@@ -418,27 +418,21 @@ export function ListDetail({
   const pendingFocusId = useRef<string | null>(null);
   // 最後の操作が指・マウスか。カーソルを移すときに画面をスクロールさせるかを決める（D-94）
   const pointerInput = useRef(false);
-  // SC-07-2・F-08：公開の切り替え（API-14）と公開内容の更新（API-73、D-136）。並べ替え・まとめてチェック・
-  // まとめて削除の保存中と、「選んで削除」の間は押せない（D-100）。公開内容に途中の状態を写さないため
-  const visibilityBlocked =
+  const publishBlocked =
     reordering || groupChecking !== undefined || bulkDeleting || selecting;
-  const visibility = useVisibilityToggle({
+  const publication = usePublishList({
     listId: list.id,
-    isPublic,
-    blocked: visibilityBlocked,
-    onChanged: (result) => {
-      setIsPublic(result.is_public);
-      setPublicUpdatedAt(result.public_updated_at);
-      setNotice(visibilityChangedNotice(result.is_public));
-    },
-    onRefreshed: (result) => {
-      setIsPublic(result.is_public);
-      setPublicUpdatedAt(result.public_updated_at);
-      setNotice(REFRESHED_NOTICE);
+    blocked: publishBlocked,
+    onPublished: (result) => {
+      setIsPublic(true);
+      setPublicListId(result.id);
+      setPublicUpdatedAt(result.published_at);
+      setNotice("公開しました。");
     },
     onModerated: () => {
       setModerated(true);
       setIsPublic(false);
+      setPublicListId(null);
       setPublicUpdatedAt(null);
     },
   });
@@ -456,7 +450,7 @@ export function ListDetail({
       reordering ||
       groupChecking !== undefined ||
       bulkDeleting ||
-      visibility.sending,
+      publication.sending,
     onSynced: applyRemoteList,
   });
   // D-148：手元に残した画面を使い回して出したときは、出した直後に裏で API-07 を読み直して取り込む。
@@ -897,6 +891,7 @@ export function ListDetail({
       category: latest.category,
     });
     setIsPublic(latest.is_public);
+    setPublicListId(latest.public_list_id);
     setPublicUpdatedAt(latest.public_updated_at);
     setModerated(Boolean(latest.moderated_at));
     setShareToken(latest.share_token);
@@ -946,6 +941,7 @@ export function ListDetail({
       description: meta.description,
       category: meta.category,
       is_public: isPublic,
+      public_list_id: publicListId,
       public_updated_at: publicUpdatedAt,
       moderated_at: moderated
         ? (list.moderated_at ??
@@ -965,6 +961,7 @@ export function ListDetail({
     groups,
     meta,
     isPublic,
+    publicListId,
     publicUpdatedAt,
     moderated,
     shareToken,
@@ -2192,7 +2189,7 @@ export function ListDetail({
         </h2>
         {/* D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」。
             D-154（利用者が選んだ）：見出しに「＋」を足したので、名前の幅を空けるため印はアイコンだけにする。
-            D-158（利用者の指示）：公開しているリストにも、同じ形の「公開中」の印を付ける（共同編集中は公開できないので並ばない） */}
+            D-196：公開した内容があれば、共同編集を始めた後も「公開あり」の印を付ける。 */}
         {isPublic && <PublicBadge compact />}
         {!list.is_owner || memberCount > 0 ? (
           <CollaborativeBadge compact />
@@ -2317,8 +2314,8 @@ export function ListDetail({
               back={backLink}
               heading={{ id: pageHeadingId, title: meta.title }}
               middle={
-                // SC-07-2（利用者の指示）：カテゴリーと公開中の印は「←」の横の空きに置き、リスト名の下の行をなくして
-                // 一覧を上げる。非公開はふつうの状態なので出さず、ほかの人に見えている「公開中」だけを出す。
+                // SC-07-2（利用者の指示）：カテゴリーと「公開あり」の印は「←」の横の空きに置き、リスト名の下の行をなくして
+                // 一覧を上げる。
                 // 高さは「←」の丸（44px、D-162）にそろえ、中央を合わせる
                 <p className="flex min-h-11 min-w-0 flex-wrap items-center gap-2">
                   <span className="tag">{meta.category.name}</span>
@@ -2328,7 +2325,7 @@ export function ListDetail({
                       compact={<PublicBadge compact />}
                     />
                   )}
-                  {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける（公開中とは両立しない）。
+                  {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける。
                     D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
                   {!list.is_owner || memberCount > 0 ? (
                     <CompactOnPhone
@@ -2379,18 +2376,15 @@ export function ListDetail({
                       onSelectToTransfer={() =>
                         setSelectingMode(true, "transfer")
                       }
-                      // SC-07-4・F-08：SC-06 と同じ処理（useVisibilityToggle）。画面を移らないので、
-                      // チェック済みの表示はそのまま残る
-                      isPublic={isPublic}
-                      publicUpdatedAt={publicUpdatedAt}
+                      publicListId={isPublic ? publicListId : null}
                       publishDisabled={
-                        visibility.sending || visibilityBlocked || moderated
+                        publication.sending || publishBlocked || moderated
                       }
                       publishDescribedBy={
                         moderated ? moderatedNoticeId : undefined
                       }
                       // 公開の確認も「…」の中に置き、「キャンセル」で「…」を開き直す（D-73）
-                      visibility={visibility}
+                      publication={publication}
                       // SC-07-4・F-29：限定公開のリンク。運営が非公開にしたリストでは作れない（D-114）
                       shareToken={shareToken}
                       onShareTokenChange={setShareToken}
@@ -2429,7 +2423,7 @@ export function ListDetail({
             {topNotice}
 
             {/* SC-07-2（利用者の指示）：リストをシンプルに見せるため、見出しはリスト名だけにする。
-            公開の切り替えは「…」の中のスイッチで行う（SC-07-4）。持ち物の件数は出さない（D-95） */}
+            持ち物の件数は出さない（D-95） */}
             <header className="flex flex-col gap-2">
               <div className="flex items-start justify-between gap-3">
                 <h1
@@ -2447,17 +2441,7 @@ export function ListDetail({
                   </div>
                 )}
               </div>
-              {(visibility.error || moderated) && (
-                <div className="flex flex-col gap-1">
-                  {/* 非公開にできなかった理由はリスト名の下に出す。公開の失敗は確認の中に出す */}
-                  {visibility.error && (
-                    <p role="alert" className="text-sm text-danger">
-                      {visibility.error}
-                    </p>
-                  )}
-                  {moderated && <ModeratedNotice id={moderatedNoticeId} />}
-                </div>
-              )}
+              {moderated && <ModeratedNotice id={moderatedNoticeId} />}
             </header>
 
             {/* SC-07-3：説明文があるときだけ。途中の改行はそのまま見せる */}
@@ -2859,7 +2843,7 @@ export function ListDetail({
 
 /**
  * D-184（利用者の指示）：SC-07 の「←」の行は右に「項目を整理」と「…」が並ぶので、スマホ幅（640px未満）では
- * カテゴリーの隣の印（公開中・共同編集・招待中）を、まとめ表示の見出しと同じアイコンだけの丸にする
+ * カテゴリーの隣の印（公開あり・共同編集・招待中）を、まとめ表示の見出しと同じアイコンだけの丸にする
  * （文字つきのままだと、長いカテゴリーでは印が次の段に落ちた）。PC は幅が足りるので文字つきのまま。
  * どちらも p の flex の並びに入るよう、包みは contents にする
  */

@@ -16,7 +16,7 @@ class UserController extends Controller
      */
     public function show(Request $request): UserResource
     {
-        return new UserResource($request->user());
+        return new UserResource($request->user()->loadExists('publicLists'));
     }
 
     /**
@@ -34,7 +34,7 @@ class UserController extends Controller
     public function destroy(DeleteAccountRequest $request, AccountDeletionService $service): Response
     {
         // API-22：URLや本文のIDを使わず、認証された本人だけを削除する
-        $service->delete($request->user(), $request->validated('password'));
+        $service->delete($request->user(), $request->validated('password'), $request->validated('public_lists'));
 
         return response()->noContent();
     }

@@ -22,13 +22,13 @@ use App\Http\Controllers\ListOrderController;
 use App\Http\Controllers\ListReportController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\LogoutController;
+use App\Http\Controllers\ManagePublicListController;
 use App\Http\Controllers\PackingListController;
 use App\Http\Controllers\PackingListGroupingController;
 use App\Http\Controllers\PackingListItemController;
 use App\Http\Controllers\PasteItemsController;
 use App\Http\Controllers\PublicPackingListController;
 use App\Http\Controllers\RealtimeAuthController;
-use App\Http\Controllers\RefreshPublicContentController;
 use App\Http\Controllers\RegisterController;
 use App\Http\Controllers\ReorderGroupsController;
 use App\Http\Controllers\ReorderPackingListItemsController;
@@ -43,11 +43,9 @@ use App\Http\Controllers\TransferItemsController;
 use App\Http\Controllers\UndoGroupFromItemController;
 use App\Http\Controllers\UpdateEmptyGroupCheckController;
 use App\Http\Controllers\UpdateGroupController;
-use App\Http\Controllers\UpdateListVisibilityController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VerifyEmailController;
 use App\Http\Middleware\EnsureEmailIsVerified;
-use App\Http\Middleware\EnsurePackingListIsPublic;
 use App\Http\Middleware\NotifyListChange;
 use App\Models\PackingList;
 use Illuminate\Support\Facades\Route;
@@ -95,14 +93,13 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/me/email-change/confirm', [EmailChangeController::class, 'confirm'])
             ->middleware('signed:relative')->name('email-change.confirm');
 
-        Route::post('/public/lists/{list}/copy', CopyPublicPackingListController::class)
-            ->middleware(EnsurePackingListIsPublic::class);
+        Route::post('/public/lists/{publicList}/copy', CopyPublicPackingListController::class)->whereNumber('publicList');
         // API-49・D-114：限定公開のリンクのリストを自分用にコピーする（ログインとメール認証が必要）
         Route::post('/shared/lists/{token}/copy', [SharedPackingListController::class, 'copy'])
             ->where('token', '[A-Za-z0-9]{'.PackingList::SHARE_TOKEN_LENGTH.'}');
         // API-53・54・D-118：公開リスト・限定公開のリストから、選んだ持ち物を自分のリストへ取り込む
-        Route::post('/public/lists/{list}/items/import', [ImportItemsController::class, 'fromPublic'])
-            ->middleware([EnsurePackingListIsPublic::class, NotifyListChange::class]);
+        Route::post('/public/lists/{publicList}/items/import', [ImportItemsController::class, 'fromPublic'])
+            ->whereNumber('publicList')->middleware(NotifyListChange::class);
         Route::post('/shared/lists/{token}/items/import', [ImportItemsController::class, 'fromShared'])
             ->where('token', '[A-Za-z0-9]{'.PackingList::SHARE_TOKEN_LENGTH.'}')
             ->middleware(NotifyListChange::class);
@@ -111,9 +108,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/lists/{list}', [PackingListController::class, 'show']);
         Route::patch('/lists/{list}', [PackingListController::class, 'update'])->middleware(NotifyListChange::class);
         Route::delete('/lists/{list}', [PackingListController::class, 'destroy'])->middleware(NotifyListChange::class);
-        Route::patch('/lists/{list}/visibility', UpdateListVisibilityController::class);
-        // API-73・D-136：公開内容を、今のリストの内容で置き換える（所有者だけ）
-        Route::put('/lists/{list}/public-content', RefreshPublicContentController::class);
+        // D-196：公開した内容の削除は、元のリストとは別のIDで行う。
+        Route::post('/lists/{list}/public-content', [ManagePublicListController::class, 'store']);
+        Route::get('/me/public-lists', [ManagePublicListController::class, 'index']);
+        Route::delete('/me/public-lists/{publicList}', [ManagePublicListController::class, 'destroy'])->whereNumber('publicList');
         // API-46・47・D-114：限定公開のリンクを作る・止める
         Route::post('/lists/{list}/share-link', [ShareLinkController::class, 'store']);
         Route::delete('/lists/{list}/share-link', [ShareLinkController::class, 'destroy']);
@@ -188,7 +186,5 @@ Route::get('/shared/lists/{token}', [SharedPackingListController::class, 'show']
     ->where('token', '[A-Za-z0-9]{'.PackingList::SHARE_TOKEN_LENGTH.'}');
 // D-01：公開一覧はログイン・メール認証なしで利用できる
 Route::get('/public/lists', [PublicPackingListController::class, 'index']);
-Route::middleware(EnsurePackingListIsPublic::class)->group(function () {
-    Route::get('/public/lists/{list}', [PublicPackingListController::class, 'show']);
-    Route::post('/public/lists/{list}/reports', [ListReportController::class, 'store'])->middleware('throttle:list-reports');
-});
+Route::get('/public/lists/{publicList}', [PublicPackingListController::class, 'show'])->whereNumber('publicList');
+Route::post('/public/lists/{publicList}/reports', [ListReportController::class, 'store'])->whereNumber('publicList')->middleware('throttle:list-reports');

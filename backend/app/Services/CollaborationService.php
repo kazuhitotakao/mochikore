@@ -32,8 +32,8 @@ class CollaborationService
                 throw new ApiException(ApiErrorCode::ListModerated, 'このリストは運営により非公開になっています。');
             }
             // D-119：共同編集は非公開のリストだけ。公開・リンクで共有と同時に使わせない
-            if ($locked->is_public || $locked->share_token !== null) {
-                throw new ApiException(ApiErrorCode::ListNotPrivate, '公開中・リンクで共有中のリストは、共同編集にできません。');
+            if ($locked->share_token !== null) {
+                throw new ApiException(ApiErrorCode::ListNotPrivate, 'リンクで共有中のリストは、共同編集にできません。');
             }
 
             if (! $locked->hasValidInvite()) {

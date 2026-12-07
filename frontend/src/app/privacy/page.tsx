@@ -151,11 +151,13 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
         >
           2. リストの公開とコピー
         </h2>
-        <p>公開にしたリストは、ログインしていない人も見ることができます。</p>
+        <p>
+          公開した内容は、ログインしていない人も見ることができます。元のリストを編集・削除しても公開した時点の内容が残ります。公開した本人は、自分の公開リストから削除できます。
+        </p>
         <dl className="flex flex-col gap-4 rounded-2xl border border-line p-5">
           <div className="flex flex-col gap-1">
             <dt className="font-bold">公開される情報</dt>
-            <dd>リスト名・説明・カテゴリー・項目・グループ名と並び順</dd>
+            <dd>リスト名・説明・カテゴリー・項目とメモ・グループ名と並び順</dd>
           </div>
           <div className="flex flex-col gap-1">
             <dt className="font-bold">公開リストに表示しない情報</dt>
@@ -263,7 +265,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
             <li>ログイン情報・パスワード再設定の情報</li>
           </ul>
           <p className="text-sm text-muted">
-            ほかの人が自分用にコピーしたリストは残ります。メンバーとして参加していたリストからは外れ、足した項目はそのリストに残ります。
+            公開した内容は、退会時にすべて残すか、すべて削除するかを選べます。ほかの人が自分用にコピーしたリストは残ります。メンバーとして参加していたリストからは外れ、足した項目はそのリストに残ります。
           </p>
         </div>
         <div className="flex flex-col gap-3">

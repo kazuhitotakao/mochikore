@@ -65,6 +65,13 @@ export default async function ListsPage(props: PageProps<"/lists">) {
           </span>
           <Icon name="chevron" className="size-5 -rotate-90 text-faint" />
         </AppLink>
+        <AppLink
+          href="/lists/published"
+          prefetch={false}
+          className="btn-outline self-start"
+        >
+          自分の公開リスト
+        </AppLink>
       </OwnListIndex>
     </main>
   );

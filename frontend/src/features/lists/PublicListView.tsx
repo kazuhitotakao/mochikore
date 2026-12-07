@@ -211,6 +211,7 @@ export function PublicListView({
         <TransferItemsDialog<ItemImportResult>
           listId={list.id}
           listTitle={list.title}
+          sourceIsPublication={importPath.startsWith("/public/")}
           itemIds={importing}
           mode="import"
           submitPath={importPath}

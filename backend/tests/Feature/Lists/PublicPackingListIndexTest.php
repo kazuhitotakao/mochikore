@@ -25,7 +25,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
             ->assertJsonStructure(['data', 'links' => ['first', 'last', 'prev', 'next'], 'meta' => ['current_page', 'last_page', 'per_page', 'total']]);
 
         $this->assertSame([
-            'id' => $list->id,
+            'id' => $this->publicId($list),
             'title' => $list->title,
             'description' => '公開する説明',
             'category' => ['id' => $list->category->id, 'name' => $list->category->name],
@@ -50,7 +50,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
         PackingList::factory()->create(['title' => '旅行', 'category_id' => $category]);
 
         $this->getJson($this->url(['keyword' => ' 旅行 ', 'category_id' => $category]))
-            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $expected->id);
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $this->publicId($expected));
     }
 
     /**
@@ -69,7 +69,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
         $this->publish(PackingList::factory()->create(['title' => '無関係なリスト']));
 
         $this->getJson($this->url(['keyword' => $keyword]))
-            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $expected->id);
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $this->publicId($expected));
     }
 
     public function test_最初に公開した日時が新しい順に20件ずつ返し検索条件もページ移動に保つ(): void
@@ -87,7 +87,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
         }
         $lists[0]->update(['title' => '旅行を編集しました']);
         $filters = ['keyword' => '旅行', 'category_id' => $category];
-        $expected = array_reverse(array_map(fn (PackingList $list) => $list->id, $lists));
+        $expected = array_reverse(array_map(fn (PackingList $list) => $this->publicId($list), $lists));
 
         $first = $this->getJson($this->url($filters))->assertOk()->assertJsonCount(20, 'data')
             ->assertJsonPath('meta.current_page', 1)->assertJsonPath('meta.last_page', 2)->assertJsonPath('meta.total', 23);
@@ -108,14 +108,14 @@ class PublicPackingListIndexTest extends ListApiTestCase
         $publishedAt = now()->subDay();
         $lists->each(fn (PackingList $list) => $this->publish($list, $publishedAt));
         $response = $this->getJson('/api/public/lists')->assertOk();
-        $this->assertSame($lists->pluck('id')->reverse()->values()->all(), array_column($response->json('data'), 'id'));
+        $this->assertSame($lists->map(fn (PackingList $list) => $this->publicId($list))->reverse()->values()->all(), array_column($response->json('data'), 'id'));
     }
 
     public function test_よくコピーされている順はコピーした人の数が多い順で、同じ数なら新しい順(): void
     {
         [$owner, $a, $b, $c] = User::factory()->count(4)->create()->all();
         $public = fn (int $daysAgo) => $this->publish(PackingList::factory()->for($owner)->create(), now()->subDays($daysAgo));
-        $copy = fn (User $user, PackingList $source) => PackingList::factory()->for($user)->create(['source_list_id' => $source->id]);
+        $copy = fn (User $user, PackingList $source) => PackingList::factory()->for($user)->create(['source_list_id' => $source->id, 'source_public_list_id' => $source->publicList()->value('id')]);
         $oldest = $public(5);
         $most = $public(4);
         $deletedCopy = $public(3);
@@ -135,7 +135,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
         // コピーを削除すると減る
         $copy($a, $deletedCopy);
         $copy($b, $deletedCopy)->delete();
-        // 限定公開のリンクからのコピー（API-49）も、コピー元を記録するので数える
+        // D-196：限定公開のリンクから新しく作ったコピーは、公開内容からのコピーに数えない
         $newest->forceFill(['share_token' => str_repeat('s', PackingList::SHARE_TOKEN_LENGTH)])->save();
         $this->app['auth']->forgetGuards();
         $this->actingAsUser($c)->postJson('/api/shared/lists/'.$newest->share_token.'/copy')->assertCreated();
@@ -148,14 +148,14 @@ class PublicPackingListIndexTest extends ListApiTestCase
 
         $response = $this->getJson($this->url(['sort' => 'most_copied']))->assertOk();
         $this->assertSame(
-            [$most->id, $oldest->id, $newest->id, $deletedCopy->id, $none->id],
+            [$this->publicId($most), $this->publicId($oldest), $this->publicId($deletedCopy), $this->publicId($newest), $this->publicId($none)],
             array_column($response->json('data'), 'id'),
         );
         // D-63：コピーした数は返さない
         $this->assertSame(['id', 'title', 'description', 'category', 'published_at'], array_keys($response->json('data.0')));
 
         // 新しい順（省略と newest は同じ）は、コピーの数に関係なく最初に公開した日時が新しい順
-        $newestOrder = [$newest->id, $none->id, $deletedCopy->id, $most->id, $oldest->id];
+        $newestOrder = [$this->publicId($newest), $this->publicId($none), $this->publicId($deletedCopy), $this->publicId($most), $this->publicId($oldest)];
         foreach ([[], ['sort' => 'newest']] as $filters) {
             $this->assertSame($newestOrder, array_column($this->getJson($this->url($filters))->json('data'), 'id'));
         }
@@ -172,18 +172,18 @@ class PublicPackingListIndexTest extends ListApiTestCase
         ])->create(['category_id' => $category]);
         $lists->each(fn (PackingList $list) => $this->publish($list, $list->created_at));
         $this->publish(PackingList::factory()->create(['title' => '旅行（別のカテゴリー）', 'category_id' => $this->categoryId('買い物')]));
-        PackingList::factory()->for($copier)->create(['source_list_id' => $lists[0]->id]);
+        PackingList::factory()->for($copier)->create(['source_public_list_id' => $this->publicId($lists[0])]);
         $filters = ['keyword' => '旅行', 'category_id' => $category, 'sort' => ' most_copied '];
 
         $first = $this->getJson($this->url($filters))->assertOk()->assertJsonCount(20, 'data')->assertJsonPath('meta.total', 21);
         // コピーされた一番古いリストが先頭で、残りは新しい順
-        $this->assertSame($lists[0]->id, $first->json('data.0.id'));
-        $this->assertSame($lists[20]->id, $first->json('data.1.id'));
+        $this->assertSame($this->publicId($lists[0]), $first->json('data.0.id'));
+        $this->assertSame($this->publicId($lists[20]), $first->json('data.1.id'));
         parse_str(parse_url($first->json('links.next'), PHP_URL_QUERY), $query);
         $this->assertSame('most_copied', $query['sort']);
         $this->assertSame('2', $query['page']);
         $this->getJson($this->url([...$filters, 'page' => 2]))->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $lists[1]->id);
+            ->assertJsonPath('data.0.id', $this->publicId($lists[1]));
     }
 
     public function test_空の検索語と標準の前後空白は条件なしとして扱う(): void
@@ -198,7 +198,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
     {
         $keyword = str_repeat('😀', 100);
         $list = $this->publish(PackingList::factory()->create(['title' => $keyword]));
-        $this->getJson($this->url(['keyword' => ' '.$keyword.' ']))->assertOk()->assertJsonPath('data.0.id', $list->id);
+        $this->getJson($this->url(['keyword' => ' '.$keyword.' ']))->assertOk()->assertJsonPath('data.0.id', $this->publicId($list));
         $this->getJson($this->url(['keyword' => $keyword.'😀']))->assertUnprocessable()
             ->assertJsonPath('code', 'validation_error')->assertJsonPath('errors.keyword', ['キーワードは100文字以内で入力してください。']);
     }

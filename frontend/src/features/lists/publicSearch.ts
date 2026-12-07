@@ -73,6 +73,7 @@ export function publicListBackHref(
   if (path === null) return PUBLIC_LISTS_PATH;
   return path === PUBLIC_LISTS_PATH ||
     path.startsWith(`${PUBLIC_LISTS_PATH}?`) ||
+    /^\/lists\/published(?:\?page=[1-9][0-9]*)?$/.test(path) ||
     OWN_LIST_PATH.test(path)
     ? path
     : PUBLIC_LISTS_PATH;
