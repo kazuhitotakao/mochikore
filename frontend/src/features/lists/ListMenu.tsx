@@ -357,7 +357,7 @@ export function ListMenu({
   // D-196：公開した内容がある元リストも招待できるので、公開と共同編集の印を並べる。
   // 運営が非公開にしたリストはリンクが開けないので「共有中」を出さない（D-114・D-48）
   const shareStatus = [
-    publicListId !== null && "公開あり",
+    publicListId !== null && "公開中",
     shareToken !== null && !shareDisabled && "共有中",
     collaborative && (memberCount > 0 ? `${memberCount + 1}人` : "招待中"),
   ]

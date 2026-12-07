@@ -54,11 +54,11 @@ export function MyPublishedLists({
     setError(null);
     try {
       await clientApi(`/me/public-lists/${target.id}`, { method: "DELETE" });
-      finish(target.id, "公開した内容を削除しました。");
+      finish(target.id, "公開リストを削除しました。");
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       if (failure instanceof ApiError && failure.status === 404) {
-        finish(target.id, "この公開内容はすでに削除されています。");
+        finish(target.id, "この公開リストはすでに削除されています。");
         return;
       }
       setError(NETWORK_ERROR_MESSAGE);
@@ -106,7 +106,7 @@ export function MyPublishedLists({
               </div>
               <button
                 type="button"
-                aria-label={`「${list.title}」の公開した内容を削除`}
+                aria-label={`「${list.title}」の公開リストを削除`}
                 className="btn-danger-outline btn-sm tap-target shrink-0"
                 onClick={() => {
                   setNotice(null);
@@ -154,8 +154,12 @@ export function MyPublishedLists({
       )}
       <ConfirmDialog
         open={target !== null}
-        message={`「${target?.title ?? ""}」の公開内容を削除しますか？`}
-        detail="公開ページは見られなくなります。ほかの人が自分用にコピーしたリストは残ります。"
+        title="公開リストを削除しますか？"
+        message={[
+          `「${target?.title ?? ""}」の公開を終了します。`,
+          "公開ページは見られなくなります。",
+        ]}
+        caution="※ ほかの人が自分用にコピーしたリストは残ります。"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         error={error}
