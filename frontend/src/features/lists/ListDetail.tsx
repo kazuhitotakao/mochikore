@@ -2829,7 +2829,6 @@ function groupFromItemUndoErrorMessage(error: unknown): string {
     : NETWORK_ERROR_MESSAGE;
 }
 
-// D-166：項目をグループにする（V-35、名前・20個は API-45 と同じ文）・グループを項目にする（V-36、安全上限と1時間の回数、D-97）
 // D-194：グループの種類を切り替えたときの画面下の知らせ。誤って押してチェック済みが隠れた・出てきたときに理由が分かるようにする
 function checkModeChangedNotice(name: string, mode: GroupCheckMode): string {
   return mode === "repeat"
@@ -2847,6 +2846,7 @@ function checkModeErrorMessage(error: unknown): string {
   return NETWORK_ERROR_MESSAGE;
 }
 
+// D-166：項目をグループにする（V-35、名前・20個は API-45 と同じ文）・グループを項目にする（V-36、安全上限と1時間の回数、D-97）
 function convertErrorMessage(error: unknown): string {
   const limit =
     error instanceof ApiError ? itemAdditionLimitMessage(error) : null;
