@@ -13,17 +13,12 @@ class StoreSavedGroupRequest extends FormRequest
 {
     use NormalizesListText;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-21：名前は V-14（グループ名）、カテゴリーは V-05 と同じ条件。予約名「未分類」は使えない。
      * 同じカテゴリーの同名と100件の上限は SavedGroupService で確かめる。
      * V-29・D-122：チェックの動き（normal・repeat）も一緒に覚える。

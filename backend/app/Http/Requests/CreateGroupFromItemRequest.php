@@ -9,17 +9,12 @@ class CreateGroupFromItemRequest extends FormRequest
 {
     use RejectsEmptyOrUndefinedFields;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-24・D-111：ここでは形だけを確かめる。同じリストの削除していない別の持ち物かは、
      * 親リストをロックした後に GroupingService で確かめる。
      *

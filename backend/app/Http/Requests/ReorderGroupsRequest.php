@@ -9,17 +9,12 @@ class ReorderGroupsRequest extends FormRequest
 {
     use RejectsEmptyOrUndefinedFields;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-18：ここでは形だけを確かめる。同じリストの全グループを1回ずつ含むか（不足・他リスト）は、
      * 親リストをロックした後に GroupingService で確かめる。
      *

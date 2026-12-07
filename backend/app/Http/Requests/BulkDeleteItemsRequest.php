@@ -10,17 +10,12 @@ class BulkDeleteItemsRequest extends FormRequest
 {
     use RejectsEmptyOrUndefinedFields;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-20：ここでは形だけを確かめる。同じリストの削除していない持ち物・同じリストのグループかは、
      * 親リストをロックした後に PackingListItemService で確かめる。
      *

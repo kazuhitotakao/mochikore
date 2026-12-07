@@ -9,17 +9,12 @@ class UndoGroupFromItemRequest extends FormRequest
 {
     use RejectsEmptyOrUndefinedFields;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-30・D-123：ここでは形だけを確かめる。重ねた直後のままか（グループ・重ねた持ち物・元のグループ）は、
      * 親リストをロックした後に GroupingService で確かめる。
      *

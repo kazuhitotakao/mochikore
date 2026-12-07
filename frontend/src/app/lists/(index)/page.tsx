@@ -11,10 +11,6 @@ import type {
 
 // SC-05 自分のリスト一覧
 export default async function ListsPage(props: PageProps<"/lists">) {
-  // D-19：メール未認証なら Laravel が403を返し、SC-04へ移動する。
-  // D-124：本人のまとめ表示（API-65）も同時に読み、1件以上あるときだけ一覧の上に出す。
-  // D-128：右上のアカウント設定の入口に出す写真（API-70）も同時に読む
-  // D-170・D-171：一覧とまとめ表示は本人が選んだ並び順で届き、その並び順も meta で一緒に届く
   const [{ data: lists, meta }, combinedViews, { avatar }] = await Promise.all([
     readAsUser<PackingListIndex>("/lists", "/lists", { includeMeta: true }),
     readAsUser<CombinedViewIndex>("/combined-views", "/lists", {
@@ -26,7 +22,6 @@ export default async function ListsPage(props: PageProps<"/lists">) {
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      {/* SC-05-2・D-128：件数は出さず、右上に写真（なければ人型）を置いて、アカウント設定（SC-12）への入口にする */}
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-medium">自分のリスト</h1>
         <AppLink
@@ -39,14 +34,10 @@ export default async function ListsPage(props: PageProps<"/lists">) {
         </AppLink>
       </div>
 
-      {/* 02_画面配置 SC-04-6：確認メールのリンクで認証が済んだ後 */}
       {searchParams.verified === "1" && (
         <p role="status">メール認証が完了しました。</p>
       )}
 
-      {/* SC-05-4〜7：カードの「…」・左スワイプでの編集・複製・削除（D-120）。
-          共同編集で参加しているリストも一緒に並べ、「…」から抜けられる（D-119）。
-          SC-05-3：新しいリストは右下の丸い「＋」から作る（D-177。100件のときの扱いも OwnListIndex） */}
       {/* D-148：描くたびに作る印。手元に残した画面を使い回したときに、裏で一覧を読み直す */}
       <OwnListIndex
         lists={lists}
@@ -55,8 +46,7 @@ export default async function ListsPage(props: PageProps<"/lists">) {
         combinedViewSort={combinedViews.meta.combined_view_sort}
         renderId={crypto.randomUUID()}
       >
-        {/* SC-05-3（利用者が案から選んだ、D-73）：文字だけのリンクではなく、何ができるかが分かる案内のカードにする。
-            自分のリストと見分けられるよう、地球の印（公開と同じ）と右向きの矢印を添え、カード全体を押せるようにする */}
+        {/* D-73：自分のリストと見分けられるよう、公開リストへの入口は地球の印付きのカードにする */}
         <AppLink
           href="/public/lists"
           prefetch={false}

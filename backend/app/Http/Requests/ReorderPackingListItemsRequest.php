@@ -9,17 +9,12 @@ class ReorderPackingListItemsRequest extends FormRequest
 {
     use RejectsEmptyOrUndefinedFields;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-10：ここでは形だけを確かめる。同じリストの削除していない持ち物すべてか（不足・他リスト・削除済み）は、
      * 親リストをロックした後に PackingListItemService で確かめる。
      *

@@ -8,17 +8,12 @@ use Illuminate\Validation\Rule;
 
 class IndexSavedGroupsRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-15・V-21・C-02：クエリの category_id は任意。省略は全件。API-31 と同じ条件。
      * 指定したら、標準の空白削除の後に十進数字だけの文字列で、有効なカテゴリーのIDであること。
      *

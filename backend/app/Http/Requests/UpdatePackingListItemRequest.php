@@ -9,9 +9,6 @@ class UpdatePackingListItemRequest extends FormRequest
 {
     use NormalizesListText, RejectsEmptyOrUndefinedFields;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
@@ -23,8 +20,6 @@ class UpdatePackingListItemRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * C-03：送られた項目だけを確かめて変える（sometimes）。省略した項目は変えない。
      * 送られた null・空文字は省略と区別し、消せるのはメモだけにする。
      *

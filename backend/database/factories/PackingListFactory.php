@@ -13,8 +13,6 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 class PackingListFactory extends Factory
 {
     /**
-     * Define the model's default state.
-     *
      * @return array<string, mixed>
      */
     public function definition(): array
