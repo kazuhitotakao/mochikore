@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { readAsUser } from "@/features/auth/requireUser";
 import {
   editHrefFromIndex,
@@ -56,8 +57,10 @@ export default async function EditListPage(
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      <BackLink href={returnHref} />
-      <h1 className="text-2xl font-medium">リストを編集</h1>
+      <PageTopRow back={<BackLink href={returnHref} />} title="リストを編集" />
+      <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+        リストを編集
+      </h1>
       <EditListForm
         // D-148：手元に残した画面を使い回して出したときは、裏でリストの内容だけを読み直す
         renderId={crypto.randomUUID()}

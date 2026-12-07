@@ -14,6 +14,8 @@ import { createPortal } from "react-dom";
 import { BackLink } from "@/components/BackLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
+import { PAGE_HEADING_ID } from "@/components/PageTopRow";
+import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -181,118 +183,136 @@ export function CombinedViewDetail({
     <div
       ref={rootRef}
       data-split={split ? "" : undefined}
-      className="flex flex-col gap-4 pb-8 has-[[data-combined-footer]:not(:empty)]:pb-40 split:fixed split:inset-x-0 split:top-[var(--split-viewport-top,0px)] split:mx-auto split:h-[var(--split-viewport-height,100dvh)] split:w-full split:max-w-[640px] split:gap-2 split:bg-background split:px-5 split:pt-3 split:pb-0! split:sm:border-x split:sm:border-line"
+      className="flex flex-col gap-4 pb-8 [--combined-pinned-top:3.75rem] has-[[data-combined-footer]:not(:empty)]:pb-40 split:fixed split:inset-x-0 split:top-[var(--split-viewport-top,0px)] split:mx-auto split:h-[var(--split-viewport-height,100dvh)] split:w-full split:max-w-[640px] split:gap-2 split:bg-background split:px-5 split:pt-3 split:pb-0! split:sm:border-x split:sm:border-line split:[--combined-pinned-top:0px]"
     >
       {/* SC-07 と同じく、「←」と同じ行の右端に「…」を置く。まとめ表示の名前は次の行に大きく出す。
-          D-125：分割表示では、上下のリストを広く使うため、名前を「←」の行に小さく出す（2行まで） */}
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-6 split:flex-nowrap split:items-center">
-        <BackLink href="/lists" />
-        <h1 className="order-last basis-full text-2xl font-medium wrap-break-word split:order-none split:line-clamp-2 split:min-w-0 split:flex-1 split:basis-auto split:text-base split:leading-snug">
-          {view.name}
-        </h1>
-        <div className="ml-auto flex shrink-0 items-center">
-          {splittable && (
-            // D-125：文字を出さずアイコンだけにし、分割表示の間は薄い緑の地で示す（利用者の指示）。
-            // 分割表示を使える画面の大きさのときだけ出す
-            <button
-              type="button"
-              role="switch"
-              aria-checked={split}
-              aria-label="上下に分けて表示"
-              onClick={() => saveLayout({ ...layout, split: !layout.split })}
-              className="group hidden min-h-11 min-w-11 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand can-split:flex"
-            >
-              <span
-                className={`flex size-9 items-center justify-center rounded-lg transition-colors ${split ? "bg-brand-soft text-brand-deep group-pressed:bg-press-soft" : "text-muted group-hover:bg-sunken group-pressed:bg-sand"} group-pressed:duration-0`}
+          D-193（利用者の指示）：この行はスクロールしても画面の上に残し、名前が隠れたら行に名前を出す（D-154 では、
+          リストの見出しが上に残るので固定していなかった）。リストの見出しは、上に残ったこの行（60px）のすぐ下に残す
+          （--combined-pinned-top）。上下の余白（8px）は負の余白と組にし、名前とリストの位置を変えない。
+          分割表示は画面の高さに固定していて画面全体が動かないので、今までどおり */}
+      <PinnedTopRow
+        raised
+        className="-my-2 items-start py-2 split:items-center"
+        back={<BackLink href="/lists" />}
+        heading={{ id: PAGE_HEADING_ID, title: view.name }}
+        middle={
+          // D-125：分割表示では、上下のリストを広く使うため、名前を「←」の行に小さく出す（2行まで）。
+          // 通常表示では出さず、次の行の大きな名前を使う（どちらか一方だけが見出しになる）
+          <h1 className="hidden text-base leading-snug font-medium wrap-break-word split:line-clamp-2">
+            {view.name}
+          </h1>
+        }
+        end={
+          <div className="ml-auto flex shrink-0 items-center">
+            {splittable && (
+              // D-125：文字を出さずアイコンだけにし、分割表示の間は薄い緑の地で示す（利用者の指示）。
+              // 分割表示を使える画面の大きさのときだけ出す
+              <button
+                type="button"
+                role="switch"
+                aria-checked={split}
+                aria-label="上下に分けて表示"
+                onClick={() => saveLayout({ ...layout, split: !layout.split })}
+                className="group hidden min-h-11 min-w-11 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand can-split:flex"
               >
-                <Icon name="split" className="size-5" />
-              </span>
-            </button>
-          )}
-          <div ref={menuContainer} className="relative">
-            <button
-              ref={menuButton}
-              type="button"
-              aria-label="まとめ表示の操作"
-              aria-expanded={menuOpen}
-              aria-controls={menuId}
-              disabled={deleting}
-              onClick={() => setMenuOpen((open) => !open)}
-              className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted press hover:bg-sunken disabled:opacity-50"
-            >
-              …
-            </button>
-            {menuOpen && (
-              // リストの見出し（z-20）と、分割表示の境界線（z-30）より手前に重ねる
-              <div
-                id={menuId}
-                className="absolute right-0 z-40 mt-1 flex w-72 flex-col menu py-1"
+                <span
+                  className={`flex size-9 items-center justify-center rounded-lg transition-colors ${split ? "bg-brand-soft text-brand-deep group-pressed:bg-press-soft" : "text-muted group-hover:bg-sunken group-pressed:bg-sand"} group-pressed:duration-0`}
+                >
+                  <Icon name="split" className="size-5" />
+                </span>
+              </button>
+            )}
+            <div ref={menuContainer} className="relative">
+              <button
+                ref={menuButton}
+                type="button"
+                aria-label="まとめ表示の操作"
+                aria-expanded={menuOpen}
+                aria-controls={menuId}
+                disabled={deleting}
+                onClick={() => setMenuOpen((open) => !open)}
+                className="-mr-2 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-xl text-muted press hover:bg-sunken disabled:opacity-50"
               >
-                <MenuSection>
-                  <li>
-                    <button
-                      type="button"
-                      data-menu-item="edit"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setEditing(true);
-                      }}
-                      className={MENU_ITEM}
-                    >
-                      <MenuLabel icon="edit">まとめ表示を編集</MenuLabel>
-                    </button>
-                  </li>
-                  {swappable && (
+                …
+              </button>
+              {menuOpen && (
+                // リストの見出し（z-20）と、分割表示の境界線（z-30）より手前に重ねる
+                <div
+                  id={menuId}
+                  className="absolute right-0 z-40 mt-1 flex w-72 flex-col menu py-1"
+                >
+                  <MenuSection>
                     <li>
                       <button
                         type="button"
-                        disabled={swapping}
+                        data-menu-item="edit"
                         onClick={() => {
                           setMenuOpen(false);
-                          menuButton.current?.focus();
-                          void handleSwap();
+                          setEditing(true);
                         }}
                         className={MENU_ITEM}
                       >
-                        <MenuLabel icon="swap">
-                          {/* 横に並べる幅（1024px以上、D-124）では左右に並ぶので、言葉を変える */}
-                          <span className="lg:hidden">上下を入れ替える</span>
-                          <span className="hidden lg:inline">
-                            左右を入れ替える
-                          </span>
+                        <MenuLabel icon="edit">まとめ表示を編集</MenuLabel>
+                      </button>
+                    </li>
+                    {swappable && (
+                      <li>
+                        <button
+                          type="button"
+                          disabled={swapping}
+                          onClick={() => {
+                            setMenuOpen(false);
+                            menuButton.current?.focus();
+                            void handleSwap();
+                          }}
+                          className={MENU_ITEM}
+                        >
+                          <MenuLabel icon="swap">
+                            {/* 横に並べる幅（1024px以上、D-124）では左右に並ぶので、言葉を変える */}
+                            <span className="lg:hidden">上下を入れ替える</span>
+                            <span className="hidden lg:inline">
+                              左右を入れ替える
+                            </span>
+                          </MenuLabel>
+                        </button>
+                      </li>
+                    )}
+                  </MenuSection>
+                  {/* D-157（利用者の指示）：まとめ表示の文字の大きさ。リストの内容の大きさとは別に覚え（D-153）、押した瞬間に変わる。
+                    削除をいちばん下に保つため、その上に置く */}
+                  <MenuSection divided>
+                    <TextSizeMenuRow target="combined" />
+                  </MenuSection>
+                  <MenuSection divided>
+                    <li>
+                      <button
+                        type="button"
+                        data-menu-item="delete"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setDeleteError(null);
+                          setConfirmingDelete(true);
+                        }}
+                        className={`${MENU_ITEM} text-danger`}
+                      >
+                        <MenuLabel icon="trash" danger>
+                          まとめ表示を削除
                         </MenuLabel>
                       </button>
                     </li>
-                  )}
-                </MenuSection>
-                {/* D-157（利用者の指示）：まとめ表示の文字の大きさ。リストの内容の大きさとは別に覚え（D-153）、押した瞬間に変わる。
-                    削除をいちばん下に保つため、その上に置く */}
-                <MenuSection divided>
-                  <TextSizeMenuRow target="combined" />
-                </MenuSection>
-                <MenuSection divided>
-                  <li>
-                    <button
-                      type="button"
-                      data-menu-item="delete"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setDeleteError(null);
-                        setConfirmingDelete(true);
-                      }}
-                      className={`${MENU_ITEM} text-danger`}
-                    >
-                      <MenuLabel icon="trash" danger>
-                        まとめ表示を削除
-                      </MenuLabel>
-                    </button>
-                  </li>
-                </MenuSection>
-              </div>
-            )}
+                  </MenuSection>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
+      <h1
+        id={PAGE_HEADING_ID}
+        className="mt-2 text-2xl font-medium wrap-break-word split:hidden"
+      >
+        {view.name}
+      </h1>
 
       {lists.length === 0 ? (
         // D-124：入れていたリストが全部見られなくなった（削除された・共同編集から外れた）とき

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { requireUser } from "@/features/auth/requireUser";
 import { ListForm } from "@/features/lists/ListForm";
 import { serverApi } from "@/lib/api/server";
@@ -25,8 +26,10 @@ export default async function NewListPage() {
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      <BackLink href="/lists" />
-      <h1 className="text-2xl font-medium">新しいリスト</h1>
+      <PageTopRow back={<BackLink href="/lists" />} title="新しいリスト" />
+      <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+        新しいリスト
+      </h1>
       <ListForm categories={categories} />
     </main>
   );

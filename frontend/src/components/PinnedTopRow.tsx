@@ -15,15 +15,26 @@ type Props = {
   heading?: { id: string; title: string };
   // 並べ方と上下の余白。上に残る前の位置を今までと変えないよう、余白（padding）と負の余白（margin）を組にする
   className: string;
+  // D-193：まとめ表示（SC-20）のように、行の下にも上に残る見出し（z-20）があるときは、それより手前に重ねる
+  // （「…」のメニューが見出しの下に隠れないように。分割表示の境界線（z-30）よりも手前）
+  raised?: boolean;
 };
 
 /**
  * 共通2・D-154（利用者の指示）：「←」の行を、スクロールしても画面の上に残す（SC-07・SC-09・SC-10・SC-11）。
+ * D-193（利用者の指示）で「←」のあるすべての画面に広げた（見出しだけの画面は PageTopRow、SC-16・SC-20 は直接使う）。
  * 見出しが行の下に隠れたら、「←」の右（印の場所）に見出しの文字を出す（iPhone のリマインダーと同じ）。
  * 地の色と下の線は、上に残っている間だけ付ける（残る前は、上下の余白に重ねたボタンの押せる範囲が見出しに
  * かかっているので、地で見出しを隠さないため）
  */
-export function PinnedTopRow({ back, middle, end, heading, className }: Props) {
+export function PinnedTopRow({
+  back,
+  middle,
+  end,
+  heading,
+  className,
+  raised = false,
+}: Props) {
   const rowRef = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
   const [titleShown, setTitleShown] = useState(false);
@@ -44,8 +55,10 @@ export function PinnedTopRow({ back, middle, end, heading, className }: Props) {
       const headingElement = headingId
         ? document.getElementById(headingId)
         : null;
+      // D-193：見出しを表示していないとき（まとめ表示の分割表示では、見出しを行の中に出す）は、行に見出しを出さない
       setTitleShown(
         headingElement !== null &&
+          headingElement.getClientRects().length > 0 &&
           headingElement.getBoundingClientRect().bottom <= rowRect.bottom,
       );
     }
@@ -65,7 +78,7 @@ export function PinnedTopRow({ back, middle, end, heading, className }: Props) {
   return (
     <div
       ref={rowRef}
-      className={`sticky top-0 z-20 -mx-5 flex gap-3 px-5 ${
+      className={`sticky top-0 ${raised ? "z-40" : "z-20"} -mx-5 flex gap-3 px-5 ${
         stuck ? "bg-background shadow-[0_1px_0_var(--color-line)]" : ""
       } ${className}`}
     >

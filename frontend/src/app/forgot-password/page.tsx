@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { ForgotPasswordForm } from "@/features/auth/ForgotPasswordForm";
 import { fromPath } from "@/lib/backPath";
 
@@ -13,8 +14,10 @@ export default async function ForgotPasswordPage(
 
   return (
     <main className="flex flex-col gap-6 py-8">
-      <BackLink href={back} />
-      <h1 className="text-2xl font-medium">パスワードの再設定</h1>
+      <PageTopRow back={<BackLink href={back} />} title="パスワードの再設定" />
+      <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+        パスワードの再設定
+      </h1>
 
       <ForgotPasswordForm />
 

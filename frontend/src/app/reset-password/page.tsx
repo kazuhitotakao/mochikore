@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { ResetPasswordForm } from "@/features/auth/ResetPasswordForm";
 
 // SC-15 新しいパスワードを設定する。ログインは不要
@@ -18,9 +19,14 @@ export default async function ResetPasswordPage(
     <main className="flex flex-col gap-6 py-8">
       {/* 共通2：メールのリンクから開くので前の画面がない。再設定をやめる人向けにSC-02へ戻し、
           直接来た人にも行き先が分かるよう矢印の横に書く（利用者の指示） */}
-      <BackLink href="/login" label="ログインへ" />
+      <PageTopRow
+        back={<BackLink href="/login" label="ログインへ" />}
+        title="新しいパスワードを設定"
+      />
       {/* SC-15-2：リンクが使えないときも、何の画面か分かるよう見出しは出す */}
-      <h1 className="text-2xl font-medium">新しいパスワードを設定</h1>
+      <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
+        新しいパスワードを設定
+      </h1>
 
       {hasLink ? (
         <ResetPasswordForm token={token} email={email} />

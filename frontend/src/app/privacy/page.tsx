@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
+import { PAGE_HEADING_ID } from "@/components/PageTopRow";
+import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { fromPath, pathWithFrom, withFrom } from "@/lib/backPath";
 
 export const metadata: Metadata = {
@@ -19,10 +21,22 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
 
   return (
     <main className="flex flex-col gap-10 py-8 text-base leading-8 sm:py-12">
+      {/* 共通2・D-193（利用者の指示）：「←」の行はスクロールしても画面の上に残す。見出しの枠の中に置くと枠と一緒に
+          流れるので、枠の外に出す。「もちこれ」の位置は今までと同じ（「←」の下16px）になるよう、下の余白を詰める */}
+      <PinnedTopRow
+        className="-mt-2 -mb-9 items-start py-2"
+        back={<BackLink href={back ?? "/"} />}
+        heading={{
+          id: PAGE_HEADING_ID,
+          title: "プライバシーポリシー・お問い合わせ",
+        }}
+      />
       <header className="flex flex-col gap-4 border-b border-line-soft pb-8">
-        <BackLink href={back ?? "/"} />
         <p className="text-sm font-medium text-muted">もちこれ</p>
-        <h1 className="text-2xl leading-snug font-medium text-balance">
+        <h1
+          id={PAGE_HEADING_ID}
+          className="text-2xl leading-snug font-medium text-balance"
+        >
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
@@ -31,6 +45,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
 
+      {/* 目次から飛んだ先の見出し（scroll-mt-21）は、上に残る「←」の行（60px）の下に24px空けて止める（D-193） */}
       <nav
         aria-labelledby="contents-heading"
         className="rounded-2xl border border-line bg-sunken p-5"
@@ -78,7 +93,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       >
         <h2
           id="information-heading"
-          className="scroll-mt-6 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
+          className="scroll-mt-21 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
         >
           1. お預かりする情報と利用目的
         </h2>
@@ -132,7 +147,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       >
         <h2
           id="sharing-heading"
-          className="scroll-mt-6 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
+          className="scroll-mt-21 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
         >
           2. リストの公開とコピー
         </h2>
@@ -164,7 +179,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       <section aria-labelledby="cookie-heading" className="flex flex-col gap-5">
         <h2
           id="cookie-heading"
-          className="scroll-mt-6 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
+          className="scroll-mt-21 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
         >
           3. Cookieについて
         </h2>
@@ -183,7 +198,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       >
         <h2
           id="services-heading"
-          className="scroll-mt-6 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
+          className="scroll-mt-21 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
         >
           4. 利用するサービス
         </h2>
@@ -220,7 +235,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       >
         <h2
           id="deletion-heading"
-          className="scroll-mt-6 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
+          className="scroll-mt-21 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
         >
           5. 情報の削除・確認・訂正
         </h2>
@@ -271,7 +286,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       >
         <h2
           id="contact-heading"
-          className="scroll-mt-6 text-lg font-bold text-brand-deep"
+          className="scroll-mt-21 text-lg font-bold text-brand-deep"
         >
           6. お問い合わせ
         </h2>
