@@ -495,7 +495,12 @@ export function OwnListCard({
       {/* D-119：抜けた後に戻るには新しい招待が要るので、確認してから抜ける */}
       <ConfirmDialog
         open={confirmingLeave}
-        message={`「${list.title}」から抜けますか？あなたが足した項目はリストに残ります。もう一度参加するには、招待リンクが必要です。`}
+        title="リストから抜ける"
+        message={[
+          `「${list.title}」から抜けますか？`,
+          "あなたが追加した項目はリストに残ります。",
+        ]}
+        caution="※ もう一度参加するには、招待リンクが必要です。"
         confirmLabel="リストから抜ける"
         cancelLabel="キャンセル"
         busy={sending}

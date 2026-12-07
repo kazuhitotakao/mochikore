@@ -433,7 +433,9 @@ export function CombinedViewDetail({
 
       <ConfirmDialog
         open={confirmingDelete}
-        message={`「${view.name}」を削除しますか？リストと項目は消えません。`}
+        title="まとめ表示の削除"
+        message={`「${view.name}」を削除しますか？`}
+        caution="※ 元のリストや項目は削除されません。"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={deleting}

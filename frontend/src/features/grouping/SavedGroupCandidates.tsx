@@ -157,6 +157,7 @@ export function SavedGroupCandidates({
 
       <ConfirmDialog
         open={deleteTarget !== null}
+        title="候補の削除"
         message="この候補を削除しますか？"
         confirmLabel="削除する"
         cancelLabel="キャンセル"

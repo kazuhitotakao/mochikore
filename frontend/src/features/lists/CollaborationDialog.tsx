@@ -54,6 +54,8 @@ export function CollaborationDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
+  const removeTitleId = useId();
+  const removeMessageId = useId();
   const urlId = useId();
   const [members, setMembers] = useState<ListMembers | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -277,25 +279,35 @@ export function CollaborationDialog({
                   {isOwner &&
                     (confirmingId === member.id ? (
                       // 外した人は開けなくなるので、押し間違えないよう、その場で確かめる
-                      <span className="ml-auto flex items-center gap-2">
-                        <span className="text-sm">外しますか？</span>
-                        <button
-                          type="button"
-                          disabled={sending}
-                          onClick={() => setConfirmingId(null)}
-                          className="btn-outline btn-sm tap-target"
-                        >
-                          キャンセル
-                        </button>
-                        <button
-                          type="button"
-                          disabled={sending}
-                          onClick={() => void removeMember(member.id)}
-                          className="btn-danger btn-sm tap-target"
-                        >
-                          外す
-                        </button>
-                      </span>
+                      <div
+                        role="group"
+                        aria-labelledby={removeTitleId}
+                        aria-describedby={removeMessageId}
+                        className="ml-auto flex min-w-0 flex-col gap-3"
+                      >
+                        <h4 id={removeTitleId} className="text-lg font-bold">
+                          メンバーを外す
+                        </h4>
+                        <p id={removeMessageId}>このメンバーを外しますか？</p>
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => setConfirmingId(null)}
+                            className="btn-outline btn-sm tap-target"
+                          >
+                            キャンセル
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => void removeMember(member.id)}
+                            className="btn-danger btn-sm tap-target"
+                          >
+                            外す
+                          </button>
+                        </div>
+                      </div>
                     ) : (
                       <button
                         type="button"

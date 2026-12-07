@@ -562,6 +562,7 @@ export function SavedItemPanel({
 
       <ConfirmDialog
         open={deleteTarget !== null}
+        title="登録解除"
         // D-172（利用者の指示）：リストの項目を消すのではなく、よく使う項目・グループから外すことが分かる言葉にする
         message={
           deleteTarget ? `「${deleteTarget.name}」の登録を解除しますか？` : ""

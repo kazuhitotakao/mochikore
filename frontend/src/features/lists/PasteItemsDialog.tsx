@@ -355,11 +355,13 @@ export function PasteItemsDialog({
         キャンセルとしても届き、まとめて追加ごと閉じてしまうため） */}
       <ConfirmDialog
         open={deletingGroup !== null}
+        title="グループの削除"
         message={
           deletingGroup
             ? groupDeleteMessage(deletingGroup.name, deletingGroup.items.length)
             : ""
         }
+        caution="※ 削除すると元に戻せません。"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         destructive
