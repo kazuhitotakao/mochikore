@@ -11,8 +11,12 @@ export function PublishConfirmDialog({
   return (
     <ConfirmDialog
       open={publication.confirming}
-      message="現在のリスト内容を公開します。誰でも閲覧でき、メール認証済みのユーザーはコピーできます。"
-      detail="※ 元のリストを編集・削除しても、公開内容には影響しません。"
+      title="リストを公開しますか？"
+      message={[
+        "現在のリスト内容を公開します。",
+        "誰でも閲覧でき、メール認証済みのユーザーは自分用にコピーできます。",
+      ]}
+      caution="※ 元のリストを編集・削除しても、公開リストはそのまま残ります。"
       confirmLabel="公開する"
       cancelLabel="キャンセル"
       busy={publication.sending}

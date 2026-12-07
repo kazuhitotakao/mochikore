@@ -6,9 +6,8 @@ import { openModal } from "./openModal";
 
 type Props = {
   open: boolean;
-  title?: string;
+  title: string;
   message: ReactNode;
-  detail?: string;
   caution?: string;
   confirmLabel: string;
   cancelLabel: string;
@@ -28,7 +27,6 @@ export function ConfirmDialog({
   open,
   title,
   message,
-  detail,
   caution,
   confirmLabel,
   cancelLabel,
@@ -62,7 +60,7 @@ export function ConfirmDialog({
       ref={ref}
       // ダイアログ自体にカーソルを置けるようにする（Tab では止まらない）。枠の線は出さない
       tabIndex={-1}
-      aria-labelledby={title ? titleId : undefined}
+      aria-labelledby={titleId}
       aria-describedby={messageId}
       onCancel={(event) => {
         event.preventDefault();
@@ -71,39 +69,24 @@ export function ConfirmDialog({
       {...backdrop}
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground outline-none backdrop:bg-overlay/50"
     >
-      {title ? (
-        <>
-          <h2 id={titleId} className="mb-3 text-lg font-bold">
-            {title}
-          </h2>
-          <div id={messageId}>
-            <div className="space-y-1">
-              {Children.map(message, (paragraph) => (
-                <p>{paragraph}</p>
-              ))}
-            </div>
-            {caution && <p className="mt-3 text-sm text-muted">{caution}</p>}
-          </div>
-        </>
-      ) : (
-        <div id={messageId} className="space-y-2">
-          <p>{message}</p>
-          {detail && <p>{detail}</p>}
+      <h2 id={titleId} className="mb-3 text-lg font-bold">
+        {title}
+      </h2>
+      <div id={messageId}>
+        <div className="space-y-1">
+          {Children.map(message, (paragraph) => (
+            <p>{paragraph}</p>
+          ))}
         </div>
-      )}
+        {caution && <p className="mt-3 text-sm text-muted">{caution}</p>}
+      </div>
       {error && (
         <p role="alert" className="mt-3 text-danger">
           {error}
         </p>
       )}
       {/* 長い実行ボタンもスマホ幅で横に並ぶよう、文字の大きさと高さを保って横の余白を詰める。 */}
-      <div
-        className={
-          title
-            ? "mt-6 flex flex-wrap justify-end gap-3 min-[360px]:flex-nowrap min-[360px]:[&>button]:min-w-0 min-[360px]:[&>button]:whitespace-nowrap"
-            : "mt-6 flex flex-wrap justify-end gap-3"
-        }
-      >
+      <div className="mt-6 flex flex-wrap justify-end gap-3 min-[360px]:flex-nowrap min-[360px]:[&>button]:min-w-0 min-[360px]:[&>button]:whitespace-nowrap">
         <button
           type="button"
           onClick={onCancel}

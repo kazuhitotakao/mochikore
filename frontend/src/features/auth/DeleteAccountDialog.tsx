@@ -140,7 +140,7 @@ export function DeleteAccountDialog({
           closeIfIdle();
         }}
         {...backdrop}
-        // D-188（利用者の指示）：画面に収め、パスワードの欄とボタンをいつも見せる。低い画面では、消えるものの説明の中だけを動かす
+        // D-188（利用者の指示）：狭い画面では説明と公開リストの選択欄をスクロールできるようにし、パスワードとボタンを見せる。
         className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
       >
         {/* 閉じるたびに入力と表示切替を作り直し、パスワードを残さない */}
@@ -153,65 +153,95 @@ export function DeleteAccountDialog({
           <h2 id={titleId} className="text-lg font-bold">
             アカウント削除
           </h2>
-          <div
-            id={descriptionId}
-            className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain text-sm"
-          >
-            <p>アカウントと、次のデータを削除します。</p>
-            <ul className="list-disc space-y-1 pl-5">
-              <li>
-                自分のリスト（コピーしたリストを含む。共同編集のメンバーも使えなくなります）
-              </li>
-              <li>項目・チェック状態・グループ</li>
-              <li>よく使う項目・よく使うグループ</li>
-              <li>表示名・写真</li>
-              <li>ログイン情報・パスワード再設定の情報</li>
-            </ul>
-            <p>ほかの人が自分用にコピーしたリストは残ります。</p>
-            <p>
-              メンバーとして参加しているリストからは外れ、足した項目はそのリストに残ります。
-            </p>
-            <p>削除すると元に戻せません。</p>
+          <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain">
+            <div id={descriptionId} className="space-y-2 text-sm">
+              <p>アカウントと、次のデータを削除します。</p>
+              <ul className="list-disc space-y-1 pl-5">
+                <li>
+                  自分のリスト（コピーしたリストを含む。共同編集のメンバーも使えなくなります）
+                </li>
+                <li>項目・チェック状態・グループ</li>
+                <li>よく使う項目・よく使うグループ</li>
+                <li>表示名・写真</li>
+                <li>ログイン情報・パスワード再設定の情報</li>
+              </ul>
+              {!showPublicationChoice && (
+                <p>ほかの人が自分用にコピーしたリストは残ります。</p>
+              )}
+              <p>
+                メンバーとして参加しているリストからは外れ、足した項目はそのリストに残ります。
+              </p>
+              <p>削除すると元に戻せません。</p>
+            </div>
+            {showPublicationChoice && (
+              <fieldset
+                disabled={submitting}
+                className="space-y-2"
+                aria-describedby="public-lists-description public-lists-caution public-lists-error"
+              >
+                <legend className="mb-2 font-bold">公開リストの取り扱い</legend>
+                <p id="public-lists-description">
+                  退会後、公開リストをどうするか選択してください。
+                </p>
+                <label className="tap-target flex items-start gap-2 py-1">
+                  <input
+                    id="public_lists"
+                    type="radio"
+                    name="public_lists"
+                    value="keep"
+                    className="mt-1 shrink-0"
+                    aria-labelledby="public-lists-keep-label"
+                    aria-describedby="public-lists-keep-description"
+                    onChange={() => fields.clear("public_lists")}
+                  />
+                  <span className="flex flex-col gap-1">
+                    <span id="public-lists-keep-label">すべて残す</span>
+                    <span
+                      id="public-lists-keep-description"
+                      className="text-sm text-muted"
+                    >
+                      退会後も同じURLで誰でも閲覧できます。
+                    </span>
+                  </span>
+                </label>
+                <label className="tap-target flex items-start gap-2 py-1">
+                  <input
+                    type="radio"
+                    name="public_lists"
+                    value="delete"
+                    className="mt-1 shrink-0"
+                    aria-labelledby="public-lists-delete-label"
+                    aria-describedby="public-lists-delete-description"
+                    onChange={() => fields.clear("public_lists")}
+                  />
+                  <span className="flex flex-col gap-1">
+                    <span id="public-lists-delete-label">すべて削除する</span>
+                    <span
+                      id="public-lists-delete-description"
+                      className="text-sm text-muted"
+                    >
+                      すべての公開ページが見られなくなります。
+                    </span>
+                  </span>
+                </label>
+                <FieldError
+                  id="public-lists-error"
+                  message={fields.errors.public_lists}
+                />
+                <p
+                  id="public-lists-caution"
+                  className="pt-1 text-sm text-muted"
+                >
+                  ※
+                  ほかの人が自分用にコピーしたリストは、どちらを選んでも残ります。
+                </p>
+              </fieldset>
+            )}
           </div>
           {formError && (
             <p role="alert" className="text-danger">
               {formError}
             </p>
-          )}
-          {showPublicationChoice && (
-            <fieldset
-              disabled={submitting}
-              className="flex flex-col gap-1"
-              aria-describedby="public-lists-description public-lists-error"
-            >
-              <legend className="font-bold">公開した内容</legend>
-              <p id="public-lists-description">
-                残すと、退会後も同じURLで誰でも見られます。
-              </p>
-              <label className="tap-target flex items-center gap-2">
-                <input
-                  id="public_lists"
-                  type="radio"
-                  name="public_lists"
-                  value="keep"
-                  onChange={() => fields.clear("public_lists")}
-                />
-                すべて残す
-              </label>
-              <label className="tap-target flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="public_lists"
-                  value="delete"
-                  onChange={() => fields.clear("public_lists")}
-                />
-                すべて削除する
-              </label>
-              <FieldError
-                id="public-lists-error"
-                message={fields.errors.public_lists}
-              />
-            </fieldset>
           )}
           <fieldset disabled={submitting} className="flex flex-col gap-2">
             <label htmlFor="password" className="font-bold">

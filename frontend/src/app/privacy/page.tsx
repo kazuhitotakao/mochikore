@@ -151,19 +151,28 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
         >
           2. リストの公開とコピー
         </h2>
-        <p>
-          公開したリストは誰でも見られます。元のリストを編集・削除したあとも、公開ページには公開した時点の内容が表示されます。公開した本人は「自分の公開リスト」から削除できます。
-        </p>
-        <dl className="flex flex-col gap-4 rounded-2xl border border-line p-5">
-          <div className="flex flex-col gap-1">
-            <dt className="font-bold">公開される情報</dt>
-            <dd>リスト名・説明・カテゴリー・項目とメモ・グループ名と並び順</dd>
+        <div className="flex flex-col gap-2">
+          <h3 className="font-bold">公開リストについて</h3>
+          <p>公開したリストは、誰でも閲覧できます。</p>
+          <p>元のリストを編集・削除しても、公開した時点の内容が残ります。</p>
+          <p>公開リストは「自分の公開リスト」から削除できます。</p>
+        </div>
+        <div className="flex flex-col gap-4 rounded-2xl border border-line p-5">
+          <div className="flex flex-col gap-2">
+            <h3 className="font-bold">公開される情報</h3>
+            <p>リスト名・説明・カテゴリー・項目とメモ・グループ名と並び順</p>
           </div>
-          <div className="flex flex-col gap-1">
-            <dt className="font-bold">公開リストに表示しない情報</dt>
-            <dd>作成者のメールアドレス・表示名・写真、項目のチェック状態</dd>
+          <div className="flex flex-col gap-2">
+            <h3 className="font-bold">公開されない情報</h3>
+            <p>以下の情報は、公開リストに表示されません。</p>
+            <ul className="list-disc pl-5">
+              <li>作成者のメールアドレス</li>
+              <li>作成者の表示名</li>
+              <li>作成者のプロフィール写真</li>
+              <li>項目のチェック状態</li>
+            </ul>
           </div>
-        </dl>
+        </div>
         <div className="flex flex-col gap-2 rounded-2xl border border-line p-5">
           <h3 className="font-bold">共同編集</h3>
           <p>
@@ -171,9 +180,9 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           </p>
         </div>
         <div className="flex flex-col gap-2 rounded-2xl bg-sunken p-5">
-          <h3 className="font-bold">ほかの人のコピーは残ります</h3>
+          <h3 className="font-bold">コピーされたリストについて</h3>
           <p>
-            公開内容を削除したり、退会したりしても、ほかの人が自分用にコピーしたリストは残ります。
+            公開リストを削除したり、退会したりしても、ほかの人が自分用にコピーしたリストは残ります。
           </p>
         </div>
       </section>
@@ -265,11 +274,15 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
             <li>ログイン情報・パスワード再設定の情報</li>
           </ul>
           <p className="text-sm text-muted">
-            退会時に、公開した内容をすべて残すか、すべて削除するかを選べます。残すと、退会後も同じURLで誰でも見られます。
+            メンバーとして参加していたリストからは外れ、足した項目はそのリストに残ります。
           </p>
-          <p className="text-sm text-muted">
-            ほかの人が自分用にコピーしたリストは残ります。メンバーとして参加していたリストからは外れ、足した項目はそのリストに残ります。
+        </div>
+        <div className="flex flex-col gap-2">
+          <h3 className="font-bold">退会時の取り扱い</h3>
+          <p>
+            退会時に、公開リストをすべて残すか、すべて削除するかを選択できます。
           </p>
+          <p>残す場合は、退会後も同じURLで誰でも閲覧できます。</p>
         </div>
         <div className="flex flex-col gap-3">
           <h3 className="font-bold">データの控え</h3>
