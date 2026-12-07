@@ -54,7 +54,7 @@ class DeleteAccountTest extends TestCase
         $group = PackingListGroup::factory()->for($list)->create();
         $item = PackingListItem::factory()->for($list)->create(['group_id' => $group->id, 'is_checked' => true]);
         $deletedItem = PackingListItem::factory()->for($list)->create(['deleted_at' => now()]);
-        $report = ListReport::create(['packing_list_id' => $list->id, 'reason' => 'other']);
+        $report = ListReport::create(['public_list_id' => $this->publicId($list), 'reason' => 'other']);
         $original = $this->publish(PackingList::factory()->for($other)->create());
         $ownCopy = PackingList::factory()->for($user)->create(['source_list_id' => $original->id]);
         $otherCopy = PackingList::factory()->for($other)->create(['source_list_id' => $list->id]);
@@ -74,7 +74,7 @@ class DeleteAccountTest extends TestCase
         $secondToken = app(AuthService::class)->issueToken($user);
         $currentToken = $this->authenticate($user);
 
-        $this->deleteJson('/api/me', ['password' => 'Password1!'])->assertNoContent()->assertContent('');
+        $this->deleteJson('/api/me', ['password' => 'Password1!', 'public_lists' => 'delete'])->assertNoContent()->assertContent('');
 
         foreach ([$user, $list, $group, $item, $deletedItem, $report, $ownCopy, $savedItem, $savedGroup, $savedGroupItem] as $model) {
             $this->assertDatabaseMissing($model->getTable(), ['id' => $model->id]);

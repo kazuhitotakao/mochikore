@@ -36,6 +36,7 @@ class PackingListController extends Controller
                 'members',
             ])
             // D-136：公開中かは公開用の写しがあるかで決める。1件ずつ数えないよう、まとめて読む
+            ->with('publicList:id,packing_list_id')
             ->withExists('publicList as is_public')
             ->inIndexOrder($user, $sort)
             ->get();

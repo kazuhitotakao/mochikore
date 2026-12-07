@@ -397,7 +397,7 @@ class RepeatGroupCheckTest extends ListApiTestCase
 
         // API-16：「繰り返し利用」の印を出すための設定だけを返す
         $this->app['auth']->forgetGuards();
-        $response = $this->withoutToken()->getJson("/api/public/lists/{$this->list->id}")->assertOk()
+        $response = $this->withoutToken()->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()
             ->assertJsonPath('data.groups.0.check_mode', 'repeat')
             ->assertJsonPath('data.groups.1.check_mode', 'normal');
         foreach ($response->json('data.items') as $item) {
@@ -407,7 +407,7 @@ class RepeatGroupCheckTest extends ListApiTestCase
 
         // API-17：ほかの人が自分用にコピーする
         $other = User::factory()->create();
-        $id = $this->actingAsUser($other)->postJson("/api/public/lists/{$this->list->id}/copy")
+        $id = $this->actingAsUser($other)->postJson("/api/public/lists/{$this->publicId($this->list)}/copy")
             ->assertCreated()->json('data.id');
 
         $copy = PackingList::findOrFail($id);

@@ -32,12 +32,12 @@ class ShowPublicPackingListTest extends ListApiTestCase
         $public = PublicList::with([
             'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
             'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-        ])->findOrFail($list->id);
+        ])->findOrFail($this->publicId($list));
         $groupIds = $public->groups->pluck('id', 'name');
 
-        $this->getJson("/api/public/lists/{$list->id}")->assertOk()->assertExactJson([
+        $this->getJson("/api/public/lists/{$this->publicId($list)}")->assertOk()->assertExactJson([
             'data' => [
-                'id' => $list->id,
+                'id' => $this->publicId($list),
                 'title' => $list->title,
                 'description' => "1行目\n2行目",
                 'category' => ['id' => $list->category->id, 'name' => $list->category->name],
@@ -61,8 +61,8 @@ class ShowPublicPackingListTest extends ListApiTestCase
     public function test_未認証や無効トークンでも公開リストを読める(): void
     {
         $list = $this->publish(PackingList::factory()->create());
-        $this->actingAsUser(User::factory()->unverified()->create())->getJson("/api/public/lists/{$list->id}")->assertOk();
-        $this->withHeader('Authorization', 'Bearer invalid-token')->getJson("/api/public/lists/{$list->id}")->assertOk();
+        $this->actingAsUser(User::factory()->unverified()->create())->getJson("/api/public/lists/{$this->publicId($list)}")->assertOk();
+        $this->withHeader('Authorization', 'Bearer invalid-token')->getJson("/api/public/lists/{$this->publicId($list)}")->assertOk();
     }
 
     public function test_全件チェック済みでも全持ち物を返しグループなしにも対応する(): void
@@ -70,7 +70,7 @@ class ShowPublicPackingListTest extends ListApiTestCase
         $list = PackingList::factory()->create();
         PackingListItem::factory()->count(3)->for($list)->create(['is_checked' => true]);
         $this->publish($list);
-        $response = $this->getJson("/api/public/lists/{$list->id}")->assertOk()->assertJsonCount(0, 'data.groups')->assertJsonCount(3, 'data.items');
+        $response = $this->getJson("/api/public/lists/{$this->publicId($list)}")->assertOk()->assertJsonCount(0, 'data.groups')->assertJsonCount(3, 'data.items');
         foreach ($response->json('data.items') as $item) {
             $this->assertArrayNotHasKey('is_checked', $item);
         }
@@ -89,15 +89,16 @@ class ShowPublicPackingListTest extends ListApiTestCase
         if ($public) {
             $this->publish($list);
         }
-        $this->getJson("/api/public/lists/{$list->id}")->assertNotFound()->assertExactJson(self::NOT_FOUND);
-        $this->actingAsUser($owner)->getJson("/api/public/lists/{$list->id}")->assertNotFound()->assertExactJson(self::NOT_FOUND);
+        $this->getJson("/api/public/lists/{$this->publicId($list)}")->assertNotFound()->assertExactJson(self::NOT_FOUND);
+        $this->actingAsUser($owner)->getJson("/api/public/lists/{$this->publicId($list)}")->assertNotFound()->assertExactJson(self::NOT_FOUND);
     }
 
     public function test_存在しない・不正・削除済みのリストは404(): void
     {
         $list = $this->publish(PackingList::factory()->create());
-        $list->delete();
-        foreach ([$list->id, '999999999', 'abc', '0', '-1'] as $id) {
+        $id = $this->publicId($list);
+        $list->publicList()->delete();
+        foreach ([$id, '999999999', 'abc', '0', '-1'] as $id) {
             $this->getJson("/api/public/lists/{$id}")->assertNotFound()->assertExactJson(self::NOT_FOUND);
         }
     }

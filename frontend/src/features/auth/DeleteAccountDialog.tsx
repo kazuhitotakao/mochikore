@@ -12,16 +12,23 @@ import { useAuthErrorRedirect } from "./useAuthErrorRedirect";
 import { useFieldErrors } from "./useFieldErrors";
 import { firstErrors, focusFirstError, validatePassword } from "./validation";
 
-const FIELDS = ["password"] as const;
+const FIELDS = ["public_lists", "password"] as const;
+const CHOICE_ERROR = "公開した内容の扱いを選んでください。";
 
 // SC-12-7・8：削除する内容と現在のパスワードを確認してからAPI-22を送る
-export function DeleteAccountDialog() {
+export function DeleteAccountDialog({
+  hasPublishedLists,
+}: {
+  hasPublishedLists: boolean;
+}) {
   const redirectOnAuthError = useAuthErrorRedirect();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const busy = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
   const [open, setOpen] = useState(false);
+  const [choiceRequired, setChoiceRequired] = useState(false);
+  const showPublicationChoice = hasPublishedLists || choiceRequired;
   const [submitting, setSubmitting] = useState(false);
   const [waitSeconds, setWaitSeconds] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
@@ -60,11 +67,15 @@ export function DeleteAccountDialog() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current || waitSeconds > 0) return;
-    const password = String(
-      new FormData(event.currentTarget).get("password") ?? "",
-    );
+    const data = new FormData(event.currentTarget);
+    const password = String(data.get("password") ?? "");
+    const choice = data.get("public_lists");
     setFormError(null);
-    const errors = { password: validatePassword(password) };
+    const errors = {
+      password: validatePassword(password),
+      public_lists:
+        showPublicationChoice && choice === null ? CHOICE_ERROR : undefined,
+    };
     if (fields.hasAny(errors)) {
       fields.show(errors);
       return;
@@ -74,7 +85,13 @@ export function DeleteAccountDialog() {
     setSubmitting(true);
     fields.reset();
     try {
-      await clientApi("/me", { method: "DELETE", body: { password } });
+      await clientApi("/me", {
+        method: "DELETE",
+        body: {
+          password,
+          ...(choice === null ? {} : { public_lists: choice }),
+        },
+      });
       // SC-12-8：削除とCookie消去が確定してからトップへ移動する。自動では再送しない。
       // 古い本人データを表示しないよう、読み込み直して手元に残した画面を捨てる（D-148）
       reloadTo("/");
@@ -87,6 +104,7 @@ export function DeleteAccountDialog() {
         error.code === "validation_error"
       ) {
         const errors = firstErrors(error.errors, FIELDS);
+        if (errors.public_lists) setChoiceRequired(true);
         if (fields.hasAny(errors)) fields.show(errors);
         else setFormError(error.message);
       } else if (
@@ -159,6 +177,38 @@ export function DeleteAccountDialog() {
             <p role="alert" className="text-danger">
               {formError}
             </p>
+          )}
+          {showPublicationChoice && (
+            <fieldset
+              disabled={submitting}
+              className="flex flex-col gap-1"
+              aria-describedby="public-lists-error"
+            >
+              <legend className="font-bold">公開した内容</legend>
+              <label className="tap-target flex items-center gap-2">
+                <input
+                  id="public_lists"
+                  type="radio"
+                  name="public_lists"
+                  value="keep"
+                  onChange={() => fields.clear("public_lists")}
+                />
+                すべて残す
+              </label>
+              <label className="tap-target flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="public_lists"
+                  value="delete"
+                  onChange={() => fields.clear("public_lists")}
+                />
+                すべて削除する
+              </label>
+              <FieldError
+                id="public-lists-error"
+                message={fields.errors.public_lists}
+              />
+            </fieldset>
           )}
           <fieldset disabled={submitting} className="flex flex-col gap-2">
             <label htmlFor="password" className="font-bold">

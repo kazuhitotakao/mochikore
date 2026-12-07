@@ -6,7 +6,6 @@ use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
 use App\Models\PackingListMember;
-use App\Models\PublicList;
 use App\Models\SavedItem;
 use App\Models\User;
 
@@ -172,17 +171,15 @@ class CollaborationTest extends ListApiTestCase
         $this->assertSame('たろう', $this->member->fresh()->display_name);
     }
 
-    public function test_公開中・リンクで共有中・運営が非公開にしたリストは招待リンクを作れない(): void
+    public function test_公開後も招待できるがリンクで共有中と運営非公開では招待できない(): void
     {
         PackingListItem::factory()->for($this->list)->create();
-        $notPrivate = ['message' => '公開中・リンクで共有中のリストは、共同編集にできません。', 'code' => 'list_not_private'];
+        $notPrivate = ['message' => 'リンクで共有中のリストは、共同編集にできません。', 'code' => 'list_not_private'];
 
         $this->publish($this->list);
         $this->actingAsUser($this->owner)
-            ->postJson("/api/lists/{$this->list->id}/invite-link")
-            ->assertUnprocessable()->assertExactJson($notPrivate);
-
-        PublicList::whereKey($this->list->id)->delete();
+            ->postJson("/api/lists/{$this->list->id}/invite-link")->assertOk();
+        $this->deleteJson("/api/lists/{$this->list->id}/invite-link")->assertNoContent();
         $this->list->forceFill(['share_token' => str_repeat('a', 32)])->save();
         $this->postJson("/api/lists/{$this->list->id}/invite-link")
             ->assertUnprocessable()->assertExactJson($notPrivate);
@@ -206,7 +203,7 @@ class CollaborationTest extends ListApiTestCase
             $state === 'invite' ? $this->invite($list) : $this->addMember($this->member, $list);
 
             $this->actingAsUser($this->owner)
-                ->patchJson("/api/lists/{$list->id}/visibility", ['is_public' => true])
+                ->postJson("/api/lists/{$list->id}/public-content")
                 ->assertUnprocessable()
                 ->assertExactJson(['message' => '共同編集中のリストは公開できません。', 'code' => 'list_collaborative']);
             $this->postJson("/api/lists/{$list->id}/share-link")
@@ -221,7 +218,7 @@ class CollaborationTest extends ListApiTestCase
         // 招待リンクを止め、メンバーもいなければ、今までどおり公開・リンクで共有できる
         $this->invite();
         $this->actingAsUser($this->owner)->deleteJson("/api/lists/{$this->list->id}/invite-link")->assertNoContent();
-        $this->patchJson("/api/lists/{$this->list->id}/visibility", ['is_public' => true])->assertOk();
+        $this->postJson("/api/lists/{$this->list->id}/public-content")->assertCreated();
         $this->postJson("/api/lists/{$this->list->id}/share-link")->assertOk();
     }
 
@@ -469,7 +466,7 @@ class CollaborationTest extends ListApiTestCase
         $this->actingAsUser($this->member);
         $this->patchJson("/api/lists/{$id}", ['title' => '書き換え'])->assertNotFound()->assertExactJson(self::NOT_FOUND);
         $this->deleteJson("/api/lists/{$id}")->assertNotFound();
-        $this->patchJson("/api/lists/{$id}/visibility", ['is_public' => true])->assertNotFound();
+        $this->postJson("/api/lists/{$id}/public-content")->assertNotFound();
         $this->postJson("/api/lists/{$id}/share-link")->assertNotFound();
         $this->deleteJson("/api/lists/{$id}/share-link")->assertNotFound();
         $this->postJson("/api/lists/{$id}/invite-link")->assertNotFound();

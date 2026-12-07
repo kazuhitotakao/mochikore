@@ -223,16 +223,16 @@ class ItemMemoTest extends ListApiTestCase
     {
         $item = $this->item();
 
-        $this->actingAsUser($this->user)->patchJson("/api/lists/{$this->list->id}/visibility", ['is_public' => true])->assertOk();
+        $this->actingAsUser($this->user)->postJson("/api/lists/{$this->list->id}/public-content")->assertCreated();
         $this->assertSame('タイプC・1m', PublicListItem::sole()->memo);
 
         // D-136：写しなので、元のメモを変えても・消しても公開内容は変わらない
         $this->actingAsUser($this->user)->patchJson("/api/items/{$item->id}", ['memo' => '2m'])->assertOk();
-        $this->getJson("/api/public/lists/{$this->list->id}")->assertOk()->assertJsonPath('data.items.0.memo', 'タイプC・1m');
+        $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()->assertJsonPath('data.items.0.memo', 'タイプC・1m');
 
         // API-73：公開内容を更新すると、今のメモに置き換わる
-        $this->actingAsUser($this->user)->putJson("/api/lists/{$this->list->id}/public-content")->assertOk();
-        $this->getJson("/api/public/lists/{$this->list->id}")->assertOk()->assertJsonPath('data.items.0.memo', '2m');
+        $this->actingAsUser($this->user)->postJson("/api/lists/{$this->list->id}/public-content")->assertOk();
+        $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()->assertJsonPath('data.items.0.memo', 'タイプC・1m');
     }
 
     public function test_限定公開のリンクは元のリストの今のメモを返す(): void
@@ -261,7 +261,7 @@ class ItemMemoTest extends ListApiTestCase
         $this->publish($this->list);
         $this->list->items()->update(['memo' => '公開した後のメモ']);
         $this->app['auth']->forgetGuards();
-        $copied = $this->actingAsUser($other)->postJson("/api/public/lists/{$this->list->id}/copy")->assertCreated()->json('data.id');
+        $copied = $this->actingAsUser($other)->postJson("/api/public/lists/{$this->publicId($this->list)}/copy")->assertCreated()->json('data.id');
         $this->assertSame(['タイプC・1m'], PackingList::findOrFail($copied)->items()->pluck('memo')->all());
 
         // 限定公開のリンクは元のリストの今のメモ
@@ -293,8 +293,8 @@ class ItemMemoTest extends ListApiTestCase
         $public = PackingList::factory()->for($owner)->create();
         PackingListItem::factory()->for($public)->create(['name' => '牛乳', 'memo' => '低脂肪']);
         $this->publish($public);
-        $publicItem = PublicListItem::where('packing_list_id', $public->id)->sole();
-        $this->actingAsUser($this->user)->postJson("/api/public/lists/{$public->id}/items/import", [
+        $publicItem = PublicListItem::where('public_list_id', $this->publicId($public))->sole();
+        $this->actingAsUser($this->user)->postJson("/api/public/lists/{$this->publicId($public)}/items/import", [
             'item_ids' => [$publicItem->id], 'destination_list_id' => $this->list->id,
         ])->assertCreated();
         $this->assertSame(['低脂肪'], $this->list->items()->where('name', '牛乳')->pluck('memo')->all());

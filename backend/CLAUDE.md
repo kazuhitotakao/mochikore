@@ -28,7 +28,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 - 名前（リスト名・持ち物名・グループ名・よく使う項目・よく使うグループ・まとめ表示の名前）と公開リストの検索のキーワードは `max:100`、DBの列は VARCHAR(100)（公開の写しも同じ、D-143）。上限を変えるときは FormRequest・`lang/ja/validation.php`・テスト・migration と、frontend の定数をそろえる。
 - 持ち物のメモ（`memo`、D-141・V-33）は説明文と同じ扱い：`NormalizesListText::normalizeLineBreaks('memo')` で CRLF・CR を LF にし、`nullable|string|max:200`。API-11 では送られた空欄・null で消し、省略は変えない。メモを変えたら名前と同じく親の `updated_at` だけを新しくし、`grouping_revision` は増やさない。持ち物を写す処理（公開の写し `PublicListService::writeSnapshot`・複製とコピー `PackingListService::copyLocked`・コピーと取り込み `ItemTransferService`）はメモも写す。よく使う項目には写さない。
 - 公開APIに作成者の情報と `is_checked`・`last_checked_at`・`checked_by` を返さない（F-09・F-10・D-122・D-130）。限定公開のリンク（API-48）も同じ。グループの `check_mode` は「繰り返し利用」の印のために返す。`share_token` は本人用の API-07 だけに返す（D-114）。
-- 公開（D-136）：公開リスト（API-15〜17・26・53）は公開用の写し（`PublicList`・`public_list_groups`・`public_list_items`）を使い、元のリストの今の内容を読まない。公開中かは写しがあるかで決める（`packing_lists.is_public` の列はない。一覧は `withExists('publicList as is_public')`）。写しを作る・置き換える・消すのは `PublicListService` だけで、元のリストをロックしてから行う。限定公開のリンク（API-48・49・54）は今までどおり元のリストを使う。
+- 公開（D-196）：API-15〜17・26・53は独立した公開IDで写しを読む。元のリストを削除しても写しは残る。API-14で作成し、本人がAPI-82で削除する。API-22の退会時は本人の公開内容を残すか削除するかを選ぶ。限定公開のリンク（API-48・49・54）は元のリストを使う。
 - 共同編集（D-119）：`share_token`・`invite_token` は所有者にだけ返す。一覧（API-05）は、招待リンクの文字ではなく、所有者のリストに有効な招待リンクがあるかの真偽（`is_inviting`、`hasValidInvite()`）だけを返す（D-138）。メンバーどうしには表示名（`display_name`）だけを返し、メールアドレス・利用者のIDを返さない。表示名は公開APIに返さない（D-32）。
 - 招待リンクから会員登録した人の招待（`users.pending_invite_token`、D-121）は、本人の情報（UserResource）に返さない。メール認証（API-23）が済んだときに1回だけ返して消し、その招待が今も使えるときだけ返す。会員登録（API-01）では、招待が使えるかを確かめない（登録を止めない）。
 - メール認証（API-23、D-137）は `auth:sanctum` の外に置き、ログインしていなくても認証する。本人はリンクの id・hash（署名・期限は `signed:relative`）で決め、ログインしている人（`$request->user()`）は使わない。数字でない id は探す前に `link_invalid`、本人がいない・アドレスが変わったときも `link_invalid`。
@@ -46,7 +46,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 - 権限は Laravel で判定する。画面で隠すだけにしない。
 - 他人のリストと存在しないリストは同じ 404 にする（D-43）。Policy では `Response::denyAsNotFound()` を使う。
 - 共同編集（D-119）：中身（持ち物・グループ）の操作は `editContents`、内容を見る・複製するのは `view` で、所有者とメンバーに許す。リストそのものの操作（API-08・公開・リンクで共有・招待・メンバーを外す）は `update`、削除は `delete` で、所有者だけに許す。メンバーが所有者だけの操作を呼んだときも 404。
-- 共同編集中（メンバーがいる・有効な招待リンクがある）のリストは公開・リンクで共有させず、公開中・リンクで共有中のリストは招待させない。どちらも親リストをロックしてから確かめる（D-119）。
+- 共同編集中（メンバーがいる・有効な招待リンクがある）の内容は新たに公開・リンクで共有できない。限定公開リンクがある元リストは招待できない。公開内容がすでにあっても元リストは招待できる。条件はリストをロックして確かめる（D-119・D-196）。
 - 持ち物を足す回数（D-97）は、`$list->user_id` ではなく操作した本人で数える（D-119）。
 - まとめ表示（`combined_views`、D-124）は本人だけのもの。API-65〜69 は `CombinedViewPolicy` の `manage` で本人に限り、ほかの人（同じリストのメンバー・所有者を含む）は 404。入れられるのは本人が見られるリスト（所有者かメンバー）だけで、見られないリストは存在を区別しない同じ 422 にする。中身の操作は今までのリストのAPIとリストごとの権限で行い、まとめ表示用の持ち物のAPIは作らない。共同編集から外された・抜けたとき（API-59・60）は `CombinedViewService::forgetList` で本人のまとめ表示から外し、読むときも `accessibleBy` で絞る。リストのAPI・配信にまとめ表示の情報を入れず、まとめ表示のルートに `NotifyListChange` を付けない。
 

@@ -50,8 +50,6 @@ export function EditListForm({
       categories={categories}
       list={list}
       returnHref={returnHref}
-      // D-119：共同編集中（メンバーがいる・招待リンクがある）は公開のスイッチを押せなくする
-      collaborative={list.member_count > 0 || list.invite_token !== null}
       // D-148：保存した後にもう一度開いたとき、保存の前の内容が一瞬出ないよう、保存できた内容を覚える
       onSaved={(saved) => rememberSavedValue(memoryKey, list, saved)}
     />

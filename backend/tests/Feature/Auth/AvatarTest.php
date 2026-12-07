@@ -194,10 +194,10 @@ class AvatarTest extends TestCase
         $list = $this->publish(PackingList::factory()->for($user)->create());
         PackingListItem::factory()->for($list)->create();
 
-        $response = $this->getJson("/api/public/lists/{$list->id}")->assertOk();
+        $response = $this->getJson("/api/public/lists/{$this->publicId($list)}")->assertOk();
         $this->assertStringNotContainsString('data:image', $response->getContent());
 
-        $this->actingAsUser($user)->deleteJson('/api/me', ['password' => 'Password1!'])->assertNoContent();
+        $this->actingAsUser($user)->deleteJson('/api/me', ['password' => 'Password1!', 'public_lists' => 'keep'])->assertNoContent();
         $this->assertDatabaseCount('user_avatars', 0);
     }
 }

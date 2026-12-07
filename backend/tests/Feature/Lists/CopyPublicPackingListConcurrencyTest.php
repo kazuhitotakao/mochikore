@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
+use App\Models\PublicList;
 use App\Models\User;
 use App\Services\PackingListService;
 use Database\Seeders\CategorySeeder;
@@ -48,7 +49,7 @@ class CopyPublicPackingListConcurrencyTest extends TestCase
         PackingListGroup::factory()->for($source)->create();
         PackingListItem::factory()->for($source)->create();
         $ownId = PackingList::factory()->count(99)->for($user)->create()->first()->id;
-        $sourceId = $source->id;
+        $sourceId = $this->publicId($source);
         $userId = $user->id;
         $categoryId = $source->category_id;
         $barrier = sys_get_temp_dir().'/mochikore-copy-'.bin2hex(random_bytes(8));
@@ -88,7 +89,7 @@ class CopyPublicPackingListConcurrencyTest extends TestCase
                     } elseif ($second === 'duplicate' && $index === 1) {
                         $service->duplicate($user, PackingList::findOrFail($ownId), '同時に複製するリスト');
                     } else {
-                        $service->copyPublic($user, PackingList::findOrFail($sourceId));
+                        $service->copyPublic($user, PublicList::findOrFail($sourceId));
                     }
 
                     return 'created';

@@ -12,7 +12,6 @@ import {
 } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon, type IconName } from "@/components/Icon";
-import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
 import { focusReopenedMenu, useInputModality } from "@/components/menuFocus";
 import { useDismiss } from "@/components/useDismiss";
@@ -26,10 +25,9 @@ import { ShareLinkDialog } from "./ShareLinkDialog";
 import { TextExportDialog } from "./TextExportDialog";
 import type { TextSource } from "./listText";
 import { listPagePath } from "@/features/combined-views/returnPath";
-import type { VisibilityToggle } from "./useVisibilityToggle";
+import type { PublishList } from "./usePublishList";
 import { publicListDetailFromListHref } from "./publicSearch";
-import { publicContentLabel } from "./visibility";
-import { PublishConfirmDialog, RefreshConfirmDialog } from "./VisibilitySwitch";
+import { PublishConfirmDialog } from "./PublishConfirmDialog";
 
 type Props = {
   listId: number;
@@ -57,14 +55,12 @@ type Props = {
   // SC-07-21・D-118：「別のリストへコピー・移動」で同じ選ぶ表示にする。持ち物がなければ押せない
   canSelectToTransfer: boolean;
   onSelectToTransfer: () => void;
-  // SC-07-4・F-08：公開の切り替え。処理（確認・送信・エラー）は画面側の useVisibilityToggle が持つ
-  isPublic: boolean;
-  // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
-  publicUpdatedAt: string | null;
+  // D-196：公開ページは元のリストとは別のIDを使う。
+  publicListId: number | null;
   publishDisabled: boolean;
   // 運営による非公開の案内の id。押せない理由として読み上げる
   publishDescribedBy?: string;
-  visibility: VisibilityToggle;
+  publication: PublishList;
   // SC-07-4・F-29：限定公開のリンク（なければ null）。運営が非公開にしたリストでは作れない（D-114）
   shareToken: string | null;
   onShareTokenChange: (token: string | null) => void;
@@ -93,7 +89,6 @@ type Confirming = "reset-checks" | "delete-checked" | "delete-all" | null;
 // 確認で「キャンセル」を押した後・ダイアログを閉じた後や、メニューの中身を切り替えた後に、カーソルを移す「…」の項目
 type MenuItemKey =
   | "public"
-  | "refresh"
   | "reset-checks"
   | "delete-checked"
   | "delete-all"
@@ -110,7 +105,6 @@ type MenuPage = "main" | "share";
 // 「共同編集」は所有者だけ詳細メニューに置くので、ここには入れず reopenMenu で分ける
 const SHARE_PAGE_ITEMS: readonly MenuItemKey[] = [
   "public",
-  "refresh",
   "share-back",
   "share-link",
 ];
@@ -131,11 +125,10 @@ export function ListMenu({
   onSelectToDelete,
   canSelectToTransfer,
   onSelectToTransfer,
-  isPublic,
-  publicUpdatedAt,
+  publicListId,
   publishDisabled,
   publishDescribedBy,
-  visibility,
+  publication,
   shareToken,
   onShareTokenChange,
   shareDisabled,
@@ -181,12 +174,12 @@ export function ListMenu({
   const [collaborating, setCollaborating] = useState(false);
   // D-160：「テキストでコピー」のダイアログを開いているか
   const [exporting, setExporting] = useState(false);
-  // D-119：共同編集中（メンバーがいる・招待リンクがある）は、公開・リンクで共有と両立しない
+  // D-119・D-196：共同編集中の内容を新たに公開・リンクで共有することはできない。
   const collaborative = memberCount > 0 || invite !== null;
   const inviteBlockedReason = shareDisabled
     ? "このリストは運営により非公開になっています。"
-    : isPublic || shareToken !== null
-      ? "公開中・リンクで共有中のリストは、共同編集にできません。非公開に戻し、リンクを止めてから招待してください。"
+    : shareToken !== null
+      ? "リンクで共有中のリストは、リンクを止めてから招待してください。"
       : null;
 
   // 確認（子の ConfirmDialog）が閉じてから項目へカーソルを移す。子の effect が先に動くので、
@@ -262,10 +255,13 @@ export function ListMenu({
   });
   // D-136（利用者の指示）：公開ページ（SC-11）の「←」で公開リスト一覧ではなくこのリストへ戻れるよう、戻り先を渡す。
   // チェック済みの表示・開いた元のまとめ表示も、SC-06 と同じく引き継ぐ
-  const publicPageHref = publicListDetailFromListHref(
-    listId,
-    listPagePath(`/lists/${listId}`, { showChecked, combinedViewId }),
-  );
+  const publicPageHref =
+    publicListId === null
+      ? null
+      : publicListDetailFromListHref(
+          publicListId,
+          listPagePath(`/lists/${listId}`, { showChecked, combinedViewId }),
+        );
 
   // SC-07-14・D-17：チェックだけ外し、持ち物は残す（API-13）
   async function handleResetChecks() {
@@ -292,7 +288,7 @@ export function ListMenu({
     if (
       sending ||
       saving ||
-      visibility.sending ||
+      publication.sending ||
       checkedDeleteIds.length === 0
     )
       return;
@@ -325,7 +321,7 @@ export function ListMenu({
     if (
       sending ||
       saving ||
-      visibility.sending ||
+      publication.sending ||
       (itemIds.length === 0 && groupIds.length === 0)
     )
       return;
@@ -357,10 +353,10 @@ export function ListMenu({
   ].filter(Boolean);
 
   // D-169（利用者の選んだ案）：「共有・公開」の右端に、中の操作の今の状態をまとめて出す（開かなくても分かるように）。
-  // 公開とリンクで共有は両方使えるので並べる。共同編集中は公開・リンクで共有を使えないので、人数か「招待中」だけになる。
+  // D-196：公開した内容がある元リストも招待できるので、公開と共同編集の印を並べる。
   // 運営が非公開にしたリストはリンクが開けないので「共有中」を出さない（D-114・D-48）
   const shareStatus = [
-    isPublic && "公開中",
+    publicListId !== null && "公開あり",
     shareToken !== null && !shareDisabled && "共有中",
     collaborative && (memberCount > 0 ? `${memberCount + 1}人` : "招待中"),
   ]
@@ -410,67 +406,34 @@ export function ListMenu({
         </li>
       </MenuSection>
       <MenuSection divided>
-        {/* SC-07-4（利用者の指示）：リストをシンプルに見せるため、公開の切り替えはここに置く。
-            SC-06 と同じオン・オフの形と動き（D-73・D-85）。公開にするときは閉じてから確認を出す（D-42） */}
-        <li>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isPublic}
-            aria-describedby={
-              collaborative ? collaborativeNoteId : publishDescribedBy
-            }
-            disabled={publishDisabled || collaborative}
-            data-menu-item="public"
-            onClick={() => {
-              setMenuOpen(false);
-              visibility.toggle();
-            }}
-            className={MENU_ITEM}
-          >
-            <MenuLabel icon="public">リストを公開</MenuLabel>
-            <span className="ml-auto flex">
-              <SwitchIndicator on={isPublic} />
-            </span>
-          </button>
-        </li>
-        {/* D-136：公開しているのは公開した時点の内容。いつの内容かを右端に出し、今の内容で置き換えられる。
-            何が公開されているかは公開リスト詳細（SC-11）で確かめる */}
-        {isPublic && (
-          <>
-            <li>
-              <button
-                type="button"
-                aria-describedby={publishDescribedBy}
-                disabled={publishDisabled}
-                data-menu-item="refresh"
-                onClick={() => {
-                  setMenuOpen(false);
-                  visibility.requestRefresh();
-                }}
-                className={MENU_ITEM}
-              >
-                <MenuLabel icon="refresh">公開内容を更新</MenuLabel>
-                {publicUpdatedAt && (
-                  <span
-                    suppressHydrationWarning
-                    className="mr-1 ml-auto text-sm text-muted"
-                  >
-                    {publicContentLabel(publicUpdatedAt)}
-                  </span>
-                )}
-              </button>
-            </li>
-            <li>
-              <AppLink
-                href={publicPageHref}
-                prefetch={false}
-                className={MENU_ITEM}
-              >
-                <MenuLabel icon="view">公開ページを見る</MenuLabel>
-              </AppLink>
-            </li>
-          </>
+        {publicPageHref === null ? (
+          <li>
+            <button
+              type="button"
+              aria-describedby={
+                collaborative ? collaborativeNoteId : publishDescribedBy
+              }
+              disabled={publishDisabled || collaborative}
+              data-menu-item="public"
+              onClick={() => {
+                setMenuOpen(false);
+                publication.requestPublish();
+              }}
+              className={MENU_ITEM}
+            >
+              <MenuLabel icon="public">この内容を公開</MenuLabel>
+            </button>
+          </li>
+        ) : (
+          <li>
+            <AppLink
+              href={publicPageHref}
+              prefetch={false}
+              className={MENU_ITEM}
+            >
+              <MenuLabel icon="view">公開ページを見る</MenuLabel>
+            </AppLink>
+          </li>
         )}
         {/* SC-07-4・D-114：公開とは別に、リンクを知っている人だけに見せる。非公開のまま・0件でも使える */}
         <li>
@@ -493,8 +456,7 @@ export function ListMenu({
           >
             <MenuLabel icon="link">リンクで共有</MenuLabel>
             {/* D-114（利用者の指示）：ダイアログを開かなくても共有中か分かるよう、行の右端に出す。
-                運営が非公開にしたリストはリンクが開けなくなるので出さない（D-48）。
-                公開のスイッチの右端は丸く、端をそろえると文字が右に出て見えるので、4px内側に置く（利用者の指示） */}
+                運営が非公開にしたリストはリンクが開けなくなるので出さない（D-48） */}
             {shareToken !== null && !shareDisabled && (
               <span className="mr-1 ml-auto text-sm text-brand">共有中</span>
             )}
@@ -661,7 +623,7 @@ export function ListMenu({
                         setCheckedDeleteIds([...checkedItemIds]);
                         openConfirm("delete-checked");
                       }}
-                      disabled={saving || visibility.sending}
+                      disabled={saving || publication.sending}
                       data-menu-item="delete-checked"
                       className={`${MENU_ITEM} text-danger`}
                     >
@@ -698,7 +660,7 @@ export function ListMenu({
                         });
                         openConfirm("delete-all");
                       }}
-                      disabled={saving || visibility.sending}
+                      disabled={saving || publication.sending}
                       data-menu-item="delete-all"
                       className={`${MENU_ITEM} text-danger`}
                     >
@@ -760,17 +722,9 @@ export function ListMenu({
         }}
       />
 
-      {/* SC-07-4・D-42：公開にするときだけ確認する。SC-06 と同じ文言・同じ動き。
-          「キャンセル」で「…」を開き直すので、この中に置く */}
       <PublishConfirmDialog
-        visibility={visibility}
+        publication={publication}
         onCancel={() => reopenMenu("public")}
-      />
-
-      {/* D-136：公開内容を今の内容で置き換える前に確認する。「キャンセル」で「…」を開き直す */}
-      <RefreshConfirmDialog
-        visibility={visibility}
-        onCancel={() => reopenMenu("refresh")}
       />
 
       {collaborating && (

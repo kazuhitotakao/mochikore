@@ -176,7 +176,7 @@ class RestorePackingListItemTest extends ListApiTestCase
         $this->actingAsUser($this->user)->postJson("/api/items/{$item->id}/restore")->assertOk();
 
         $this->assertTrue($this->list->fresh()->is_public);
-        $this->getJson("/api/public/lists/{$this->list->id}")->assertOk()->assertJsonPath('data.items.0.name', '公開した持ち物');
+        $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()->assertJsonPath('data.items.0.name', '公開した持ち物');
     }
 
     public function test_完全に削除された持ち物・他人の持ち物は同じ404(): void

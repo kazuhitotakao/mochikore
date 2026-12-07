@@ -48,9 +48,13 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
-    /**
-     * @return HasMany<PackingList, $this>
-     */
+    /** @return HasMany<PublicList, $this> */
+    public function publicLists(): HasMany
+    {
+        return $this->hasMany(PublicList::class);
+    }
+
+    /** @return HasMany<PackingList, $this> */
     public function packingLists(): HasMany
     {
         return $this->hasMany(PackingList::class);

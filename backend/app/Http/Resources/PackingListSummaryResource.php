@@ -30,7 +30,8 @@ class PackingListSummaryResource extends JsonResource
             'items_count' => $this->items_count,
             // D-187：カードの右に出す未チェックの数（削除済みは数えない）
             'unchecked_items_count' => $this->unchecked_items_count,
-            'is_public' => $this->is_public,
+            'is_public' => $isOwner && $this->is_public,
+            'public_list_id' => $isOwner ? $this->publicList?->id : null,
             // D-119：参加しているリストも一覧に出すので、所有者かと、メンバーの数（所有者を除く）を返す
             'is_owner' => $isOwner,
             'member_count' => $this->members_count,

@@ -48,7 +48,7 @@ class CollaborationConcurrencyTest extends TestCase
         $this->assertSame(9, $list->members()->count());
     }
 
-    public function test_公開と招待リンクの作成を同時に行っても、公開中の共同編集にはならない(): void
+    public function test_招待が先に確定した場合は同時の公開を拒否する(): void
     {
         $list = $this->createList();
         PackingListItem::factory()->for($list)->create();
@@ -56,7 +56,8 @@ class CollaborationConcurrencyTest extends TestCase
 
         $results = $this->runTogether([
             static function () use ($listId) {
-                app(PublicListService::class)->updateVisibility(PackingList::findOrFail($listId), true);
+                $list = PackingList::findOrFail($listId);
+                app(PublicListService::class)->publish($list->user, $list);
 
                 return 'published';
             },
@@ -67,11 +68,11 @@ class CollaborationConcurrencyTest extends TestCase
             },
         ], 'packing_lists');
 
-        // どちらが先でも、後の操作は断る
+        // D-196：公開後の招待は可能だが、先に招待した時点の内容は公開できない。
         $list->refresh();
         if ($list->is_public) {
-            $this->assertSame(['list_not_private', 'published'], $results);
-            $this->assertNull($list->invite_token);
+            $this->assertSame(['invited', 'published'], $results);
+            $this->assertNotNull($list->invite_token);
         } else {
             $this->assertSame(['invited', 'list_collaborative'], $results);
             $this->assertNotNull($list->invite_token);

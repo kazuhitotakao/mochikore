@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
 
 class AccountDeletionService
 {
@@ -15,10 +16,10 @@ class AccountDeletionService
 
     public const LOCK_SECONDS = 60;
 
-    public function delete(User $user, string $password): void
+    public function delete(User $user, string $password, ?string $publicLists = null): void
     {
         $throttleKey = 'account-deletion:'.$user->id;
-        $failure = DB::transaction(function () use ($user, $password, $throttleKey): ?ApiException {
+        $failure = DB::transaction(function () use ($user, $password, $publicLists, $throttleKey): ?ApiException {
             // D-72：端末やIPを変えても、同じ本人の確認と失敗回数を直列に扱う
             $account = User::whereKey($user->id)->lockForUpdate()->first();
             if (! $account) {
@@ -38,6 +39,16 @@ class AccountDeletionService
 
                 // DBキャッシュの失敗回数までロールバックしないよう、確定してから例外を投げる
                 return new ApiException(ApiErrorCode::InvalidPassword, 'パスワードが正しくありません。');
+            }
+
+            // D-196：公開を作る側も本人を先にロックするので、選択の確認と削除の間に公開は増えない。
+            if ($publicLists === null && $account->publicLists()->exists()) {
+                throw ValidationException::withMessages([
+                    'public_lists' => [__('validation.public_lists.deletion_choice')],
+                ]);
+            }
+            if ($publicLists === 'delete') {
+                $account->publicLists()->delete();
             }
 
             // D-09・52：外部キーがない認証情報だけはコードで削除し、全体を一緒に確定する

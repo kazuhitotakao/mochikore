@@ -38,6 +38,7 @@ class PackingListIndexTest extends ListApiTestCase
             // D-187：未チェックの数
             'unchecked_items_count' => 0,
             'is_public' => true,
+            'public_list_id' => $this->publicId($new),
             // D-119：自分のリストで、共同編集のメンバーはいない
             'is_owner' => true,
             'member_count' => 0,

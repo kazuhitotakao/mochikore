@@ -6,64 +6,49 @@ use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PublicList;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * D-136：公開は、公開した時点の内容を写した雛形にする。公開する・公開内容を更新する・公開をやめるを扱う。
- * どの操作も元のリストの行をロックしてから行い、持ち物の削除・招待・運営の非公開と直列にする（D-50・D-119・D-48）。
+ * D-196：公開内容の作成と削除を、元のリストの編集から分ける。
  */
 class PublicListService
 {
-    /**
-     * API-14 の公開・非公開。すでにその状態なら何もしない（公開中に公開を送っても、公開内容は更新しない）。
-     */
-    public function updateVisibility(PackingList $list, bool $isPublic): PackingList
+    public function publish(User $user, PackingList $list): PublicList
     {
-        return DB::transaction(function () use ($list, $isPublic) {
-            $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
-            $current = PublicList::whereKey($locked->id)->lockForUpdate()->first();
+        return DB::transaction(function () use ($user, $list) {
+            // 退会と順番をそろえ、処理の途中で公開内容が増えないようにする（D-196）。
+            User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = PackingList::query()->lockForUpdate()->findOrFail($list->id);
+            abort_unless($locked->user_id === $user->id, 404);
 
-            if ($isPublic && $current === null) {
-                $this->ensurePublishable($locked);
-                $this->writeSnapshot($locked, now());
-                // D-24：公開範囲が変わったときだけ、自分のリスト一覧の順番（更新日時）を変える
-                $locked->touch();
-            } elseif (! $isPublic && $current !== null) {
-                $current->delete();
-                $locked->touch();
+            $current = $locked->publicList()->lockForUpdate()->first();
+            if ($current !== null) {
+                return $current;
             }
 
-            return $locked->load('publicList');
-        });
-    }
-
-    /**
-     * API-73 公開内容を、今のリストの内容で置き換える。最初に公開した日時（一覧の並び、D-23）は変えない。
-     * 公開していないリストは、置き換える公開内容がないので404にする（画面は読み直す）。
-     * 公開内容はリストの内容そのものではないので、自分のリスト一覧の順番（D-24）は変えない。
-     */
-    public function refresh(PackingList $list): PackingList
-    {
-        return DB::transaction(function () use ($list) {
-            $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
-            $current = PublicList::whereKey($locked->id)->lockForUpdate()->first() ?? abort(404);
             $this->ensurePublishable($locked);
 
-            $publishedAt = $current->published_at;
-            $current->delete();
-            $this->writeSnapshot($locked, $publishedAt);
-
-            return $locked->load('publicList');
-        });
+            return $this->writeSnapshot($locked, now());
+        }, 3);
     }
 
-    /**
-     * D-48・D-136：運営が非公開にしたとき、公開用の写しを消す。元のリストはロック済みで呼ぶ。
-     */
+    public function delete(User $user, PublicList $publicList): void
+    {
+        DB::transaction(function () use ($user, $publicList) {
+            User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = PublicList::query()->lockForUpdate()->findOrFail($publicList->id);
+            abort_unless($locked->user_id === $user->id, 404);
+
+            $locked->delete();
+        }, 3);
+    }
+
+    /** D-48：運営が元のリストを非公開にしたときは、紐づいた公開内容も消す。 */
     public function removeLocked(PackingList $locked): void
     {
-        PublicList::whereKey($locked->id)->delete();
+        $locked->publicList()->delete();
     }
 
     /**
@@ -74,6 +59,7 @@ class PublicListService
     public function writeSnapshot(PackingList $list, Carbon $publishedAt): PublicList
     {
         $public = $list->publicList()->create([
+            'user_id' => $list->user_id,
             'title' => $list->title,
             'description' => $list->description,
             'category_id' => $list->category_id,
@@ -94,7 +80,7 @@ class PublicListService
         $items = $list->items()->orderBy('sort_order')->orderBy('id')->get(['name', 'memo', 'group_id', 'sort_order']);
         foreach ($items->chunk(500) as $chunk) {
             $public->items()->insert($chunk->map(fn ($item) => [
-                'packing_list_id' => $public->packing_list_id,
+                'public_list_id' => $public->id,
                 'group_id' => $item->group_id === null ? null : $groupIds[$item->group_id],
                 'name' => $item->name,
                 // D-141：メモも写す。公開した後に元のメモを変えても、写しは変わらない
@@ -107,7 +93,7 @@ class PublicListService
     }
 
     /**
-     * 公開と公開内容の更新の条件（D-48・D-50・D-119）。
+     * 公開の条件（D-48・D-196・D-119）。
      */
     private function ensurePublishable(PackingList $locked): void
     {

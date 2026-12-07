@@ -29,6 +29,7 @@ class PackingListDetailResource extends JsonResource
             // D-114：所有者の画面だけで、作った限定公開のリンクを表示する（なければ null）
             'share_token' => $isOwner ? $this->share_token : null,
             // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
+            'public_list_id' => $isOwner ? $this->publicList?->id : null,
             'public_updated_at' => $this->publicList?->content_updated_at,
             // D-119：所有者かと、共同編集のメンバーの数（所有者を除く）。招待リンクは所有者にだけ、期限内のものを返す
             'is_owner' => $isOwner,

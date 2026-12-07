@@ -50,6 +50,7 @@ class ShowPackingListTest extends ListApiTestCase
                     'share_token' => null,
                     // D-136：公開していなければ null
                     'public_updated_at' => null,
+                    'public_list_id' => null,
                     // D-119：所有者で、共同編集のメンバーも招待リンクもない
                     'is_owner' => true,
                     'member_count' => 0,

@@ -7,7 +7,6 @@ use App\Http\Resources\PublicListDetailResource;
 use App\Http\Resources\PublicListSummaryResource;
 use App\Models\PackingList;
 use App\Models\PublicList;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -18,15 +17,15 @@ use Illuminate\Support\Facades\DB;
 class PublicPackingListController extends Controller
 {
     /**
-     * API-16 公開リストの内容。公開中かはルートの EnsurePackingListIsPublic で先に確かめる。
+     * API-16 公開リストの内容。公開IDで読む（D-196）。
      */
-    public function show(PackingList $list): PublicListDetailResource
+    public function show(PublicList $publicList): PublicListDetailResource
     {
-        $public = PublicList::with([
+        $public = PublicList::listed()->with([
             'category',
             'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
             'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-        ])->findOrFail($list->id);
+        ])->findOrFail($publicList->id);
 
         return new PublicListDetailResource($public);
     }
@@ -37,10 +36,7 @@ class PublicPackingListController extends Controller
     public function index(IndexPublicListsRequest $request): AnonymousResourceCollection
     {
         $filters = $request->validated();
-        // D-48：運営が非公開にすると写しは消えるが、念のため元のリストでも確かめる
-        $lists = PublicList::query()
-            ->whereHas('packingList', fn (Builder $list) => $list->whereNull('moderated_at'))
-            ->with('category');
+        $lists = PublicList::listed()->with('category');
 
         if (($filters['keyword'] ?? null) !== null) {
             // D-18：入力の%・_をワイルドカードにせず、リスト名の部分一致だけで探す
@@ -57,16 +53,15 @@ class PublicPackingListController extends Controller
             // 本人のコピーは数えない。数は保存せず、読むたびに数える（コピーの削除・退会でも食い違わない）
             $lists->orderByDesc(
                 DB::table('packing_lists as copies')
-                    ->join('packing_lists as originals', 'originals.id', '=', 'public_lists.packing_list_id')
                     ->selectRaw('count(distinct copies.user_id)')
-                    ->whereColumn('copies.source_list_id', 'public_lists.packing_list_id')
-                    ->whereColumn('copies.user_id', '<>', 'originals.user_id')
+                    ->whereColumn('copies.source_public_list_id', 'public_lists.id')
+                    ->whereRaw('(public_lists.user_id IS NULL OR copies.user_id <> public_lists.user_id)')
             );
         }
 
         // D-23・D-136：最初に公開した日時が新しい順。同じなら番号が大きい順（D-117の同じ数のときも同じ）。
         // D-53：標準のmeta・linksを維持する
-        $page = $lists->orderByDesc('published_at')->orderByDesc('packing_list_id')
+        $page = $lists->orderByDesc('published_at')->orderByDesc('id')
             ->paginate(20, ['*'], 'page', (int) ($filters['page'] ?? 1))
             ->appends(Arr::except($filters, 'page'));
 

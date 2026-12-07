@@ -221,7 +221,7 @@ class CheckedByTest extends ListApiTestCase
         $item = PackingListItem::factory()->for($public)->create();
         $this->check($this->owner, $item);
 
-        $this->getJson("/api/public/lists/{$public->id}")->assertOk()->assertJsonMissingPath('data.items.0.checked_by');
+        $this->getJson("/api/public/lists/{$this->publicId($public)}")->assertOk()->assertJsonMissingPath('data.items.0.checked_by');
         $this->getJson('/api/shared/lists/'.str_repeat('a', 32))->assertOk()->assertJsonMissingPath('data.items.0.checked_by');
     }
 }

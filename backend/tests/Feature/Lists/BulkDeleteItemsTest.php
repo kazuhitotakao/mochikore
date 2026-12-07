@@ -90,7 +90,7 @@ class BulkDeleteItemsTest extends ListApiTestCase
             ->assertExactJson(['data' => ['is_public' => true]]);
 
         $this->assertTrue($this->list->fresh()->is_public);
-        $this->assertSame(3, PublicListItem::where('packing_list_id', $this->list->id)->count());
+        $this->assertSame(3, PublicListItem::where('public_list_id', $this->publicId($this->list))->count());
     }
 
     public function test_グループだけを選んで削除できる(): void

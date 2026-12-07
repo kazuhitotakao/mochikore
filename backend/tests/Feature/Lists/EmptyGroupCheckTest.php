@@ -153,10 +153,10 @@ class EmptyGroupCheckTest extends ListApiTestCase
         $this->group->update(['is_checked' => true]);
         PackingListItem::factory()->for($this->list)->create();
         $this->publish($this->list);
-        $this->getJson("/api/public/lists/{$this->list->id}")->assertOk()->assertJsonMissingPath('data.groups.0.is_checked');
+        $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()->assertJsonMissingPath('data.groups.0.is_checked');
         $this->actingAsUser($this->user)->getJson("/api/lists/{$this->list->id}/grouping")
             ->assertOk()->assertJsonMissingPath('data.groups.0.is_checked');
-        $copyId = $this->postJson("/api/public/lists/{$this->list->id}/copy")->assertCreated()->json('data.id');
+        $copyId = $this->postJson("/api/public/lists/{$this->publicId($this->list)}/copy")->assertCreated()->json('data.id');
         $this->assertFalse(PackingList::findOrFail($copyId)->groups()->sole()->is_checked);
     }
 }

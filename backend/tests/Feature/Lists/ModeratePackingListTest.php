@@ -18,7 +18,7 @@ class ModeratePackingListTest extends ListApiTestCase
         $this->assertFalse($list->fresh()->is_public);
         $this->assertNotNull($list->fresh()->moderated_at);
         $this->assertSame(3, $list->fresh()->grouping_revision);
-        $this->actingAsUser($user)->patchJson("/api/lists/{$list->id}/visibility", ['is_public' => true])
+        $this->actingAsUser($user)->postJson("/api/lists/{$list->id}/public-content")
             ->assertForbidden()->assertJsonPath('code', 'list_moderated');
 
         // D-48：運営非公開でも、本人の閲覧・編集は続けられる
@@ -28,7 +28,7 @@ class ModeratePackingListTest extends ListApiTestCase
         $this->artisan('lists:moderate', ['list' => $list->id, '--release' => true])->assertSuccessful();
         $this->assertNull($list->fresh()->moderated_at);
         $this->assertFalse($list->fresh()->is_public);
-        $this->patchJson("/api/lists/{$list->id}/visibility", ['is_public' => true])->assertOk();
+        $this->postJson("/api/lists/{$list->id}/public-content")->assertCreated();
         $this->assertTrue($list->fresh()->is_public);
     }
 

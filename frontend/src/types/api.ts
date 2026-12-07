@@ -7,6 +7,7 @@ export type User = {
   // D-119：共同編集のメンバーに見せる表示名。会員登録で必ず入れる（D-127）
   display_name: string;
   pending_email: string | null;
+  has_public_lists?: boolean;
 };
 
 // API-01・02 の Laravel の応答。token は Next.js のサーバーだけが受け取る（D-72）
@@ -45,6 +46,7 @@ export type PackingListSummary = {
   // D-187：カードの右に出す未チェックの数（削除済みは数えない）
   unchecked_items_count: number;
   is_public: boolean;
+  public_list_id: number | null;
   // D-119：共同編集で参加しているリストも並ぶ。is_owner は自分が所有者か、member_count は所有者を除くメンバーの数
   is_owner: boolean;
   member_count: number;
@@ -78,6 +80,10 @@ export type PublicPackingListSummary = {
   title: string;
   description: string | null;
   category: CategorySummary;
+};
+
+export type PublishedListSummary = PublicPackingListSummary & {
+  published_at: string;
 };
 
 export type PaginatedResponse<T> = {
@@ -241,11 +247,6 @@ export type ItemTransferResult = ItemImportResult & {
 };
 
 // API-14・73 公開・非公開の切り替えと公開内容の更新の結果（D-136）
-export type ListVisibilityResult = {
-  is_public: boolean;
-  public_updated_at: string | null;
-};
-
 // API-07 自分のリストの内容。削除済みの持ち物は含まない
 export type PackingListDetail = PackingList & {
   grouping_revision: number;
@@ -253,6 +254,7 @@ export type PackingListDetail = PackingList & {
   share_token: string | null;
   // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
   public_updated_at: string | null;
+  public_list_id: number | null;
   // D-119：is_owner は自分が所有者か、member_count は所有者を除く共同編集のメンバーの数。
   // 招待リンク（32文字の英数字）と期限は所有者にだけ、期限内のものを返す
   is_owner: boolean;
