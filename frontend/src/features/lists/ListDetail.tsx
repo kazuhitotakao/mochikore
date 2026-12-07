@@ -1885,16 +1885,33 @@ export function ListDetail({
     )
     .map((item) => item.id);
 
-  // SC-07-19：確認文。グループを選んだときは、グループも消えることを添える
-  function bulkDeleteMessage(): string {
+  // D-100：選んだグループの中の項目も含め、実際に削除する対象を伝える。
+  function bulkDeleteConfirmation() {
     const itemCount = targetItemIds.length;
     const groupCount = selectedGroupIds.size;
     if (itemCount === 0) {
-      return `選んだグループ（${groupCount}件）を削除しますか？元に戻せません。`;
+      return {
+        title: "選んだグループの削除",
+        message: `選んだグループ（${groupCount}件）を削除しますか？`,
+      };
     }
-    const groupNote =
-      groupCount > 0 ? `グループ（${groupCount}件）も削除します。` : "";
-    return `選んだ項目（${itemCount}件）を削除しますか？元に戻せません。${groupNote}`;
+    if (groupCount === 0) {
+      return {
+        title: "選んだ項目の削除",
+        message: `選んだ項目（${itemCount}件）を削除しますか？`,
+      };
+    }
+    return {
+      title: "選んだ項目・グループの削除",
+      message: (
+        <>
+          選んだ<span className="whitespace-nowrap">項目（{itemCount}件）</span>
+          と
+          <span className="whitespace-nowrap">グループ（{groupCount}件）</span>
+          を削除しますか？
+        </>
+      ),
+    };
   }
 
   // 削除の入口が違っても、API-38の結果と公開状態を同じように反映する。復元候補は増やさない（D-100）。
@@ -1986,7 +2003,7 @@ export function ListDetail({
         .map((item) => item.id)
     : [];
 
-  function swipeDeleteMessage(): string {
+  function swipeDeleteMessage(): string | string[] {
     if (!swipeDeleteGroup) return "";
     return groupDeleteMessage(swipeDeleteGroup.name, swipeDeleteItemIds.length);
   }
@@ -2812,7 +2829,8 @@ export function ListDetail({
       {/* SC-07-19：まとめて削除の確認。元に戻せないことを伝える（D-100） */}
       <ConfirmDialog
         open={confirmingDelete}
-        message={bulkDeleteMessage()}
+        {...bulkDeleteConfirmation()}
+        caution="※ 削除すると元に戻せません。"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={bulkDeleting}
@@ -2825,7 +2843,9 @@ export function ListDetail({
       {/* D-105：見出しを左スワイプしたグループの削除の確認。中の持ち物も消え、元に戻せないことを伝える */}
       <ConfirmDialog
         open={swipeDeleteGroup !== null}
+        title="グループの削除"
         message={swipeDeleteMessage()}
+        caution="※ 削除すると元に戻せません。"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={bulkDeleting}

@@ -1528,7 +1528,9 @@ export function GroupingEditor({
       {/* SC-09-10：変更があるまま読み直すと下書きが消えるので確かめる（戻るときは保存する、D-113） */}
       <ConfirmDialog
         open={confirmingReload}
+        title="変更の破棄"
         message="変更を破棄しますか？"
+        caution="※ 保存していない変更は失われます。"
         confirmLabel="破棄する"
         cancelLabel="キャンセル"
         destructive

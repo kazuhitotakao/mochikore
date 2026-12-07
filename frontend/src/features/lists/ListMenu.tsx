@@ -3,6 +3,7 @@
 import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -350,7 +351,7 @@ export function ListMenu({
       `項目（${allDeleteTarget.itemIds.length}件）`,
     allDeleteTarget.groupIds.length > 0 &&
       `グループ（${allDeleteTarget.groupIds.length}件）`,
-  ].filter(Boolean);
+  ].filter((part) => typeof part === "string");
 
   // D-169（利用者の選んだ案）：「共有・公開」の右端に、中の操作の今の状態をまとめて出す（開かなくても分かるように）。
   // D-196：公開した内容がある元リストも招待できるので、公開と共同編集の印を並べる。
@@ -678,7 +679,8 @@ export function ListMenu({
 
       <ConfirmDialog
         open={confirming === "reset-checks"}
-        message="このリストのチェックを全部外しますか？"
+        title="チェックの一括解除"
+        message="このリストのチェックをすべて外しますか？"
         confirmLabel="チェックを外す"
         cancelLabel="キャンセル"
         busy={sending}
@@ -693,7 +695,9 @@ export function ListMenu({
       {/* SC-07（利用者の指示）：非表示も含むチェック済みの件数と、元に戻せないことを伝える（D-95・D-100）。 */}
       <ConfirmDialog
         open={confirming === "delete-checked"}
-        message={`チェック済みの項目（${checkedDeleteIds.length}件）を削除しますか？元に戻せません。`}
+        title="チェック済み項目の削除"
+        message={`チェック済みの項目（${checkedDeleteIds.length}件）を削除しますか？`}
+        caution="※ 削除すると元に戻せません。"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={sending}
@@ -709,7 +713,20 @@ export function ListMenu({
       {/* D-142：全部消す前に、消すものの件数と元に戻せないことを伝える。「キャンセル」で「…」に戻る（D-73） */}
       <ConfirmDialog
         open={confirming === "delete-all"}
-        message={`このリストの${allDeleteParts.join("と")}を全部削除しますか？元に戻せません。`}
+        title="項目・グループの一括削除"
+        message={
+          <>
+            このリストの
+            {allDeleteParts.map((part, index) => (
+              <Fragment key={part}>
+                {index > 0 && "と"}
+                <span className="whitespace-nowrap">{part}</span>
+              </Fragment>
+            ))}
+            をすべて削除しますか？
+          </>
+        }
+        caution="※ 削除すると元に戻せません。"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={sending}

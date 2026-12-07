@@ -155,6 +155,7 @@ export function AvatarSetting({ avatar }: Props) {
       )}
       <ConfirmDialog
         open={confirmingDelete}
+        title="写真の削除"
         message="写真を削除しますか？"
         confirmLabel="削除する"
         cancelLabel="キャンセル"

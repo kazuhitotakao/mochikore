@@ -117,8 +117,9 @@ export function useSwipeOpenRow() {
 }
 
 /** D-105：グループを中の項目ごと削除するときの確認の文（SC-07 の見出しのスワイプと、まとめて追加のプレビューで共通） */
-export function groupDeleteMessage(name: string, itemCount: number): string {
+export function groupDeleteMessage(name: string, itemCount: number): string[] {
+  const question = `「${name}」を削除しますか？`;
   return itemCount === 0
-    ? `「${name}」を削除しますか？元に戻せません。`
-    : `「${name}」と中の項目（${itemCount}件）を削除しますか？元に戻せません。`;
+    ? [question]
+    : [question, `グループ内の項目（${itemCount}件）も削除されます。`];
 }
