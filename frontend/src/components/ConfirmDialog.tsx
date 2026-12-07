@@ -7,6 +7,7 @@ import { openModal } from "./openModal";
 type Props = {
   open: boolean;
   message: string;
+  detail?: string;
   confirmLabel: string;
   cancelLabel: string;
   // 送信中は、どちらのボタンも押せないようにする
@@ -24,6 +25,7 @@ type Props = {
 export function ConfirmDialog({
   open,
   message,
+  detail,
   confirmLabel,
   cancelLabel,
   busy = false,
@@ -63,7 +65,10 @@ export function ConfirmDialog({
       {...backdrop}
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground outline-none backdrop:bg-overlay/50"
     >
-      <p id={messageId}>{message}</p>
+      <div id={messageId} className="space-y-2">
+        <p>{message}</p>
+        {detail && <p>{detail}</p>}
+      </div>
       {error && (
         <p role="alert" className="mt-3 text-danger">
           {error}

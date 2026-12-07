@@ -473,7 +473,12 @@ export function OwnListCard({
       <ConfirmDialog
         open={confirming !== null}
         // D-119：共同編集のメンバーがいるときは、メンバーも使えなくなることを伝える
-        message={`「${list.title}」を削除しますか？中の項目も削除されます。${list.member_count > 0 ? "共同編集のメンバーも使えなくなります。" : ""}${list.is_public ? "公開した内容は残ります。自分の公開リストから削除できます。" : ""}`}
+        message={`「${list.title}」を削除しますか？中の項目も削除されます。${list.member_count > 0 ? "共同編集のメンバーも使えなくなります。" : ""}`}
+        detail={
+          list.is_public
+            ? "公開ページは残ります。「自分の公開リスト」から削除できます。"
+            : undefined
+        }
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={sending}
