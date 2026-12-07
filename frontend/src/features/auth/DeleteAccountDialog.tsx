@@ -182,9 +182,12 @@ export function DeleteAccountDialog({
             <fieldset
               disabled={submitting}
               className="flex flex-col gap-1"
-              aria-describedby="public-lists-error"
+              aria-describedby="public-lists-description public-lists-error"
             >
               <legend className="font-bold">公開した内容</legend>
+              <p id="public-lists-description">
+                残すと、退会後も同じURLで誰でも見られます。
+              </p>
               <label className="tap-target flex items-center gap-2">
                 <input
                   id="public_lists"

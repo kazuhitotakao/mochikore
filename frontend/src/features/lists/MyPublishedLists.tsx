@@ -154,7 +154,8 @@ export function MyPublishedLists({
       )}
       <ConfirmDialog
         open={target !== null}
-        message={`「${target?.title ?? ""}」の公開した内容を削除しますか？ 公開ページは見られなくなります。ほかの人が自分用にコピーしたリストは残ります。`}
+        message={`「${target?.title ?? ""}」の公開内容を削除しますか？`}
+        detail="公開ページは見られなくなります。ほかの人が自分用にコピーしたリストは残ります。"
         confirmLabel="削除する"
         cancelLabel="キャンセル"
         error={error}

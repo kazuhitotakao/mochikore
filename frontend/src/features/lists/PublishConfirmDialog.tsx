@@ -1,9 +1,6 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { PublishList } from "./usePublishList";
 
-const PUBLISH_MESSAGE =
-  "今のリスト名・説明・カテゴリー・グループ・項目・メモを公開します。誰でも見られ、メール認証を済ませた人はコピーできます。元のリストを編集・削除しても、公開した内容は残ります。";
-
 export function PublishConfirmDialog({
   publication,
   onCancel,
@@ -14,7 +11,8 @@ export function PublishConfirmDialog({
   return (
     <ConfirmDialog
       open={publication.confirming}
-      message={PUBLISH_MESSAGE}
+      message="現在のリスト内容を公開します。誰でも閲覧でき、メール認証済みのユーザーはコピーできます。"
+      detail="※ 元のリストを編集・削除しても、公開内容には影響しません。"
       confirmLabel="公開する"
       cancelLabel="キャンセル"
       busy={publication.sending}
