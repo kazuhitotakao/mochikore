@@ -9,9 +9,6 @@ class LoginRequest extends FormRequest
 {
     use NormalizesEmail;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
@@ -23,8 +20,6 @@ class LoginRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-03：会員登録（V-01・V-02）と同じ条件。入力不正はここで422にし、
      * 認証の判定とログイン失敗回数の加算へ進めない（D-37・D-92）。
      *

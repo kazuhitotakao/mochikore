@@ -13,17 +13,12 @@ class StoreBulkItemsRequest extends FormRequest
     // C-02：JSON の整数は安全整数の範囲まで
     private const MAX_SAFE_INTEGER = 9007199254740991;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * ここでは形だけを確かめる。本人の候補か・revision が最新か・グループの数は、
      * 親リストをロックした後に PackingListItemService で確かめる。
      *

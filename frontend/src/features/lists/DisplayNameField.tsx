@@ -38,7 +38,6 @@ export function DisplayNameField({
   const hintId = `${id}-hint`;
 
   return (
-    // D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput）
     <div>
       {!labelledBy && (
         <label htmlFor={id} className="mb-1 block font-bold">

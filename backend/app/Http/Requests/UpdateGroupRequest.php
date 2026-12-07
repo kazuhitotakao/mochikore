@@ -12,17 +12,12 @@ class UpdateGroupRequest extends FormRequest
 {
     use NormalizesListText, RejectsEmptyOrUndefinedFields;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-14・D-57：前後の空白は標準の TrimStrings が削り、残りで1〜100文字。予約名「未分類」は使えない。
      * 同じリストのほかのグループとの同名は、親リストをロックしてから GroupingService で確かめる。
      * V-29・D-122：check_mode は normal・repeat だけ。小文字化などの変換はしない（C-02）。

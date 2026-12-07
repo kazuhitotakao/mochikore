@@ -9,17 +9,12 @@ class BulkCheckItemsRequest extends FormRequest
 {
     use RejectsEmptyOrUndefinedFields;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-19：ここでは形だけを確かめる。同じリストの削除していない持ち物かは、PackingListItemService で確かめる。
      *
      * @return array<string, ValidationRule|array<mixed>|string>

@@ -22,17 +22,12 @@ class UpdateGroupingRequest extends FormRequest
     /** @var list<string>|null */
     private ?array $newItemKeys = null;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * 06_API一覧「グループ整理のAPI仕様」：ここでは基本の型・必須条件だけを確かめる。
      * グループIDがこのリストのものか・全有効持ち物が1件ずつそろっているかは、
      * 親リストをロックして revision を比べた後に GroupingService で確かめる。

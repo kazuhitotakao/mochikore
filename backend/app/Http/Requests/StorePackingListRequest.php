@@ -10,9 +10,6 @@ class StorePackingListRequest extends FormRequest
 {
     use NormalizesListText;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
@@ -24,8 +21,6 @@ class StorePackingListRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * C-04：1項目1文にするため、必須→型→長さ→形式の順に最初の違反だけを返す（bail）。
      * 前後空白の削除と空文字→nullは Laravel 標準に任せる（C-01・D-92）。
      *

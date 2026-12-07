@@ -296,7 +296,6 @@ export function ListForm({
         </p>
       )}
 
-      {/* D-143：上限を超える文字は入らない。D-145：上限の80%からは、入力中だけ欄の中の右端に文字数を出す（LimitedInput） */}
       <div>
         <label htmlFor="title" className="mb-1 block font-bold">
           リスト名（必須）

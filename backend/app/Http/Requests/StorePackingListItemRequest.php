@@ -9,9 +9,6 @@ class StorePackingListItemRequest extends FormRequest
 {
     use NormalizesListText;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
@@ -23,8 +20,6 @@ class StorePackingListItemRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * C-04：必須→型→長さ→形式の順に最初の違反だけを返す（bail）。
      * group_id は受け取らず、未分類で追加する（API-10）。
      *

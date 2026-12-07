@@ -13,9 +13,6 @@ class RegisterUserRequest extends FormRequest
         messages as displayNameMessages;
     }
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
@@ -27,8 +24,6 @@ class RegisterUserRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * C-04：1項目1文にするため、必須→型→長さ→形式の順に最初の違反だけを返す（bail）。
      *
      * @return array<string, ValidationRule|array<mixed>|string>

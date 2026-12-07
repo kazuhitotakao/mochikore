@@ -10,17 +10,12 @@ class StoreSavedItemRequest extends FormRequest
 {
     use NormalizesListText;
 
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * V-11：名前は V-08（持ち物名）、カテゴリーは V-05 と同じ条件。
      * 同じカテゴリーの同名と200件の上限は SavedItemService で確かめる。
      *
