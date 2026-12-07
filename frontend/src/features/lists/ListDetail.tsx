@@ -105,6 +105,7 @@ import { SelectionList } from "./SelectionList";
 import { SHOW_CHECKED_PARAM } from "./showChecked";
 import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { PublicBadge } from "./PublicBadge";
+import { RepeatGroupsToggle } from "./RepeatGroupsToggle";
 import { ShowCheckedToggle } from "./ShowCheckedToggle";
 import { TransferItemsDialog, type TransferMode } from "./TransferItemsDialog";
 import {
@@ -117,6 +118,7 @@ import {
   type ItemEditBody,
 } from "./unsavedEdits";
 import { useCollapsedGroups } from "./useCollapsedGroups";
+import { useHiddenRepeatGroups } from "./useHiddenRepeatGroups";
 import { useRemoteListSync } from "./useRemoteListSync";
 import { useTokyoDay } from "./useTokyoDay";
 import { useVisibilityToggle } from "./useVisibilityToggle";
@@ -376,6 +378,8 @@ export function ListDetail({
     list.id,
     groups.map((group) => group.id),
   );
+  // D-195：繰り返し利用のグループを隠しているか。この端末のブラウザにリストごとに覚え、まとめ表示とも同じ値を使う
+  const repeatVisibility = useHiddenRepeatGroups(list.id);
   // SC-07-17：よく使う項目に保存しようとしている持ち物。null なら保存のダイアログを出さない
   const [savingItem, setSavingItem] = useState<PackingListItem | null>(null);
   // SC-07-27・D-172：よく使うグループに保存しようとしているグループ。null なら保存のダイアログを出さない
@@ -491,6 +495,18 @@ export function ListDetail({
   );
   const isRepeatGroup = (groupId: number | null) =>
     groupId !== null && repeatGroupIds.has(groupId);
+  // D-195（利用者が案から選んだ）：繰り返し利用のグループを見出しごと隠しているか。項目・チェック・前回の日付・並び順は
+  // 変えず、表示だけを絞る（チェックを全部外す・全部削除・テキストでコピー・項目を整理は、隠したグループも対象のまま）
+  const hidesRepeatGroups = repeatVisibility.hidden && repeatGroupIds.size > 0;
+  const isHiddenRepeatGroup = (groupId: number | null) =>
+    hidesRepeatGroups && isRepeatGroup(groupId);
+  // 繰り返し利用のグループがなくなったら表示に戻す。後から作った繰り返し利用のグループが、切り替えを出していない間に
+  // 知らないうちに隠れないようにする（「チェック済みを表示」が隠すものがなくなるとオフに戻る D-139 と同じ考え）
+  const repeatGroupCount = repeatGroupIds.size;
+  const { hidden: repeatHidden, setHidden: setRepeatHidden } = repeatVisibility;
+  useEffect(() => {
+    if (repeatHidden && repeatGroupCount === 0) setRepeatHidden(false);
+  }, [repeatHidden, repeatGroupCount, setRepeatHidden]);
   // チェック済みとして隠す持ち物か。「チェック済みを表示（n件）」「チェック済みを削除（n件）」もこの持ち物だけを数える
   const hidesWhenChecked = (item: PackingListItem) =>
     item.is_checked && !isRepeatGroup(item.group_id);
@@ -541,12 +557,13 @@ export function ListDetail({
   }
 
   // D-95：画面は隠れたチェック済みも含む全件（items）を持ち、表示だけを絞る。
-  // 隠している間にチェックを付けた持ち物は、少しの間だけ表示に残す（delayedIds）
-  const visibleItems = showChecked
-    ? items
-    : items.filter(
-        (item) => !hidesWhenChecked(item) || delayedIds.has(item.id),
-      );
+  // 隠している間にチェックを付けた持ち物は、少しの間だけ表示に残す（delayedIds）。
+  // D-195：隠している繰り返し利用のグループの持ち物も、見えないものとして外す（見える項目がないときの追加欄、D-142）
+  const visibleItems = items.filter(
+    (item) =>
+      !isHiddenRepeatGroup(item.group_id) &&
+      (showChecked || !hidesWhenChecked(item) || delayedIds.has(item.id)),
+  );
   const previewItems = applyItemDragPreview(items, itemPreview);
   // D-122：繰り返し利用のグループからチェック済みの持ち物を通常のグループへ動かしている間も、その行は出したままにする
   const sortableItems = showChecked
@@ -576,8 +593,13 @@ export function ListDetail({
   if (showChecked && !hasHideable) setShowChecked(false);
   // D-101：チェック済みを隠しているときは、中の全有効持ち物がチェック済みのグループ（未分類を含む）を
   // 見出しごと隠す。D-106：0件のグループは保存したチェックを使い、同じ1秒の猶予を保つ。
-  const hiddenSectionIds = new Set<number | null>(
-    showChecked
+  // D-195：隠している繰り返し利用のグループは、チェック済みの表示にかかわらず（空のグループも）見出しごと隠す。
+  // 選ぶ表示（SelectionList）・グループの並べ替え（表示中のグループの位置だけを入れ替える）も同じ扱いになる
+  const hiddenSectionIds = new Set<number | null>([
+    ...groups
+      .filter((group) => isHiddenRepeatGroup(group.id))
+      .map((group) => group.id),
+    ...(showChecked
       ? []
       : [...groups.map((group) => group.id), null].filter((groupId) =>
           items.some((item) => item.group_id === groupId)
@@ -590,8 +612,8 @@ export function ListDetail({
                   group.check_mode !== "repeat",
               ) &&
               !delayedGroupIds.has(groupId),
-        ),
-  );
+        )),
+  ]);
   const visibleGroups = groups.filter(
     (group) => !hiddenSectionIds.has(group.id),
   );
@@ -802,9 +824,28 @@ export function ListDetail({
     ]);
   }
 
+  // D-195：まとめて足した項目のうち、隠している繰り返し利用のグループ（同じ名前の今あるグループ、よく使うグループから
+  // 作った繰り返し利用のグループ）に入った件数。足した項目が見えず、足りなく見えないよう知らせに添える
+  function countAddedIntoHiddenRepeat(
+    result: PasteItemsResult | BulkAddResult,
+  ): number {
+    if (!hidesRepeatGroups) return 0;
+    const createdRepeatIds = new Set(
+      result.groups
+        .filter((group) => group.check_mode === "repeat")
+        .map((group) => group.id),
+    );
+    return result.items.filter(
+      (item) =>
+        isRepeatGroup(item.group_id) ||
+        (item.group_id !== null && createdRepeatIds.has(item.group_id)),
+    ).length;
+  }
+
   // API-74・D-161：貼り付けた文からまとめて追加できた
   function handlePasted(result: PasteItemsResult) {
     flushSync(() => setPastedText(null));
+    const intoHiddenRepeat = countAddedIntoHiddenRepeat(result);
     applyAddedWithGroups(result);
     // D-163：チェック済みで足した項目は、チェック済みを隠している間はすぐ隠れるので、足りなく見えないよう件数を添える
     const hidden = showChecked
@@ -813,7 +854,7 @@ export function ListDetail({
           .length;
     setNotice(
       result.items.length > 0
-        ? `${result.items.length}件を追加しました。${hidden > 0 ? `チェック済みの${hidden}件は隠れています。` : ""}`
+        ? `${result.items.length}件を追加しました。${hidden > 0 ? `チェック済みの${hidden}件は隠れています。` : ""}${intoHiddenRepeat > 0 ? `${intoHiddenRepeat}件は、隠している繰り返し利用のグループに入りました。` : ""}`
         : `グループを${result.groups.length}つ作りました。`,
     );
     addItemRow.current?.finishPaste();
@@ -1457,7 +1498,7 @@ export function ListDetail({
           : candidate,
       ),
     );
-    setNotice(checkModeChangedNotice(group.name, next));
+    setNotice(checkModeChangedNotice(group.name, next, hidesRepeatGroups));
     const pending = pendingCheckModes.current.get(groupId);
     if (pending) {
       pending.wanted = next;
@@ -1496,9 +1537,15 @@ export function ListDetail({
               : candidate,
           ),
         );
-        // 切り替えた知らせが残っていれば消し、保存できなかった理由だけを出す
-        const changed = checkModeChangedNotice(name, pending.wanted);
-        setNotice((current) => (current === changed ? null : current));
+        // 切り替えた知らせが残っていれば消し、保存できなかった理由だけを出す（D-195 の理由を添えた形も）
+        const changed = [false, true].map((hidesRepeat) =>
+          checkModeChangedNotice(name, pending.wanted, hidesRepeat),
+        );
+        setNotice((current) =>
+          typeof current === "string" && changed.includes(current)
+            ? null
+            : current,
+        );
       }
       setGroupCheckError(checkModeErrorMessage(failure));
     }
@@ -2094,6 +2141,21 @@ export function ListDetail({
     );
   }
 
+  // D-195（利用者が案から選んだ）：繰り返し利用のグループの表示の切り替え。「チェック済みを表示」の左に同じ形で置き、
+  // 繰り返し利用のグループがあるときだけ出す。押すと画面の表示だけを変え、この端末に覚える（通信しない）。
+  // 選ぶ表示の間は、選ぶ対象が変わらないよう出さない（D-100・D-139 と同じ）
+  function renderRepeatGroupsToggle(className: string) {
+    if (selecting || repeatGroupCount === 0) return null;
+    return (
+      <RepeatGroupsToggle
+        shown={!hidesRepeatGroups}
+        count={repeatGroupCount}
+        className={className}
+        onToggle={() => setRepeatHidden(!repeatHidden)}
+      />
+    );
+  }
+
   function renderCombinedHeader(frame: CombinedFrame) {
     return (
       <div
@@ -2137,7 +2199,10 @@ export function ListDetail({
         ) : (
           invite !== null && <InvitingBadge compact />
         )}
-        {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる */}
+        {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる。
+            D-195：繰り返し利用のグループの表示の切り替えも同じ条件で、その左に置く */}
+        {!frame.collapsed &&
+          renderRepeatGroupsToggle("shrink-0 translate-y-px")}
         {!frame.collapsed && renderShowCheckedToggle("shrink-0 translate-y-px")}
         {/* D-154（利用者の指示）：いちばん下までスクロールしなくても持ち物を足せるよう、見出しに「＋」を置く。
             押すと、このリストの一覧の最後の追加欄を開く。たたんでいる間と選ぶ表示の間は出さない */}
@@ -2221,6 +2286,9 @@ export function ListDetail({
   }
 
   const FrameTag = combined ? "section" : "div";
+  // SC-07 のリスト名の行の右端に並べる2つの切り替え（D-139・D-195）
+  const repeatGroupsToggle = renderRepeatGroupsToggle("");
+  const showCheckedToggle = renderShowCheckedToggle("");
 
   return (
     <>
@@ -2370,9 +2438,13 @@ export function ListDetail({
                 >
                   {meta.title}
                 </h1>
-                {/* D-139：リスト名の1行目の字面（行の真ん中より少し下）にそろえて1.5px下げ、押せる範囲（44px）は上下の余白に重ねる */}
-                {renderShowCheckedToggle(
-                  "-my-1.5 shrink-0 translate-y-[1.5px]",
+                {/* D-139：リスト名の1行目の字面（行の真ん中より少し下）にそろえて1.5px下げ、押せる範囲（44px）は上下の余白に重ねる。
+                    D-195：繰り返し利用のグループの表示の切り替えは、そのすぐ左に並べる */}
+                {(repeatGroupsToggle || showCheckedToggle) && (
+                  <div className="-my-1.5 flex shrink-0 translate-y-[1.5px]">
+                    {repeatGroupsToggle}
+                    {showCheckedToggle}
+                  </div>
                 )}
               </div>
               {(visibility.error || moderated) && (
@@ -2547,8 +2619,15 @@ export function ListDetail({
               onAdded={(result) => {
                 // API-34：項目は選んだ順に末尾へ、よく使うグループは同じ名前のグループの最後か新しいグループに入った（D-172）。
                 // SC-08-6：成功したらパネルを閉じて SC-07 に足す
+                const intoHiddenRepeat = countAddedIntoHiddenRepeat(result);
                 applyAddedWithGroups(result);
                 setPanelOpen(false);
+                // D-195：隠している繰り返し利用のグループに入った項目は見えないので、知らせる
+                if (intoHiddenRepeat > 0) {
+                  setNotice(
+                    `追加した${intoHiddenRepeat}件は、隠している繰り返し利用のグループに入りました。`,
+                  );
+                }
               }}
               onListReloaded={(latest) => {
                 // SC-08-6：409 で読み直した最新の持ち物を表示する。表示切替は残す
@@ -2829,10 +2908,15 @@ function groupFromItemUndoErrorMessage(error: unknown): string {
     : NETWORK_ERROR_MESSAGE;
 }
 
-// D-194：グループの種類を切り替えたときの画面下の知らせ。誤って押してチェック済みが隠れた・出てきたときに理由が分かるようにする
-function checkModeChangedNotice(name: string, mode: GroupCheckMode): string {
+// D-194：グループの種類を切り替えたときの画面下の知らせ。誤って押してチェック済みが隠れた・出てきたときに理由が分かるようにする。
+// D-195：繰り返し利用のグループを隠している間に繰り返し利用にすると、そのグループも見出しごと隠れるので、理由を添える
+function checkModeChangedNotice(
+  name: string,
+  mode: GroupCheckMode,
+  hidesRepeat: boolean,
+): string {
   return mode === "repeat"
-    ? `「${name}」を繰り返し利用にしました。`
+    ? `「${name}」を繰り返し利用にしました。${hidesRepeat ? "繰り返し利用のグループは隠しています。" : ""}`
     : `「${name}」を通常に戻しました。`;
 }
 
