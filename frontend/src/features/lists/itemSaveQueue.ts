@@ -3,6 +3,10 @@
 // 同じ順番に並ぶよう、画面の部品ではなくここに持つ。追加（D-149）は行が保存できるまで押せないので、別に送る（unsavedItems）
 const queues = new Map<number, Promise<void>>();
 
+export function waitForItemSaves(listId: number): Promise<void> {
+  return queues.get(listId) ?? Promise.resolve();
+}
+
 export function enqueueItemSave(
   listId: number,
   save: () => Promise<void>,

@@ -47,6 +47,7 @@ export type PackingListSummary = {
   unchecked_items_count: number;
   is_public: boolean;
   public_list_id: number | null;
+  has_share_link: boolean;
   // D-119：共同編集で参加しているリストも並ぶ。is_owner は自分が所有者か、member_count は所有者を除くメンバーの数
   is_owner: boolean;
   member_count: number;

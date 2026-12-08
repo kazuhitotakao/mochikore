@@ -39,9 +39,9 @@ export default async function PublishedListsPage(
         自分の公開リスト
       </h1>
       <MyPublishedLists
-        lists={result.data}
+        renderId={crypto.randomUUID()}
         page={result.meta.current_page}
-        lastPage={result.meta.last_page}
+        initial={{ lists: result.data, lastPage: result.meta.last_page }}
       />
     </main>
   );

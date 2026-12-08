@@ -34,6 +34,28 @@ class PublicListService
         }, 3);
     }
 
+    public function refresh(User $user, PackingList $list): PublicList
+    {
+        return DB::transaction(function () use ($user, $list) {
+            // 公開・削除・退会と同じ順番でロックし、削除済みの公開リストを復活させない。
+            User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = PackingList::query()->lockForUpdate()->findOrFail($list->id);
+            abort_unless($locked->user_id === $user->id, 404);
+
+            $current = $locked->publicList()->lockForUpdate()->first();
+            abort_unless($current !== null && $current->user_id === $user->id, 404);
+            $this->ensurePublishable($locked);
+
+            // 公開URL・初回公開日・コピー元・通報を保つため、公開リストの行は残して内容だけ差し替える。
+            $current->update($this->snapshotFields($locked));
+            $current->items()->delete();
+            $current->groups()->delete();
+            $this->writeSnapshotContents($locked, $current);
+
+            return $current;
+        }, 3);
+    }
+
     public function delete(User $user, PublicList $publicList): void
     {
         DB::transaction(function () use ($user, $publicList) {
@@ -59,14 +81,28 @@ class PublicListService
     public function writeSnapshot(PackingList $list, Carbon $publishedAt): PublicList
     {
         $public = $list->publicList()->create([
+            ...$this->snapshotFields($list),
             'user_id' => $list->user_id,
+            'published_at' => $publishedAt,
+        ]);
+        $this->writeSnapshotContents($list, $public);
+
+        return $public;
+    }
+
+    /** @return array<string, mixed> */
+    private function snapshotFields(PackingList $list): array
+    {
+        return [
             'title' => $list->title,
             'description' => $list->description,
             'category_id' => $list->category_id,
-            'published_at' => $publishedAt,
             'content_updated_at' => now(),
-        ]);
+        ];
+    }
 
+    private function writeSnapshotContents(PackingList $list, PublicList $public): void
+    {
         $groupIds = [];
         foreach ($list->groups()->orderBy('sort_order')->orderBy('id')->get() as $group) {
             $groupIds[$group->id] = $public->groups()->create([
@@ -88,8 +124,6 @@ class PublicListService
                 'sort_order' => $item->sort_order,
             ])->values()->all());
         }
-
-        return $public;
     }
 
     /**

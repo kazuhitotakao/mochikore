@@ -32,6 +32,8 @@ class PackingListSummaryResource extends JsonResource
             'unchecked_items_count' => $this->unchecked_items_count,
             'is_public' => $isOwner && $this->is_public,
             'public_list_id' => $isOwner ? $this->publicList?->id : null,
+            // 一覧の限定公開の印には状態だけが要るため、リンクそのものは返さない（D-114）。
+            'has_share_link' => $isOwner && $this->share_token !== null && $this->moderated_at === null,
             // D-119：参加しているリストも一覧に出すので、所有者かと、メンバーの数（所有者を除く）を返す
             'is_owner' => $isOwner,
             'member_count' => $this->members_count,

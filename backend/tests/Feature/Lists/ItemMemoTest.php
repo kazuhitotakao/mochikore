@@ -231,8 +231,8 @@ class ItemMemoTest extends ListApiTestCase
         $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()->assertJsonPath('data.items.0.memo', 'タイプC・1m');
 
         // API-73：公開内容を更新すると、今のメモに置き換わる
-        $this->actingAsUser($this->user)->postJson("/api/lists/{$this->list->id}/public-content")->assertOk();
-        $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()->assertJsonPath('data.items.0.memo', 'タイプC・1m');
+        $this->actingAsUser($this->user)->putJson("/api/lists/{$this->list->id}/public-content")->assertOk();
+        $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->assertOk()->assertJsonPath('data.items.0.memo', '2m');
     }
 
     public function test_限定公開のリンクは元のリストの今のメモを返す(): void

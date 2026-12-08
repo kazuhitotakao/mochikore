@@ -1,6 +1,13 @@
 "use client";
 
-import { Children, useEffect, useId, useRef, type ReactNode } from "react";
+import {
+  Children,
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { useBackdropDismiss } from "./useBackdropDismiss";
 import { openModal } from "./openModal";
 
@@ -10,6 +17,7 @@ type Props = {
   message: ReactNode;
   caution?: string;
   confirmLabel: string;
+  confirmButtonRef?: Ref<HTMLButtonElement>;
   cancelLabel: string;
   // 送信中は、どちらのボタンも押せないようにする
   busy?: boolean;
@@ -29,6 +37,7 @@ export function ConfirmDialog({
   message,
   caution,
   confirmLabel,
+  confirmButtonRef,
   cancelLabel,
   busy = false,
   destructive = false,
@@ -86,7 +95,7 @@ export function ConfirmDialog({
         </p>
       )}
       {/* 長い実行ボタンもスマホ幅で横に並ぶよう、文字の大きさと高さを保って横の余白を詰める。 */}
-      <div className="mt-6 flex flex-wrap justify-end gap-3 min-[360px]:flex-nowrap min-[360px]:[&>button]:min-w-0 min-[360px]:[&>button]:whitespace-nowrap">
+      <div className="mt-6 flex flex-wrap justify-end gap-3 max-[360px]:[&>button]:px-2.5 min-[360px]:flex-nowrap min-[360px]:[&>button]:min-w-0 min-[360px]:[&>button]:whitespace-nowrap">
         <button
           type="button"
           onClick={onCancel}
@@ -96,6 +105,7 @@ export function ConfirmDialog({
           {cancelLabel}
         </button>
         <button
+          ref={confirmButtonRef}
           type="button"
           onClick={onConfirm}
           disabled={busy}

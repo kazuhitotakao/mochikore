@@ -399,6 +399,7 @@ function ListChoice({
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 wrap-break-word">{list.title}</span>
         {list.is_public && <PublicBadge />}
+        {list.has_share_link && <PublicBadge mode="limited" />}
         {collaborative ? (
           <CollaborativeBadge />
         ) : (

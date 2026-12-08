@@ -42,6 +42,11 @@ import type {
   PackingListSummary,
 } from "@/types/api";
 import { restrictToVerticalAxis } from "./itemSorting";
+import {
+  publicationRevision,
+  rememberListPublications,
+  withRememberedPublication,
+} from "./listPublications";
 import { ListSortMenu } from "./ListSortMenu";
 import { NewListButton } from "./NewListButton";
 import {
@@ -210,7 +215,10 @@ export function OwnListIndex({
   const sourceViewSort = fresh ? fresh.combinedViewSort : receivedViewSort;
   const arranged =
     arrangement && arrangement.gen > sourceGen ? arrangement : null;
-  const lists = arranged ? arrange(sourceLists, arranged) : sourceLists;
+  const orderedLists = arranged ? arrange(sourceLists, arranged) : sourceLists;
+  const lists = reused
+    ? orderedLists.map(withRememberedPublication)
+    : orderedLists;
   const listSort = arranged ? arranged.sort : sourceSort;
   const arrangedViews =
     viewArrangement && viewArrangement.gen > sourceGen ? viewArrangement : null;
@@ -227,6 +235,7 @@ export function OwnListIndex({
     return {
       base: receivedLists,
       gen,
+      readRevision: publicationRevision(),
       request: saveQueue.current.then(() =>
         Promise.all([
           // 画面を開いた操作なので、ログインの期限を延ばす（D-36）
@@ -247,12 +256,16 @@ export function OwnListIndex({
     redirectIfAuthError(failure);
   });
   useEffect(() => {
+    if (!reused) rememberListPublications(receivedLists);
+  }, [receivedLists, reused]);
+  useEffect(() => {
     if (!reused) return;
     let cancelled = false;
-    const { base, gen, request } = startRevalidate();
+    const { base, gen, readRevision, request } = startRevalidate();
     request.then(
       ([freshLists, freshViews]) => {
-        if (!cancelled)
+        if (!cancelled) {
+          rememberListPublications(freshLists.data, readRevision);
           setLatest({
             base,
             gen,
@@ -261,6 +274,7 @@ export function OwnListIndex({
             combinedViews: freshViews.data,
             combinedViewSort: freshViews.meta.combined_view_sort,
           });
+        }
       },
       (failure: unknown) => {
         if (!cancelled) handleRevalidateFailure(failure);

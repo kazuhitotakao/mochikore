@@ -22,6 +22,7 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { InviteLink, ItemDeleteResult } from "@/types/api";
 import { CollaborationDialog } from "./CollaborationDialog";
 import { bulkDeleteErrorMessage } from "./itemErrors";
+import { tokyoDateLabel } from "./lastChecked";
 import { ShareLinkDialog } from "./ShareLinkDialog";
 import { TextExportDialog } from "./TextExportDialog";
 import type { TextSource } from "./listText";
@@ -58,6 +59,7 @@ type Props = {
   onSelectToTransfer: () => void;
   // D-196：公開ページは元のリストとは別のIDを使う。
   publicListId: number | null;
+  publicUpdatedAt: string | null;
   publishDisabled: boolean;
   // 運営による非公開の案内の id。押せない理由として読み上げる
   publishDescribedBy?: string;
@@ -90,6 +92,7 @@ type Confirming = "reset-checks" | "delete-checked" | "delete-all" | null;
 // 確認で「キャンセル」を押した後・ダイアログを閉じた後や、メニューの中身を切り替えた後に、カーソルを移す「…」の項目
 type MenuItemKey =
   | "public"
+  | "refresh-public"
   | "reset-checks"
   | "delete-checked"
   | "delete-all"
@@ -106,6 +109,7 @@ type MenuPage = "main" | "share";
 // 「共同編集」は所有者だけ詳細メニューに置くので、ここには入れず reopenMenu で分ける
 const SHARE_PAGE_ITEMS: readonly MenuItemKey[] = [
   "public",
+  "refresh-public",
   "share-back",
   "share-link",
 ];
@@ -127,6 +131,7 @@ export function ListMenu({
   canSelectToTransfer,
   onSelectToTransfer,
   publicListId,
+  publicUpdatedAt,
   publishDisabled,
   publishDescribedBy,
   publication,
@@ -180,7 +185,7 @@ export function ListMenu({
   const inviteBlockedReason = shareDisabled
     ? "このリストは運営により非公開になっています。"
     : shareToken !== null
-      ? "リンクで共有中のリストは、リンクを止めてから招待してください。"
+      ? "限定公開中のリストは、リンクを止めてから招待してください。"
       : null;
 
   // 確認（子の ConfirmDialog）が閉じてから項目へカーソルを移す。子の effect が先に動くので、
@@ -357,8 +362,8 @@ export function ListMenu({
   // D-196：公開した内容がある元リストも招待できるので、公開と共同編集の印を並べる。
   // 運営が非公開にしたリストはリンクが開けないので「共有中」を出さない（D-114・D-48）
   const shareStatus = [
-    publicListId !== null && "公開中",
-    shareToken !== null && !shareDisabled && "共有中",
+    publicListId !== null && "一般公開中",
+    shareToken !== null && !shareDisabled && "限定公開中",
     collaborative && (memberCount > 0 ? `${memberCount + 1}人` : "招待中"),
   ]
     .filter(Boolean)
@@ -422,20 +427,52 @@ export function ListMenu({
               }}
               className={MENU_ITEM}
             >
-              <MenuLabel icon="public">この内容を公開</MenuLabel>
+              <MenuLabel icon="public">一般公開</MenuLabel>
             </button>
           </li>
         ) : (
-          <li>
-            <AppLink
-              href={publicPageHref}
-              prefetch={false}
-              className={MENU_ITEM}
-            >
-              <MenuLabel icon="view">公開ページを見る</MenuLabel>
-            </AppLink>
-          </li>
+          <>
+            <li className="px-4 pt-2 text-sm font-bold">一般公開</li>
+            <li>
+              <button
+                type="button"
+                aria-describedby={
+                  collaborative ? collaborativeNoteId : publishDescribedBy
+                }
+                disabled={publishDisabled || collaborative}
+                data-menu-item="refresh-public"
+                onClick={() => {
+                  setMenuOpen(false);
+                  publication.requestPublish("refresh");
+                }}
+                className={MENU_ITEM}
+              >
+                <MenuLabel icon="refresh">公開内容を更新</MenuLabel>
+                {publicUpdatedAt && (
+                  <time
+                    dateTime={publicUpdatedAt}
+                    suppressHydrationWarning
+                    className="ml-auto shrink-0 text-sm text-muted"
+                  >
+                    {tokyoDateLabel(new Date(publicUpdatedAt), new Date())}
+                    の内容
+                  </time>
+                )}
+              </button>
+            </li>
+            <li>
+              <AppLink
+                href={publicPageHref}
+                prefetch={false}
+                className={MENU_ITEM}
+              >
+                <MenuLabel icon="view">公開ページを見る</MenuLabel>
+              </AppLink>
+            </li>
+          </>
         )}
+      </MenuSection>
+      <MenuSection divided>
         {/* SC-07-4・D-114：公開とは別に、リンクを知っている人だけに見せる。非公開のまま・0件でも使える */}
         <li>
           <button
@@ -455,11 +492,11 @@ export function ListMenu({
             }}
             className={MENU_ITEM}
           >
-            <MenuLabel icon="link">リンクで共有</MenuLabel>
+            <MenuLabel icon="link">限定公開</MenuLabel>
             {/* D-114（利用者の指示）：ダイアログを開かなくても共有中か分かるよう、行の右端に出す。
                 運営が非公開にしたリストはリンクが開けなくなるので出さない（D-48） */}
             {shareToken !== null && !shareDisabled && (
-              <span className="mr-1 ml-auto text-sm text-brand">共有中</span>
+              <span className="mr-1 ml-auto text-sm text-brand">公開中</span>
             )}
           </button>
         </li>
@@ -470,7 +507,7 @@ export function ListMenu({
             id={collaborativeNoteId}
             className="px-4 pt-1 pb-2 text-sm text-muted"
           >
-            共同編集中は、公開・リンクで共有を使えません。
+            共同編集中は、一般公開の開始・更新や限定公開を利用できません。
           </li>
         )}
       </MenuSection>
@@ -741,7 +778,11 @@ export function ListMenu({
 
       <PublishConfirmDialog
         publication={publication}
-        onCancel={() => reopenMenu("public")}
+        onCancel={() =>
+          reopenMenu(
+            publication.confirming === "refresh" ? "refresh-public" : "public",
+          )
+        }
       />
 
       {collaborating && (

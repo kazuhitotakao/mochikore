@@ -1,14 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppLink } from "@/components/AppLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
+import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
-import type { PublishedListSummary } from "@/types/api";
+import { useReusedValue } from "@/lib/pageReuse";
+import type { PaginatedResponse, PublishedListSummary } from "@/types/api";
 import { tokyoDateLabel } from "./lastChecked";
+import { rememberRemovedPublication } from "./listPublications";
 import { publicListDetailFromListHref } from "./publicSearch";
 
 function ownPage(page: number): string {
@@ -16,16 +19,32 @@ function ownPage(page: number): string {
 }
 
 export function MyPublishedLists({
-  lists,
+  renderId,
   page,
-  lastPage,
+  initial,
 }: {
-  lists: PublishedListSummary[];
+  renderId: string;
   page: number;
-  lastPage: number;
+  initial: { lists: PublishedListSummary[]; lastPage: number };
 }) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
+  const handleReadFailure = useReusedReadFailure();
+  const path = `/me/public-lists?page=${page}`;
+  // D-148：公開後に開き直すと、手元に残っている一覧には新しい公開リストがないため読み直す。
+  const { lists, lastPage } = useReusedValue(
+    renderId,
+    path,
+    initial,
+    async () => {
+      const result = await clientApi<PaginatedResponse<PublishedListSummary>>(
+        path,
+        { includeMeta: true, userActivity: true },
+      );
+      return { lists: result.data, lastPage: result.meta.last_page };
+    },
+    handleReadFailure,
+  );
   const [removed, setRemoved] = useState<ReadonlySet<number>>(new Set());
   const [target, setTarget] = useState<PublishedListSummary | null>(null);
   const [sending, setSending] = useState(false);
@@ -35,7 +54,12 @@ export function MyPublishedLists({
   const visible = lists.filter((list) => !removed.has(list.id));
   const headingRef = useRef<HTMLParagraphElement>(null);
 
+  useEffect(() => {
+    if (page > lastPage) router.replace(ownPage(lastPage));
+  }, [lastPage, page, router]);
+
   function finish(id: number, message: string) {
+    rememberRemovedPublication(id);
     setRemoved((ids) => new Set(ids).add(id));
     setTarget(null);
     setNotice(message);

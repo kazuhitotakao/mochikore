@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -22,13 +23,13 @@ type Props = {
   // 作ってあるリンク（なければ null）。作る・止めるの結果は画面の状態として親が持つ
   shareToken: string | null;
   onShareTokenChange: (token: string | null) => void;
-  // 開いている間に運営が非公開にしていたとき。親が案内を出し、「リンクで共有」を押せなくする
+  // 開いている間に運営が非公開にしていたとき。親が案内を出し、「限定公開」を押せなくする
   onModerated: () => void;
   onClose: () => void;
 };
 
 /**
- * SC-07-4「リンクで共有」（F-29、D-114）。開いたときだけ置き、閉じたら親が外す。
+ * SC-07-4「限定公開」（F-29、D-114）。開いたときだけ置き、閉じたら親が外す。
  * リンクがなければ作る前の確認、あればリンクと「コピー」「リンクを止める」を出す。
  * スマホでは「送る」も出し、LINE などへそのまま送れるようにする（D-129）。
  * Esc・外枠を押すと閉じる。送信中は閉じない（02_画面配置 共通5）。
@@ -64,10 +65,10 @@ export function ShareLinkDialog({
   }
   const backdrop = useBackdropDismiss(closeIfIdle);
 
+  const hasLink = shareToken !== null;
   useEffect(() => {
-    const dialog = ref.current;
-    openModal(dialog);
-  }, []);
+    if (hasLink) openModal(ref.current);
+  }, [hasLink]);
 
   useEffect(() => {
     if (!moveFocus.current) return;
@@ -149,6 +150,26 @@ export function ShareLinkDialog({
     if (result === "failed") setError(SHARE_FAILED_MESSAGE);
   }
 
+  if (url === null) {
+    return (
+      <ConfirmDialog
+        open
+        title="限定公開"
+        message={[
+          "リンクを知っている人だけがリストを閲覧できます。",
+          "家族や友人など、限られた人に見せたいときに利用できます。",
+        ]}
+        confirmLabel="リンクを作る"
+        confirmButtonRef={createButtonRef}
+        cancelLabel="キャンセル"
+        busy={sending}
+        error={error}
+        onConfirm={() => void send("POST")}
+        onCancel={closeIfIdle}
+      />
+    );
+  }
+
   return (
     <dialog
       ref={ref}
@@ -162,105 +183,75 @@ export function ShareLinkDialog({
     >
       <div className="flex flex-col gap-4">
         <h2 id={titleId} className="text-lg font-bold">
-          リンクで共有
+          限定公開
         </h2>
-        {url === null ? (
-          // 作る前の確認（D-114）。最初のカーソルは「キャンセル」に置き、Enter だけでは作らない
-          <p>
-            リンクを知っている人は、ログインしていなくてもこのリストを見られます。送った相手から転送されることもあります。
-          </p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <label htmlFor={urlId} className="text-sm text-muted">
-              リンクを知っている人は、ログインしていなくても見られます。
-            </label>
-            <input
-              ref={urlRef}
-              id={urlId}
-              type="text"
-              readOnly
-              value={url}
-              onFocus={(event) => event.currentTarget.select()}
-              className="field w-full text-sm"
-            />
-            {copied && (
-              <p role="status" className="text-sm text-brand-deep">
-                {copied}
-              </p>
-            )}
-          </div>
-        )}
+        <div className="flex flex-col gap-2">
+          <label htmlFor={urlId} className="text-sm text-muted">
+            リンクを知っている人は、ログインしていなくても見られます。
+          </label>
+          <input
+            ref={urlRef}
+            id={urlId}
+            type="text"
+            readOnly
+            value={url}
+            onFocus={(event) => event.currentTarget.select()}
+            className="field w-full text-sm"
+          />
+          {copied && (
+            <p role="status" className="text-sm text-brand-deep">
+              {copied}
+            </p>
+          )}
+        </div>
         {error && (
           <p role="alert" className="text-danger">
             {error}
           </p>
         )}
-        {url === null ? (
-          // 狭い幅で並びきらないときは、文字を途中で折らずにボタンごと次の行へ送る
-          <div className="mt-2 flex flex-wrap justify-end gap-3">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => void send("DELETE")}
+            disabled={sending}
+            // 送ったリンクが開けなくなる操作なので、赤い枠のボタンにする（D-191）
+            className="btn-danger-outline"
+          >
+            リンクを止める
+          </button>
+          {/* スマホ幅で折り返したときも、ほかのダイアログと同じく右にそろえる */}
+          <div className="ml-auto flex gap-3">
             <button
               type="button"
               onClick={closeIfIdle}
               disabled={sending}
               className="btn-outline"
             >
-              キャンセル
+              閉じる
             </button>
             <button
-              ref={createButtonRef}
+              ref={copyButtonRef}
               type="button"
-              onClick={() => void send("POST")}
+              onClick={() => void copy()}
               disabled={sending}
-              className="btn-primary"
+              // D-129：「送る」を出すときは「送る」を主なボタンにし、「コピー」は枠のボタンで残す
+              className={canShare ? "btn-outline" : "btn-primary"}
             >
-              リンクを作る
+              コピー
             </button>
-          </div>
-        ) : (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => void send("DELETE")}
-              disabled={sending}
-              // 送ったリンクが開けなくなる操作なので、赤い枠のボタンにする（D-191）
-              className="btn-danger-outline"
-            >
-              リンクを止める
-            </button>
-            {/* スマホ幅で折り返したときも、ほかのダイアログと同じく右にそろえる */}
-            <div className="ml-auto flex gap-3">
+            {canShare && (
               <button
+                ref={sendButtonRef}
                 type="button"
-                onClick={closeIfIdle}
-                disabled={sending}
-                className="btn-outline"
+                onClick={() => void shareToApps()}
+                disabled={sending || sharing}
+                className="btn-primary"
               >
-                閉じる
+                送る
               </button>
-              <button
-                ref={copyButtonRef}
-                type="button"
-                onClick={() => void copy()}
-                disabled={sending}
-                // D-129：「送る」を出すときは「送る」を主なボタンにし、「コピー」は枠のボタンで残す
-                className={canShare ? "btn-outline" : "btn-primary"}
-              >
-                コピー
-              </button>
-              {canShare && (
-                <button
-                  ref={sendButtonRef}
-                  type="button"
-                  onClick={() => void shareToApps()}
-                  disabled={sending || sharing}
-                  className="btn-primary"
-                >
-                  送る
-                </button>
-              )}
-            </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     </dialog>
   );

@@ -8,16 +8,25 @@ export function PublishConfirmDialog({
   publication: PublishList;
   onCancel: () => void;
 }) {
+  const refreshing = publication.confirming === "refresh";
   return (
     <ConfirmDialog
-      open={publication.confirming}
-      title="リストを公開しますか？"
-      message={[
-        "現在のリスト内容を公開します。",
-        "誰でも閲覧でき、メール認証済みのユーザーは自分用にコピーできます。",
-      ]}
-      caution="※ 元のリストを編集・削除しても、公開リストはそのまま残ります。"
-      confirmLabel="公開する"
+      open={publication.confirming !== null}
+      title={refreshing ? "公開内容を更新" : "一般公開"}
+      message={
+        refreshing
+          ? "今のリストの内容で公開内容を置き換えますか？"
+          : [
+              "現在のリスト内容を公開します。",
+              "誰でも閲覧でき、メール認証済みのユーザーは自分用にコピーできます。",
+            ]
+      }
+      caution={
+        refreshing
+          ? "※ 公開URLは変わりません。"
+          : "※ 元のリストを編集・削除しても、公開リストはそのまま残ります。"
+      }
+      confirmLabel={refreshing ? "更新する" : "公開する"}
       cancelLabel="キャンセル"
       busy={publication.sending}
       error={publication.dialogError}

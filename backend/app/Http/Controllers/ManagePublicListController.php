@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\NoBodyRequest;
 use App\Http\Resources\PublicListSummaryResource;
+use App\Http\Resources\UpdatedPublicListResource;
 use App\Models\PackingList;
 use App\Models\PublicList;
 use App\Services\PublicListService;
@@ -22,6 +23,13 @@ class ManagePublicListController extends Controller
 
         return (new PublicListSummaryResource($publicList->load('category')))
             ->response()->setStatusCode($publicList->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function update(NoBodyRequest $request, PackingList $list, PublicListService $service): UpdatedPublicListResource
+    {
+        Gate::authorize('update', $list);
+
+        return new UpdatedPublicListResource($service->refresh($request->user(), $list)->load('category'));
     }
 
     public function index(Request $request): AnonymousResourceCollection

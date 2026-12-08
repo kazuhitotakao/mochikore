@@ -35,6 +35,10 @@ const lists = new Map<number, ListState>();
 const NO_ROWS: UnsavedItem[] = [];
 let lastKey = 0;
 
+export function waitForItemAdds(listId: number): Promise<void> {
+  return lists.get(listId)?.queue ?? Promise.resolve();
+}
+
 function stateOf(listId: number): ListState {
   let state = lists.get(listId);
   if (!state) {

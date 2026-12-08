@@ -110,6 +110,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/lists/{list}', [PackingListController::class, 'destroy'])->middleware(NotifyListChange::class);
         // D-196：公開した内容の削除は、元のリストとは別のIDで行う。
         Route::post('/lists/{list}/public-content', [ManagePublicListController::class, 'store']);
+        Route::put('/lists/{list}/public-content', [ManagePublicListController::class, 'update']);
         Route::get('/me/public-lists', [ManagePublicListController::class, 'index']);
         Route::delete('/me/public-lists/{publicList}', [ManagePublicListController::class, 'destroy'])->whereNumber('publicList');
         // API-46・47・D-114：限定公開のリンクを作る・止める

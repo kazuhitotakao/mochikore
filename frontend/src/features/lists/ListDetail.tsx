@@ -67,6 +67,7 @@ import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
 import { GroupSection } from "./GroupSection";
+import { rememberPublishedList, rememberShareLink } from "./listPublications";
 import { lastSeenList, rememberList, snapshotKey } from "./listSnapshot";
 import { ItemRow, itemCheckboxId } from "./ItemRow";
 import {
@@ -320,6 +321,7 @@ export function ListDetail({
   const [moderated, setModerated] = useState(Boolean(initial.moderated_at));
   // D-114：限定公開のリンク。作る・止めるの結果をこの画面の中で持ち、開き直したときは API-07 の値から始める
   const [shareToken, setShareToken] = useState(initial.share_token);
+  const hasShareLink = list.is_owner && !moderated && shareToken !== null;
   // D-119：共同編集のメンバーの数（所有者を除く）と招待リンク。招待・外す操作の結果をこの画面の中で持つ
   const [memberCount, setMemberCount] = useState(initial.member_count);
   const [invite, setInvite] = useState<InviteLink | null>(
@@ -423,11 +425,14 @@ export function ListDetail({
   const publication = usePublishList({
     listId: list.id,
     blocked: publishBlocked,
-    onPublished: (result) => {
+    onPublished: (result, action) => {
+      rememberPublishedList(list.id, result.id);
       setIsPublic(true);
       setPublicListId(result.id);
-      setPublicUpdatedAt(result.published_at);
-      setNotice("公開しました。");
+      setPublicUpdatedAt(result.content_updated_at ?? result.published_at);
+      setNotice(
+        action === "refresh" ? "公開内容を更新しました。" : "公開しました。",
+      );
     },
     onModerated: () => {
       setModerated(true);
@@ -2208,6 +2213,7 @@ export function ListDetail({
             D-154（利用者が選んだ）：見出しに「＋」を足したので、名前の幅を空けるため印はアイコンだけにする。
             D-196：公開した内容があれば、共同編集を始めた後も「公開中」の印を付ける。 */}
         {isPublic && <PublicBadge compact />}
+        {hasShareLink && <PublicBadge mode="limited" compact />}
         {!list.is_owner || memberCount > 0 ? (
           <CollaborativeBadge compact />
         ) : (
@@ -2342,6 +2348,12 @@ export function ListDetail({
                       compact={<PublicBadge compact />}
                     />
                   )}
+                  {hasShareLink && (
+                    <CompactOnPhone
+                      full={<PublicBadge mode="limited" />}
+                      compact={<PublicBadge mode="limited" compact />}
+                    />
+                  )}
                   {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける。
                     D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
                   {!list.is_owner || memberCount > 0 ? (
@@ -2394,6 +2406,7 @@ export function ListDetail({
                         setSelectingMode(true, "transfer")
                       }
                       publicListId={isPublic ? publicListId : null}
+                      publicUpdatedAt={publicUpdatedAt}
                       publishDisabled={
                         publication.sending || publishBlocked || moderated
                       }
@@ -2404,7 +2417,10 @@ export function ListDetail({
                       publication={publication}
                       // SC-07-4・F-29：限定公開のリンク。運営が非公開にしたリストでは作れない（D-114）
                       shareToken={shareToken}
-                      onShareTokenChange={setShareToken}
+                      onShareTokenChange={(token) => {
+                        rememberShareLink(list.id, token !== null);
+                        setShareToken(token);
+                      }}
                       shareDisabled={moderated}
                       // D-118：運営が非公開にしたリストの持ち物はコピー・移動できない
                       transferDisabled={moderated}
