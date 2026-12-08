@@ -8,10 +8,11 @@ import {
   combinedViewPath,
 } from "@/features/combined-views/returnPath";
 import { openingTitleOf } from "@/lib/openingTitle";
+import { ListBadges } from "./ListBadges";
 
 /**
  * D-148：リストの内容（SC-07）を初めて開くとき、中身が届くまでの画面。押した瞬間にこの画面へ切り替わる。
- * 押したカード・リスト名から受け取ったリスト名とカテゴリーを、本物の見出しと同じ位置に出す。
+ * 押したカード・リスト名から受け取ったリスト名・カテゴリー・状態の印を、本物の見出しと同じ位置に出す。
  * 項目の場所には、待ちが長いときだけ薄い線を出す（D-173、利用者の指示）。
  * URL を直接開いたときは名前が分からないので、「←」と線だけ。
  * 「←」はいつもの戻り先（まとめ表示から開いたときはまとめ表示）へ押せる
@@ -40,10 +41,10 @@ export function ListLoading() {
             }
           />
           <p className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-2">
-            {opening?.category && (
-              <span className="tag-category">{opening.category}</span>
-            )}
+            {opening?.listBadges && <ListBadges {...opening.listBadges} />}
           </p>
+          {/* 本物の画面と同じ幅で印を折り返すため、右側の操作ボタンの場所を空けておく。 */}
+          <span aria-hidden="true" className="w-20 shrink-0" />
         </div>
         {opening && (
           <h1 className="min-w-0 text-2xl font-medium wrap-break-word">
