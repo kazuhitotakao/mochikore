@@ -20,6 +20,10 @@ return [
     'no_changes' => '変更する項目を入力してください。',
     'undefined_field' => 'この項目は送信できません。',
 
+    'public_display_name' => [
+        'choice' => '表示名の公開はオンまたはオフで選んでください。',
+    ],
+
     'email_change' => [
         'same' => '現在とは別のメールアドレスを入力してください。',
     ],

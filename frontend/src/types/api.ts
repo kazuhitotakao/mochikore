@@ -74,13 +74,14 @@ export type PackingListIndex = {
   meta: { list_sort: ListSort };
 };
 
-// API-15。公開一覧では作成者・件数・本人のチェックを扱わない（D-63）。
+// API-15・16：表示名の公開を選んだ一般公開のリストだけ、表示名が入る（D-32）。
 // 日時（公開リストは最初に公開した日時 published_at、限定公開のリンクは作成日時 created_at、D-136）は画面で使わない
 export type PublicPackingListSummary = {
   id: number;
   title: string;
   description: string | null;
   category: CategorySummary;
+  author_display_name?: string | null;
 };
 
 export type PublishedListSummary = PublicPackingListSummary & {

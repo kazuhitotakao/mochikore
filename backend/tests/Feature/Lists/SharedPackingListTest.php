@@ -40,10 +40,15 @@ class SharedPackingListTest extends ListApiTestCase
 
         $response = $this->getJson('/api/shared/lists/'.self::TOKEN)->assertOk();
 
-        // API-16 と同じ項目にそろえる。日時だけは、公開リストは最初に公開した日時、リンクはリストの作成日時（D-136）
-        $public = $this->publish(PackingList::factory()->create());
+        // 日時の意味は D-136 に従う。D-32 の表示名は、同じリストでも一般公開にだけ出る。
+        $public = $this->publish($this->list);
+        $public->publicList->update(['show_display_name' => true]);
+        $publicData = $this->getJson("/api/public/lists/{$this->publicId($public)}")
+            ->assertOk()
+            ->assertJsonPath('data.author_display_name', $this->list->user->display_name)
+            ->json('data');
         $this->assertSame(
-            array_values(array_diff(array_keys($this->getJson("/api/public/lists/{$this->publicId($public)}")->json('data')), ['published_at'])),
+            array_values(array_diff(array_keys($publicData), ['published_at', 'author_display_name'])),
             array_values(array_diff(array_keys($response->json('data')), ['created_at'])),
         );
         $response->assertJsonPath('data.title', '家族の旅行')
@@ -52,6 +57,7 @@ class SharedPackingListTest extends ListApiTestCase
                 ['id' => $a->id, 'name' => '歯ブラシ', 'memo' => null, 'group_id' => $group->id, 'sort_order' => 1],
                 ['id' => $b->id, 'name' => 'タオル', 'memo' => null, 'group_id' => null, 'sort_order' => 2],
             ])
+            ->assertJsonMissingPath('data.author_display_name')
             ->assertJsonMissingPath('data.user_id')
             ->assertJsonMissingPath('data.share_token');
     }

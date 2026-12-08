@@ -26,7 +26,6 @@ type Props = {
 
 /**
  * 公開リスト詳細（SC-11-2〜4）と限定公開のリスト（SC-18-2〜4、D-114）で共通の、見出しと持ち物。
- * 作成者名・チェック状態は出さない（D-32）。
  */
 export function PublicListContent({
   list,

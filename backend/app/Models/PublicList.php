@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * 元のリストを変えても変わらない。公開リスト一覧・詳細・コピー・取り込み・通報はこの写しを使う。
  * チェック状態・前回チェックした日・チェックした人などの個人の利用状況は持たない。
  */
-#[Fillable(['user_id', 'title', 'description', 'category_id', 'published_at', 'content_updated_at'])]
+#[Fillable(['user_id', 'title', 'description', 'category_id', 'published_at', 'content_updated_at', 'show_display_name'])]
 class PublicList extends Model
 {
     // 日時は最初に公開した日時（published_at）と公開内容を保存した日時（content_updated_at）だけを持つ
@@ -28,6 +28,7 @@ class PublicList extends Model
         return [
             'published_at' => 'datetime',
             'content_updated_at' => 'datetime',
+            'show_display_name' => 'boolean',
         ];
     }
 
@@ -58,6 +59,12 @@ class PublicList extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 
     /**

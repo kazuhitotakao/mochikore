@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\NoBodyRequest;
+use App\Http\Requests\PublicListDisplayNameRequest;
 use App\Http\Resources\PublicListSummaryResource;
 use App\Http\Resources\UpdatedPublicListResource;
 use App\Models\PackingList;
@@ -16,12 +17,12 @@ use Illuminate\Support\Facades\Gate;
 
 class ManagePublicListController extends Controller
 {
-    public function store(NoBodyRequest $request, PackingList $list, PublicListService $service): JsonResponse
+    public function store(PublicListDisplayNameRequest $request, PackingList $list, PublicListService $service): JsonResponse
     {
         Gate::authorize('update', $list);
-        $publicList = $service->publish($request->user(), $list);
+        $publicList = $service->publish($request->user(), $list, $request->validated('show_display_name', false));
 
-        return (new PublicListSummaryResource($publicList->load('category')))
+        return (new PublicListSummaryResource($publicList->load(['category', 'user:id,display_name'])))
             ->response()->setStatusCode($publicList->wasRecentlyCreated ? 201 : 200);
     }
 
@@ -29,7 +30,7 @@ class ManagePublicListController extends Controller
     {
         Gate::authorize('update', $list);
 
-        return new UpdatedPublicListResource($service->refresh($request->user(), $list)->load('category'));
+        return new UpdatedPublicListResource($service->refresh($request->user(), $list)->load(['category', 'user:id,display_name']));
     }
 
     public function index(Request $request): AnonymousResourceCollection
@@ -38,11 +39,18 @@ class ManagePublicListController extends Controller
             ['page' => ['bail', 'sometimes', 'required', 'string', 'regex:/\A[1-9][0-9]*\z/', 'integer', 'max:9007199254740991']],
             ['page.*' => __('validation.public_search.page')],
         );
-        $lists = $request->user()->publicLists()->listed()->with('category')
+        $lists = $request->user()->publicLists()->listed()->with(['category', 'user:id,display_name'])
             ->orderByDesc('published_at')->orderByDesc('id')
             ->paginate(20, ['*'], 'page', (int) ($fields['page'] ?? 1));
 
         return PublicListSummaryResource::collection($lists);
+    }
+
+    public function updateDisplayName(PublicListDisplayNameRequest $request, PublicList $publicList, PublicListService $service): PublicListSummaryResource
+    {
+        $updated = $service->updateDisplayName($request->user(), $publicList, $request->validated('show_display_name'));
+
+        return new PublicListSummaryResource($updated->load(['category', 'user:id,display_name']));
     }
 
     public function destroy(NoBodyRequest $request, PublicList $publicList, PublicListService $service): Response

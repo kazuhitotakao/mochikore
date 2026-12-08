@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { AppLink } from "@/components/AppLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -51,6 +51,9 @@ export function MyPublishedLists({
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [savingDisplayName, setSavingDisplayName] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const [displayNameError, setDisplayNameError] = useState<string | null>(null);
   const visible = lists.filter((list) => !removed.has(list.id));
   const headingRef = useRef<HTMLParagraphElement>(null);
 
@@ -92,6 +95,31 @@ export function MyPublishedLists({
     }
   }
 
+  async function changeDisplayName(id: number, show: boolean) {
+    if (busy.current || refreshing) return;
+    busy.current = true;
+    setSavingDisplayName(true);
+    setDisplayNameError(null);
+    setNotice(null);
+    try {
+      await clientApi(`/me/public-lists/${id}/display-name`, {
+        method: "PATCH",
+        body: { show_display_name: show },
+      });
+      // D-32：変更前の名前が手元の公開一覧や詳細に残らないよう、表示を読み直す。
+      startRefresh(() => router.refresh());
+      setNotice(show ? "表示名を公開しました。" : "表示名を非公開にしました。");
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return;
+      setDisplayNameError(
+        "表示名の設定を保存できませんでした。もう一度お試しください。",
+      );
+    } finally {
+      busy.current = false;
+      setSavingDisplayName(false);
+    }
+  }
+
   return (
     <>
       <p
@@ -102,6 +130,16 @@ export function MyPublishedLists({
       >
         {notice}
       </p>
+      {visible.length > 0 && (
+        <p id="published-display-name-info" className="text-sm text-muted">
+          表示名を公開すると、誰でも見られます。アカウントで名前を変えると公開リストにも反映されます。
+        </p>
+      )}
+      {displayNameError && (
+        <p role="alert" className="text-sm text-danger">
+          {displayNameError}
+        </p>
+      )}
       {visible.length === 0 ? (
         <p className="text-muted">公開したリストはありません。</p>
       ) : (
@@ -127,11 +165,26 @@ export function MyPublishedLists({
                   {tokyoDateLabel(new Date(list.published_at), new Date())}
                   に公開
                 </time>
+                <label className="tap-target flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="shrink-0"
+                    checked={Boolean(list.author_display_name)}
+                    disabled={sending || savingDisplayName || refreshing}
+                    aria-label={`「${list.title}」の表示名を公開する`}
+                    aria-describedby="published-display-name-info"
+                    onChange={(event) =>
+                      void changeDisplayName(list.id, event.target.checked)
+                    }
+                  />
+                  表示名を公開する
+                </label>
               </div>
               <button
                 type="button"
                 aria-label={`「${list.title}」の公開リストを削除`}
                 className="btn-danger-outline btn-sm tap-target shrink-0"
+                disabled={savingDisplayName || refreshing}
                 onClick={() => {
                   setNotice(null);
                   setError(null);

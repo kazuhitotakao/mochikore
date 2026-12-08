@@ -200,7 +200,7 @@ export function DeleteAccountDialog({
                       id="public-lists-keep-description"
                       className="text-sm text-muted"
                     >
-                      退会後も同じURLで誰でも閲覧できます。
+                      退会後も同じURLで誰でも閲覧できます。表示名は公開されなくなります。
                     </span>
                   </span>
                 </label>

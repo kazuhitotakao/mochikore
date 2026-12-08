@@ -20,7 +20,7 @@ class UserController extends Controller
     }
 
     /**
-     * API-55 表示名を変える（D-119）。共同編集のメンバーに見せる名前で、公開リストには出さない（D-32）。
+     * API-55 表示名を変える。共同編集と、表示名の公開を選んだリストで使う（D-119・D-32）。
      */
     public function update(UpdateProfileRequest $request): UserResource
     {

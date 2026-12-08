@@ -16,6 +16,7 @@ type Props = {
   title: string;
   message: ReactNode;
   caution?: string;
+  children?: ReactNode;
   confirmLabel: string;
   confirmButtonRef?: Ref<HTMLButtonElement>;
   cancelLabel: string;
@@ -36,6 +37,7 @@ export function ConfirmDialog({
   title,
   message,
   caution,
+  children,
   confirmLabel,
   confirmButtonRef,
   cancelLabel,
@@ -89,6 +91,7 @@ export function ConfirmDialog({
         </div>
         {caution && <p className="mt-3 text-sm text-muted">{caution}</p>}
       </div>
+      {children}
       {error && (
         <p role="alert" className="mt-3 text-danger">
           {error}

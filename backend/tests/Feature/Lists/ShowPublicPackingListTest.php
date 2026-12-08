@@ -40,6 +40,7 @@ class ShowPublicPackingListTest extends ListApiTestCase
                 'id' => $this->publicId($list),
                 'title' => $list->title,
                 'description' => "1行目\n2行目",
+                'author_display_name' => null,
                 'category' => ['id' => $list->category->id, 'name' => $list->category->name],
                 'published_at' => $public->published_at->toJSON(),
                 'groups' => [

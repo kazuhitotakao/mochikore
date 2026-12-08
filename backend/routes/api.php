@@ -112,6 +112,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/lists/{list}/public-content', [ManagePublicListController::class, 'store']);
         Route::put('/lists/{list}/public-content', [ManagePublicListController::class, 'update']);
         Route::get('/me/public-lists', [ManagePublicListController::class, 'index']);
+        Route::patch('/me/public-lists/{publicList}/display-name', [ManagePublicListController::class, 'updateDisplayName'])->whereNumber('publicList');
         Route::delete('/me/public-lists/{publicList}', [ManagePublicListController::class, 'destroy'])->whereNumber('publicList');
         // API-46・47・D-114：限定公開のリンクを作る・止める
         Route::post('/lists/{list}/share-link', [ShareLinkController::class, 'store']);

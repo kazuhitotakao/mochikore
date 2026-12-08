@@ -60,6 +60,11 @@ export function PublicListResults({
                 className="card flex flex-col gap-1 px-4 py-3 press hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <h2 className="font-medium wrap-break-word">{list.title}</h2>
+                {list.author_display_name && (
+                  <p className="text-sm text-muted wrap-break-word">
+                    {list.author_display_name}
+                  </p>
+                )}
                 {list.description && (
                   <p className="line-clamp-2 text-sm text-muted">
                     {list.description}
