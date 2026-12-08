@@ -15,11 +15,10 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 import type { PackingListSummary } from "@/types/api";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
-import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { DuplicateListDialog } from "./DuplicateListDialog";
 import { editHrefFromIndex } from "./editReturn";
+import { ListBadges } from "./ListBadges";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
-import { PublicBadge } from "./PublicBadge";
 import { SwipeDeleteLayer, type SwipeAction } from "./SwipeDeleteLayer";
 import { SWIPE_ACTION_WIDTH, useSwipeToDelete } from "./useSwipeToDelete";
 
@@ -87,6 +86,13 @@ export function OwnListCard({
   const [combining, setCombining] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const listBadges = {
+    category: list.category.name,
+    isPublic: list.is_public,
+    hasShareLink: list.has_share_link,
+    isCollaborating: !list.is_owner || list.member_count > 0,
+    isInviting: list.is_inviting,
+  };
   // 「…」を開き直したときにカーソルを移す項目。描画に使わないので ref に置く
   const focusAfterReopen = useRef<MenuItemKey | null>(null);
   const focusAfterDuplicate = useRef(false);
@@ -314,13 +320,13 @@ export function OwnListCard({
               「…」の下に入る名前と説明文は右を空け、今までと同じ幅で折り返す。
               D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（Laravel への送信・
               ログインの期限の延長、D-36）は押してから行う。押した瞬間に骨組み（一度開いた画面なら前の内容）を出し、
-              骨組みの見出しには押したリストの名前とカテゴリーを出す */}
+              骨組みの見出しには押したリストの名前と、カードに出ていた印を出す */}
           <AppLink
             href={`/lists/${list.id}`}
             onClick={() =>
               rememberOpeningTitle(`/lists/${list.id}`, {
                 title: list.title,
-                category: list.category.name,
+                listBadges,
               })
             }
             data-list-link
@@ -353,17 +359,7 @@ export function OwnListCard({
             )}
             <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
               {/* 利用者の指示で、全体の件数は出さない（D-63）。未チェックの数はリスト名の右（D-187） */}
-              <span className="tag-category">{list.category.name}</span>
-              {/* D-73（利用者の指示）：SC-07と同じく、公開しているリストにだけ「公開中」を付ける */}
-              {list.is_public && <PublicBadge />}
-              {list.has_share_link && <PublicBadge mode="limited" />}
-              {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける。
-                  D-138：招待リンクを作って、まだ誰も参加していない自分のリストは「招待中」 */}
-              {!list.is_owner || list.member_count > 0 ? (
-                <CollaborativeBadge />
-              ) : (
-                list.is_inviting && <InvitingBadge />
-              )}
+              <ListBadges {...listBadges} />
               {/* D-73：印と同じ行に入らないときは、次の行の右端に回る */}
               <span className="ml-auto">
                 {showCreatedDate

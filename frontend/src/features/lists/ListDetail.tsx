@@ -100,12 +100,11 @@ import {
   useItemSortSensors,
   type ItemSortData,
 } from "./itemSorting";
+import { ListBadges } from "./ListBadges";
 import { ListMenu } from "./ListMenu";
 import { OrganizeItemsLink } from "./OrganizeItemsLink";
 import { SelectionList } from "./SelectionList";
 import { SHOW_CHECKED_PARAM } from "./showChecked";
-import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
-import { PublicBadge } from "./PublicBadge";
 import { RepeatGroupsToggle } from "./RepeatGroupsToggle";
 import { ShowCheckedToggle } from "./ShowCheckedToggle";
 import { TransferItemsDialog, type TransferMode } from "./TransferItemsDialog";
@@ -332,6 +331,12 @@ export function ListDetail({
         }
       : null,
   );
+  const listStatus = {
+    isPublic,
+    hasShareLink,
+    isCollaborating: !list.is_owner || memberCount > 0,
+    isInviting: invite !== null,
+  };
   const moderatedNoticeId = useId();
   // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを（D-118）、
   // 重ねてグループにした後は「元に戻す」を添える（D-123）
@@ -2176,8 +2181,6 @@ export function ListDetail({
   }
 
   function renderCombinedHeader(frame: CombinedFrame) {
-    const showCollaborationBadge = !list.is_owner || memberCount > 0;
-
     return (
       <div
         data-split-head
@@ -2190,7 +2193,7 @@ export function ListDetail({
             className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 text-lg font-medium large:text-xl xlarge:text-2xl"
           >
             {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
-              骨組みの見出しには、このリストの名前とカテゴリーを出す */}
+              骨組みの見出しには、このリストの名前・カテゴリー・状態の印を出す */}
             <AppLink
               href={listPagePath(`/lists/${list.id}`, {
                 combinedViewId: frame.viewId,
@@ -2198,7 +2201,7 @@ export function ListDetail({
               onClick={() =>
                 rememberOpeningTitle(`/lists/${list.id}`, {
                   title: meta.title,
-                  category: meta.category.name,
+                  listBadges: { category: meta.category.name, ...listStatus },
                 })
               }
               className="min-w-0 wrap-break-word underline-offset-4 press-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
@@ -2213,18 +2216,12 @@ export function ListDetail({
             )}
           </h2>
           {/* 収まらない印はまとまりごと次の行に回す。下の切り替えと同じく、リスト名の字面に合わせて1px下げる（D-139）。 */}
-          {(isPublic ||
-            hasShareLink ||
-            showCollaborationBadge ||
-            invite !== null) && (
+          {(listStatus.isPublic ||
+            listStatus.hasShareLink ||
+            listStatus.isCollaborating ||
+            listStatus.isInviting) && (
             <span className="flex shrink-0 translate-y-px items-center gap-1">
-              {isPublic && <PublicBadge />}
-              {hasShareLink && <PublicBadge mode="limited" />}
-              {showCollaborationBadge ? (
-                <CollaborativeBadge />
-              ) : (
-                invite !== null && <InvitingBadge />
-              )}
+              <ListBadges {...listStatus} />
             </span>
           )}
         </div>
@@ -2352,16 +2349,7 @@ export function ListDetail({
                 // SC-07-2（利用者の指示）：カテゴリーと状態の印は「←」の横の空きに置き、リスト名の下に行を増やさない。
                 // 高さは「←」の丸（44px、D-162）にそろえ、中央を合わせる
                 <p className="flex min-h-11 min-w-0 flex-wrap items-center gap-2">
-                  <span className="tag-category">{meta.category.name}</span>
-                  {isPublic && <PublicBadge />}
-                  {hasShareLink && <PublicBadge mode="limited" />}
-                  {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける。
-                    D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
-                  {!list.is_owner || memberCount > 0 ? (
-                    <CollaborativeBadge />
-                  ) : (
-                    invite !== null && <InvitingBadge />
-                  )}
+                  <ListBadges category={meta.category.name} {...listStatus} />
                 </p>
               }
               // 選ぶ表示の間は、ほかの操作をしない（D-100）
