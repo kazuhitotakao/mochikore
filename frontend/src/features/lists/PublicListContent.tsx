@@ -63,7 +63,7 @@ export function PublicListContent({
           </h1>
         )}
         <p className="flex flex-wrap items-center gap-2">
-          <span className="tag">{list.category.name}</span>
+          <span className="tag-category">{list.category.name}</span>
           <PublicBadge mode={mode} />
         </p>
         {list.description && (

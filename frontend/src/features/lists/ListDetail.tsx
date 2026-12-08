@@ -2176,81 +2176,93 @@ export function ListDetail({
   }
 
   function renderCombinedHeader(frame: CombinedFrame) {
+    const showCollaborationBadge = !list.is_owner || memberCount > 0;
+
     return (
       <div
         data-split-head
         // D-193：まとめ表示の通常表示では、上に残る「←」の行のすぐ下に残す（分割表示はリストの入れ物の上端、0px）
-        className="sticky top-[var(--combined-pinned-top,0px)] z-20 -mx-5 flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-background px-5 lg:mx-0 lg:px-0 large:min-h-14 xlarge:min-h-16"
+        className="sticky top-[var(--combined-pinned-top,0px)] z-20 -mx-5 flex min-h-12 shrink-0 items-center gap-1 border-b border-line bg-background px-5 lg:mx-0 lg:px-0 large:min-h-14 xlarge:min-h-16"
       >
-        <h2
-          id={combinedHeadingId}
-          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 text-lg font-medium large:text-xl xlarge:text-2xl"
-        >
-          {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
-              骨組みの見出しには、このリストの名前とカテゴリーを出す */}
-          <AppLink
-            href={listPagePath(`/lists/${list.id}`, {
-              combinedViewId: frame.viewId,
-            })}
-            onClick={() =>
-              rememberOpeningTitle(`/lists/${list.id}`, {
-                title: meta.title,
-                category: meta.category.name,
-              })
-            }
-            className="min-w-0 wrap-break-word underline-offset-4 press-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 py-0.5">
+          <h2
+            id={combinedHeadingId}
+            className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 text-lg font-medium large:text-xl xlarge:text-2xl"
           >
-            {meta.title}
-          </AppLink>
-          {/* D-110 と同じく、件数はたたんだときだけ薄い色で出す */}
-          {frame.collapsed && (
-            <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint">
-              （{visibleItems.length}件）
+            {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
+              骨組みの見出しには、このリストの名前とカテゴリーを出す */}
+            <AppLink
+              href={listPagePath(`/lists/${list.id}`, {
+                combinedViewId: frame.viewId,
+              })}
+              onClick={() =>
+                rememberOpeningTitle(`/lists/${list.id}`, {
+                  title: meta.title,
+                  category: meta.category.name,
+                })
+              }
+              className="min-w-0 wrap-break-word underline-offset-4 press-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              {meta.title}
+            </AppLink>
+            {/* D-110 と同じく、件数はたたんだときだけ薄い色で出す */}
+            {frame.collapsed && (
+              <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint">
+                （{visibleItems.length}件）
+              </span>
+            )}
+          </h2>
+          {/* 収まらない印はまとまりごと次の行に回す。下の切り替えと同じく、リスト名の字面に合わせて1px下げる（D-139）。 */}
+          {(isPublic ||
+            hasShareLink ||
+            showCollaborationBadge ||
+            invite !== null) && (
+            <span className="flex shrink-0 translate-y-px items-center gap-1">
+              {isPublic && <PublicBadge />}
+              {hasShareLink && <PublicBadge mode="limited" />}
+              {showCollaborationBadge ? (
+                <CollaborativeBadge />
+              ) : (
+                invite !== null && <InvitingBadge />
+              )}
             </span>
           )}
-        </h2>
-        {/* D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」。
-            D-154（利用者が選んだ）：見出しに「＋」を足したので、名前の幅を空けるため印はアイコンだけにする。
-            D-196：公開した内容があれば、共同編集を始めた後も「公開中」の印を付ける。 */}
-        {isPublic && <PublicBadge compact />}
-        {hasShareLink && <PublicBadge mode="limited" compact />}
-        {!list.is_owner || memberCount > 0 ? (
-          <CollaborativeBadge compact />
-        ) : (
-          invite !== null && <InvitingBadge compact />
-        )}
-        {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる。
+        </div>
+        <div className="-mr-2 flex shrink-0 items-center">
+          {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる。
             D-195：繰り返し利用のグループの表示の切り替えも同じ条件で、その左に置く */}
-        {!frame.collapsed &&
-          renderRepeatGroupsToggle("shrink-0 translate-y-px")}
-        {!frame.collapsed && renderShowCheckedToggle("shrink-0 translate-y-px")}
-        {/* D-154（利用者の指示）：いちばん下までスクロールしなくても持ち物を足せるよう、見出しに「＋」を置く。
+          {!frame.collapsed &&
+            renderRepeatGroupsToggle("shrink-0 translate-y-px")}
+          {!frame.collapsed &&
+            renderShowCheckedToggle("shrink-0 translate-y-px")}
+          {/* D-154（利用者の指示）：いちばん下までスクロールしなくても持ち物を足せるよう、見出しに「＋」を置く。
             押すと、このリストの一覧の最後の追加欄を開く。たたんでいる間と選ぶ表示の間は出さない */}
-        {!frame.collapsed && !selecting && (
+          {!frame.collapsed && !selecting && (
+            <button
+              type="button"
+              aria-label={`${meta.title}に項目を追加`}
+              onClick={(event) => addItemRow.current?.openFromButton(event)}
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              <Icon name="plus" className="size-5" />
+            </button>
+          )}
           <button
             type="button"
-            aria-label={`${meta.title}に項目を追加`}
-            onClick={(event) => addItemRow.current?.openFromButton(event)}
+            aria-expanded={!frame.collapsed}
+            aria-controls={combinedContentId}
+            aria-label={
+              frame.collapsed ? `${meta.title}を開く` : `${meta.title}をたたむ`
+            }
+            onClick={frame.onToggleCollapsed}
             className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
-            <Icon name="plus" className="size-5" />
+            <Icon
+              name="chevron"
+              className={`size-5 transition-transform duration-200 ${frame.collapsed ? "-rotate-90" : ""}`}
+            />
           </button>
-        )}
-        <button
-          type="button"
-          aria-expanded={!frame.collapsed}
-          aria-controls={combinedContentId}
-          aria-label={
-            frame.collapsed ? `${meta.title}を開く` : `${meta.title}をたたむ`
-          }
-          onClick={frame.onToggleCollapsed}
-          className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-brand press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-        >
-          <Icon
-            name="chevron"
-            className={`size-5 transition-transform duration-200 ${frame.collapsed ? "-rotate-90" : ""}`}
-          />
-        </button>
+        </div>
       </div>
     );
   }
@@ -2337,37 +2349,18 @@ export function ListDetail({
               back={backLink}
               heading={{ id: pageHeadingId, title: meta.title }}
               middle={
-                // SC-07-2（利用者の指示）：カテゴリーと「公開中」の印は「←」の横の空きに置き、リスト名の下の行をなくして
-                // 一覧を上げる。
+                // SC-07-2（利用者の指示）：カテゴリーと状態の印は「←」の横の空きに置き、リスト名の下に行を増やさない。
                 // 高さは「←」の丸（44px、D-162）にそろえ、中央を合わせる
                 <p className="flex min-h-11 min-w-0 flex-wrap items-center gap-2">
-                  <span className="tag">{meta.category.name}</span>
-                  {isPublic && (
-                    <CompactOnPhone
-                      full={<PublicBadge />}
-                      compact={<PublicBadge compact />}
-                    />
-                  )}
-                  {hasShareLink && (
-                    <CompactOnPhone
-                      full={<PublicBadge mode="limited" />}
-                      compact={<PublicBadge mode="limited" compact />}
-                    />
-                  )}
+                  <span className="tag-category">{meta.category.name}</span>
+                  {isPublic && <PublicBadge />}
+                  {hasShareLink && <PublicBadge mode="limited" />}
                   {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける。
                     D-138：招待リンクを作って、まだ誰も参加していないときは「招待中」 */}
                   {!list.is_owner || memberCount > 0 ? (
-                    <CompactOnPhone
-                      full={<CollaborativeBadge />}
-                      compact={<CollaborativeBadge compact />}
-                    />
+                    <CollaborativeBadge />
                   ) : (
-                    invite !== null && (
-                      <CompactOnPhone
-                        full={<InvitingBadge />}
-                        compact={<InvitingBadge compact />}
-                      />
-                    )
+                    invite !== null && <InvitingBadge />
                   )}
                 </p>
               }
@@ -2873,27 +2866,6 @@ export function ListDetail({
           setBulkDeleteError(null);
         }}
       />
-    </>
-  );
-}
-
-/**
- * D-184（利用者の指示）：SC-07 の「←」の行は右に「項目を整理」と「…」が並ぶので、スマホ幅（640px未満）では
- * カテゴリーの隣の印（公開中・共同編集・招待中）を、まとめ表示の見出しと同じアイコンだけの丸にする
- * （文字つきのままだと、長いカテゴリーでは印が次の段に落ちた）。PC は幅が足りるので文字つきのまま。
- * どちらも p の flex の並びに入るよう、包みは contents にする
- */
-function CompactOnPhone({
-  full,
-  compact,
-}: {
-  full: ReactNode;
-  compact: ReactNode;
-}) {
-  return (
-    <>
-      <span className="contents sm:hidden">{compact}</span>
-      <span className="hidden sm:contents">{full}</span>
     </>
   );
 }

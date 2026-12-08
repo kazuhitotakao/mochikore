@@ -20,6 +20,7 @@ import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { InviteLink, ItemDeleteResult } from "@/types/api";
+import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { CollaborationDialog } from "./CollaborationDialog";
 import { bulkDeleteErrorMessage } from "./itemErrors";
 import { tokyoDateLabel } from "./lastChecked";
@@ -28,6 +29,7 @@ import { TextExportDialog } from "./TextExportDialog";
 import type { TextSource } from "./listText";
 import { listPagePath } from "@/features/combined-views/returnPath";
 import type { PublishList } from "./usePublishList";
+import { PublicBadge } from "./PublicBadge";
 import { publicListDetailFromListHref } from "./publicSearch";
 import { PublishConfirmDialog } from "./PublishConfirmDialog";
 
@@ -182,6 +184,8 @@ export function ListMenu({
   const [exporting, setExporting] = useState(false);
   // D-119・D-196：共同編集中の内容を新たに公開・リンクで共有することはできない。
   const collaborative = memberCount > 0 || invite !== null;
+  // D-114・D-48：運営が非公開にしたリストのリンクは開けないので、限定公開の状態を表示しない。
+  const hasShareLink = shareToken !== null && !shareDisabled;
   const inviteBlockedReason = shareDisabled
     ? "このリストは運営により非公開になっています。"
     : shareToken !== null
@@ -358,17 +362,6 @@ export function ListMenu({
       `グループ（${allDeleteTarget.groupIds.length}件）`,
   ].filter((part) => typeof part === "string");
 
-  // D-169（利用者の選んだ案）：「共有・公開」の右端に、中の操作の今の状態をまとめて出す（開かなくても分かるように）。
-  // D-196：公開した内容がある元リストも招待できるので、公開と共同編集の印を並べる。
-  // 運営が非公開にしたリストはリンクが開けないので「共有中」を出さない（D-114・D-48）
-  const shareStatus = [
-    publicListId !== null && "一般公開中",
-    shareToken !== null && !shareDisabled && "限定公開中",
-    collaborative && (memberCount > 0 ? `${memberCount + 1}人` : "招待中"),
-  ]
-    .filter(Boolean)
-    .join("・");
-
   // SC-07-4・D-119：招待した人と同じリストを一緒に編集する。メンバーには顔ぶれだけを見せる。
   // 人数は所有者を入れて数え、「リンクで共有」の「共有中」と同じ位置に出す。
   // 所有者は「共有・公開」の中、メンバーは「…」に直接置く（D-169）
@@ -495,7 +488,7 @@ export function ListMenu({
             <MenuLabel icon="link">限定公開</MenuLabel>
             {/* D-114（利用者の指示）：ダイアログを開かなくても共有中か分かるよう、行の右端に出す。
                 運営が非公開にしたリストはリンクが開けなくなるので出さない（D-48） */}
-            {shareToken !== null && !shareDisabled && (
+            {hasShareLink && (
               <span className="mr-1 ml-auto text-sm text-brand">公開中</span>
             )}
           </button>
@@ -598,15 +591,17 @@ export function ListMenu({
                       type="button"
                       data-menu-item="share-publish"
                       onClick={() => showMenuPage("share")}
-                      className={MENU_ITEM}
+                      className={`${MENU_ITEM} whitespace-nowrap`}
                     >
                       <MenuLabel icon="share">共有・公開</MenuLabel>
-                      {/* D-169（利用者の選んだ案）：開かなくても今の状態が分かるよう、公開中・共有中・共同編集の人数を右端に出す */}
-                      <span className="ml-auto flex items-center gap-1">
-                        {shareStatus && (
-                          <span className="text-sm text-brand">
-                            {shareStatus}
-                          </span>
+                      {/* D-169：状態が複数あっても行名が折り返さないよう、一覧と同じ印を出す。 */}
+                      <span className="ml-auto flex shrink-0 items-center gap-1">
+                        {publicListId !== null && <PublicBadge />}
+                        {hasShareLink && <PublicBadge mode="limited" />}
+                        {memberCount > 0 ? (
+                          <CollaborativeBadge peopleCount={memberCount + 1} />
+                        ) : (
+                          invite !== null && <InvitingBadge />
                         )}
                         <Icon
                           name="chevron"

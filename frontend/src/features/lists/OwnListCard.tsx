@@ -353,7 +353,7 @@ export function OwnListCard({
             )}
             <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
               {/* 利用者の指示で、全体の件数は出さない（D-63）。未チェックの数はリスト名の右（D-187） */}
-              <span className="tag">{list.category.name}</span>
+              <span className="tag-category">{list.category.name}</span>
               {/* D-73（利用者の指示）：SC-07と同じく、公開しているリストにだけ「公開中」を付ける */}
               {list.is_public && <PublicBadge />}
               {list.has_share_link && <PublicBadge mode="limited" />}
