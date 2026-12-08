@@ -120,6 +120,13 @@ export function PublicListView({
           <PinnedTopRow
             className="-mt-2 -mb-4 items-start py-2"
             back={before}
+            middle={
+              list.author_display_name && (
+                <p className="text-right text-sm wrap-break-word text-muted">
+                  {list.author_display_name}
+                </p>
+              )
+            }
             heading={{ id: headingId, title: list.title }}
             end={menuButton}
           />

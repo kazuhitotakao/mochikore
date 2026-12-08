@@ -41,6 +41,7 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "POST", path: /^\/lists\/\d+\/public-content$/ },
   { method: "PUT", path: /^\/lists\/\d+\/public-content$/ },
   { method: "GET", path: /^\/me\/public-lists$/ },
+  { method: "PATCH", path: /^\/me\/public-lists\/\d+\/display-name$/ },
   { method: "DELETE", path: /^\/me\/public-lists\/\d+$/ },
   // API-46・47：限定公開のリンクを作る・止める（D-114）
   { method: "POST", path: /^\/lists\/\d+\/share-link$/ },

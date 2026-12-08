@@ -28,6 +28,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
             'id' => $this->publicId($list),
             'title' => $list->title,
             'description' => '公開する説明',
+            'author_display_name' => null,
             'category' => ['id' => $list->category->id, 'name' => $list->category->name],
             'published_at' => $list->publicList->published_at->toJSON(),
         ], $response->json('data.0'));
@@ -152,7 +153,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
             array_column($response->json('data'), 'id'),
         );
         // D-63：コピーした数は返さない
-        $this->assertSame(['id', 'title', 'description', 'category', 'published_at'], array_keys($response->json('data.0')));
+        $this->assertSame(['id', 'title', 'description', 'author_display_name', 'category', 'published_at'], array_keys($response->json('data.0')));
 
         // 新しい順（省略と newest は同じ）は、コピーの数に関係なく最初に公開した日時が新しい順
         $newestOrder = [$this->publicId($newest), $this->publicId($none), $this->publicId($deletedCopy), $this->publicId($most), $this->publicId($oldest)];

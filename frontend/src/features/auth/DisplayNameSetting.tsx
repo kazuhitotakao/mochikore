@@ -16,7 +16,7 @@ type Props = {
 };
 
 /**
- * SC-12-10 表示名（F-34、D-119）。共同編集のメンバーに見せる名前を変える（API-55）。会員登録で入れてある（D-127）。
+ * SC-12-10 表示名。共同編集と、本人が名前を公開したリストに見える名前を変える（API-55、D-32・D-119）。
  * ふだんは今の名前と「変更」だけを出し、押したときに同じ行の中で入力欄を開く。
  */
 export function DisplayNameSetting({ displayName }: Props) {
@@ -90,7 +90,7 @@ export function DisplayNameSetting({ displayName }: Props) {
         }
       >
         <p className="text-sm text-muted">
-          共同編集のメンバーに見える名前です。
+          共同編集のメンバーと、表示名を公開しているリストに表示されます。
         </p>
         {saved && (
           <p role="status" className="text-sm">
@@ -110,7 +110,7 @@ export function DisplayNameSetting({ displayName }: Props) {
           value={name}
           error={nameError}
           disabled={sending}
-          hint="共同編集のメンバーに見える名前です。"
+          hint="変更すると、表示名を公開しているリストにも反映されます。"
           labelledBy={titleId}
           autoFocus
           onChange={(value) => {

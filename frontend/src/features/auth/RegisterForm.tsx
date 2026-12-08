@@ -135,7 +135,7 @@ export function RegisterForm({ currentPath, loginHref, inviteToken }: Props) {
       <DisplayNameField
         id="display_name"
         label="表示名（ニックネーム）"
-        hint="本名でなくてもかまいません。共同編集のメンバーにだけ見え、公開リストには出ません。"
+        hint="本名でなくてもかまいません。共同編集のメンバーに表示されます。一般公開では、公開するか選べます。"
         value={displayName}
         onChange={(value) => {
           setDisplayName(value);

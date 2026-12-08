@@ -25,6 +25,7 @@ class PublicPackingListController extends Controller
         $public = DB::transaction(fn () => PublicList::listed()->sharedLock()
             ->with([
                 'category',
+                'user:id,display_name',
                 'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
                 'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
             ])->findOrFail($publicList->id), 3);
@@ -38,7 +39,7 @@ class PublicPackingListController extends Controller
     public function index(IndexPublicListsRequest $request): AnonymousResourceCollection
     {
         $filters = $request->validated();
-        $lists = PublicList::listed()->with('category');
+        $lists = PublicList::listed()->with(['category', 'user:id,display_name']);
 
         if (($filters['keyword'] ?? null) !== null) {
             // D-18：入力の%・_をワイルドカードにせず、リスト名の部分一致だけで探す

@@ -15,11 +15,12 @@ class PublicListSummaryResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        // D-32・63：作成者の情報・持ち物の件数・本人用の項目を公開用の応答に含めない
+        // D-32：本人が選んだときだけ今の表示名を出す。退会して所有者がいなくなった場合は null になる。
         return [
             'id' => $this->id,
             'title' => $this->title,
             'description' => $this->description,
+            'author_display_name' => $this->show_display_name ? $this->user?->display_name : null,
             'category' => [
                 'id' => $this->category->id,
                 'name' => $this->category->name,

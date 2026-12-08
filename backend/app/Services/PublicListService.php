@@ -15,9 +15,9 @@ use Illuminate\Support\Facades\DB;
  */
 class PublicListService
 {
-    public function publish(User $user, PackingList $list): PublicList
+    public function publish(User $user, PackingList $list, bool $showDisplayName = false): PublicList
     {
-        return DB::transaction(function () use ($user, $list) {
+        return DB::transaction(function () use ($user, $list, $showDisplayName) {
             // 退会と順番をそろえ、処理の途中で公開内容が増えないようにする（D-196）。
             User::query()->lockForUpdate()->findOrFail($user->id);
             $locked = PackingList::query()->lockForUpdate()->findOrFail($list->id);
@@ -30,7 +30,7 @@ class PublicListService
 
             $this->ensurePublishable($locked);
 
-            return $this->writeSnapshot($locked, now());
+            return $this->writeSnapshot($locked, now(), $showDisplayName);
         }, 3);
     }
 
@@ -67,6 +67,19 @@ class PublicListService
         }, 3);
     }
 
+    public function updateDisplayName(User $user, PublicList $publicList, bool $showDisplayName): PublicList
+    {
+        return DB::transaction(function () use ($user, $publicList, $showDisplayName) {
+            // D-32・D-196：退会・削除と同じ順にロックし、元のリストが消えても本人は表示名を外せるようにする。
+            User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = PublicList::listed()->lockForUpdate()->findOrFail($publicList->id);
+            abort_unless($locked->user_id === $user->id, 404);
+            $locked->update(['show_display_name' => $showDisplayName]);
+
+            return $locked;
+        }, 3);
+    }
+
     /** D-48：運営が元のリストを非公開にしたときは、紐づいた公開内容も消す。 */
     public function removeLocked(PackingList $locked): void
     {
@@ -78,12 +91,13 @@ class PublicListService
      * 空のグループのチェック・削除した持ち物は写さない（D-136）。グループと持ち物は API-07 と同じ並びで写す。
      * 元のリストはロックした後で呼ぶ（分類の保存の途中を写さない、D-61）。
      */
-    public function writeSnapshot(PackingList $list, Carbon $publishedAt): PublicList
+    public function writeSnapshot(PackingList $list, Carbon $publishedAt, bool $showDisplayName = false): PublicList
     {
         $public = $list->publicList()->create([
             ...$this->snapshotFields($list),
             'user_id' => $list->user_id,
             'published_at' => $publishedAt,
+            'show_display_name' => $showDisplayName,
         ]);
         $this->writeSnapshotContents($list, $public);
 

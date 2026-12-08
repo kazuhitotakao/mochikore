@@ -40,7 +40,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
-          最終更新日：<time dateTime="2026-11-28">2026年11月28日</time>
+          最終更新日：<time dateTime="2026-12-08">2026年12月8日</time>
         </p>
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
@@ -105,7 +105,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
                 メールアドレス、パスワード、メール認証の状態などを、会員登録・ログイン・本人確認や、登録確認・パスワード再設定のメール送信に使います。
               </p>
               <p>
-                表示名（ニックネーム）は、会員登録のときに入れていただき、共同編集で同じリストのメンバーと、招待リンクを開いた人に表示します。公開リストには表示しません。
+                表示名（ニックネーム）は、会員登録のときに入れていただき、共同編集で同じリストのメンバーと、招待リンクを開いた人に表示します。一般公開では、リストごとに表示名を公開するか選べます。
               </p>
               <p>
                 写真は、アカウント設定で載せたときだけ保存し、本人と、共同編集で同じリストのメンバーに表示します。公開リストには表示しません。写真は端末の中で小さく作り直してから送るので、撮影場所などの情報は保存しません。
@@ -161,13 +161,15 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           <div className="flex flex-col gap-2">
             <h3 className="font-bold">公開される情報</h3>
             <p>リスト名・説明・カテゴリー・項目とメモ・グループ名と並び順</p>
+            <p>
+              表示名の公開を選んだリストには、現在の表示名が公開されます。表示名を変更すると、該当する公開リストにも反映されます。「自分の公開リスト」で表示名の公開を切り替えられます。
+            </p>
           </div>
           <div className="flex flex-col gap-2">
             <h3 className="font-bold">公開されない情報</h3>
             <p>以下の情報は、公開リストに表示されません。</p>
             <ul className="list-disc pl-5">
               <li>作成者のメールアドレス</li>
-              <li>作成者の表示名</li>
               <li>作成者のプロフィール写真</li>
               <li>項目のチェック状態</li>
             </ul>
@@ -282,7 +284,9 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           <p>
             退会時に、公開リストをすべて残すか、すべて削除するかを選択できます。
           </p>
-          <p>残す場合は、退会後も同じURLで誰でも閲覧できます。</p>
+          <p>
+            残す場合は、退会後も同じURLで誰でも閲覧できます。表示名は公開されなくなります。
+          </p>
         </div>
         <div className="flex flex-col gap-3">
           <h3 className="font-bold">データの控え</h3>

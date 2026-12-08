@@ -43,9 +43,9 @@ class PublicListSnapshotTest extends ListApiTestCase
     /**
      * API-14 で公開する（本人の操作）。
      */
-    private function publishByApi(): TestResponse
+    private function publishByApi(array $body = []): TestResponse
     {
-        return $this->actingAsUser($this->owner)->postJson("/api/lists/{$this->list->id}/public-content");
+        return $this->actingAsUser($this->owner)->postJson("/api/lists/{$this->list->id}/public-content", $body);
     }
 
     /**
@@ -209,7 +209,8 @@ class PublicListSnapshotTest extends ListApiTestCase
 
     public function test_退会では扱いを選び残すとアカウントを消しても同じ番号で閲覧できる(): void
     {
-        $id = $this->publishByApi()->assertCreated()->json('data.id');
+        $id = $this->publishByApi(['show_display_name' => true])->assertCreated()
+            ->assertJsonPath('data.author_display_name', $this->owner->display_name)->json('data.id');
         $this->getJson('/api/me')->assertOk()->assertJsonPath('data.has_public_lists', true);
         $this->deleteJson('/api/me', ['password' => 'Password1!'])->assertUnprocessable()
             ->assertJsonValidationErrors('public_lists');
@@ -224,6 +225,52 @@ class PublicListSnapshotTest extends ListApiTestCase
         $this->assertNull($public->user_id);
         $this->assertNull($public->packing_list_id);
         $this->app['auth']->forgetGuards();
-        $this->withoutToken()->getJson("/api/public/lists/{$id}")->assertOk()->assertJsonPath('data.title', '夏の旅行');
+        $this->withoutToken()->getJson("/api/public/lists/{$id}")->assertOk()
+            ->assertJsonPath('data.title', '夏の旅行')->assertJsonPath('data.author_display_name', null);
+        $this->getJson('/api/public/lists')->assertOk()->assertJsonPath('data.0.author_display_name', null);
+    }
+
+    public function test_表示名はリストごとの選択で公開し、現在の名前に連動する(): void
+    {
+        $this->publishByApi(['show_display_name' => 'true'])->assertUnprocessable()->assertJsonValidationErrors('show_display_name');
+        $this->publishByApi(['author_display_name' => '任意の名前'])->assertUnprocessable()->assertJsonValidationErrors('author_display_name');
+        $id = $this->publishByApi(['show_display_name' => true])->assertCreated()
+            ->assertJsonPath('data.author_display_name', $this->owner->display_name)->json('data.id');
+        $this->publishByApi(['show_display_name' => false])->assertOk()
+            ->assertJsonPath('data.author_display_name', $this->owner->display_name);
+
+        $privateNameList = PackingList::factory()->for($this->owner)->create();
+        PackingListItem::factory()->for($privateNameList)->create();
+        $hiddenId = $this->postJson("/api/lists/{$privateNameList->id}/public-content")->assertCreated()
+            ->assertJsonPath('data.author_display_name', null)->json('data.id');
+        $this->patchJson('/api/me', ['display_name' => '新しい表示名'])->assertOk();
+        $this->putJson("/api/lists/{$this->list->id}/public-content")->assertOk()
+            ->assertJsonPath('data.author_display_name', '新しい表示名');
+
+        $this->app['auth']->forgetGuards();
+        $this->withoutToken()->getJson("/api/public/lists/{$id}")->assertOk()
+            ->assertJsonPath('data.author_display_name', '新しい表示名')
+            ->assertJsonMissingPath('data.user_id')->assertJsonMissingPath('data.email')->assertJsonMissingPath('data.avatar');
+        $this->getJson('/api/public/lists')->assertOk()
+            ->assertJsonPath('data.0.author_display_name', null)->assertJsonPath('data.0.id', $hiddenId)
+            ->assertJsonPath('data.1.author_display_name', '新しい表示名');
+    }
+
+    public function test_本人は元のリストを削除しても表示名を切り替えられる(): void
+    {
+        $id = $this->publishByApi()->assertCreated()->json('data.id');
+        $this->deleteJson("/api/lists/{$this->list->id}")->assertNoContent();
+        $path = "/api/me/public-lists/{$id}/display-name";
+        $this->patchJson($path)->assertUnprocessable()->assertJsonValidationErrors('_form');
+        $this->patchJson($path, ['show_display_name' => 1])->assertUnprocessable()->assertJsonValidationErrors('show_display_name');
+        $owner = $this->owner;
+        $this->app['auth']->forgetGuards();
+        $this->actingAsUser(User::factory()->create())->patchJson($path, ['show_display_name' => true])->assertNotFound();
+        $this->app['auth']->forgetGuards();
+        $this->actingAsUser($owner)->patchJson($path, ['show_display_name' => true])->assertOk()
+            ->assertJsonPath('data.author_display_name', $owner->display_name);
+        $this->getJson('/api/me/public-lists')->assertOk()->assertJsonPath('data.0.author_display_name', $owner->display_name);
+        $this->patchJson($path, ['show_display_name' => false])->assertOk()->assertJsonPath('data.author_display_name', null);
+        $this->getJson("/api/public/lists/{$id}")->assertOk()->assertJsonPath('data.author_display_name', null);
     }
 }

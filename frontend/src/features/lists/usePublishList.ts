@@ -34,6 +34,7 @@ export function usePublishList({
   const [confirming, setConfirming] = useState<PublicationAction | null>(null);
   const [sending, setSending] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [showDisplayName, setShowDisplayName] = useState(false);
 
   async function confirmPublish() {
     if (!confirming || blocked || inFlight.current) return;
@@ -49,6 +50,10 @@ export function usePublishList({
         PublishedListSummary & { content_updated_at?: string }
       >(`/lists/${listId}/public-content`, {
         method: confirming === "refresh" ? "PUT" : "POST",
+        body:
+          confirming === "publish" && showDisplayName
+            ? { show_display_name: true }
+            : undefined,
       });
       setConfirming(null);
       onPublished(published, confirming);
@@ -79,9 +84,12 @@ export function usePublishList({
     confirming,
     sending,
     dialogError,
+    showDisplayName,
+    setShowDisplayName,
     requestPublish: (action: PublicationAction = "publish") => {
       if (blocked || inFlight.current) return;
       setDialogError(null);
+      setShowDisplayName(false);
       setConfirming(action);
     },
     confirmPublish: () => void confirmPublish(),
