@@ -41,7 +41,7 @@ export function ListLoading() {
           />
           <p className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-2">
             {opening?.category && (
-              <span className="tag">{opening.category}</span>
+              <span className="tag-category">{opening.category}</span>
             )}
           </p>
         </div>

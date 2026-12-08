@@ -98,6 +98,9 @@
   --color-brand-soft: #e5eddf;
   /* 控えめなラベル・未分類の見出しの背景 */
   --color-sand: #efe9dc;
+  /* リストの公開・共同編集・招待の状態 */
+  --color-list-status: #46658b;
+  --color-list-status-soft: #e3edf9;
   /* 削除・エラー */
   --color-danger: #b24a3b;
   /* D-151：押している間の色。薄い緑の地・深い緑の塗り・赤の塗りを一段濃くする（白・生成りの地は sand） */
@@ -504,7 +507,6 @@
   background-color: var(--color-sunken);
 }
 
-/* カテゴリー・公開のラベル（薄い緑） */
 @utility tag {
   display: inline-flex;
   align-items: center;
@@ -517,17 +519,30 @@
   overflow-wrap: anywhere;
 }
 
-/* D-138：「招待中」（招待リンクを作って、まだ誰も参加していない）の印。tag と同じ大きさで、地の色を付けず点線の枠にする */
-@utility tag-pending {
+@utility tag-category {
+  @apply tag;
+  background-color: var(--color-sand);
+  color: var(--color-foreground);
+}
+
+/* D-73：リストの状態を画面や幅にかかわらず同じ大きさのアイコンで示す。 */
+@utility tag-status {
   display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
   align-items: center;
-  padding: calc(0.125rem - 1px) calc(0.625rem - 1px);
-  border: 1px dashed var(--color-brand);
+  justify-content: center;
   border-radius: 9999px;
-  color: var(--color-brand-deep);
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
-  overflow-wrap: anywhere;
+  background-color: var(--color-list-status-soft);
+  color: var(--color-list-status);
+}
+
+/* D-138：招待中はまだ参加者がいないので、同じ形を点線の枠で示す。 */
+@utility tag-pending {
+  @apply tag-status;
+  border: 1px dashed var(--color-list-status);
+  background-color: transparent;
 }
 
 /*

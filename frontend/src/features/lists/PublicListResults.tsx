@@ -66,7 +66,7 @@ export function PublicListResults({
                   </p>
                 )}
                 <p className="mt-1">
-                  <span className="tag">{list.category.name}</span>
+                  <span className="tag-category">{list.category.name}</span>
                 </p>
               </AppLink>
             </li>
