@@ -35,6 +35,10 @@ class ShareLinkTest extends ListApiTestCase
 
         $this->assertMatchesRegularExpression('/\A[A-Za-z0-9]{32}\z/', $token);
         $this->assertSame($token, $this->list->fresh()->share_token);
+        $this->getJson('/api/lists')->assertOk()
+            ->assertJsonPath('data.0.has_share_link', true)
+            ->assertJsonPath('data.0.is_public', false)
+            ->assertJsonMissingPath('data.0.share_token');
 
         // 開き直して押しても同じリンク。送ったリンクを使えなくしない
         $this->postJson("/api/lists/{$this->list->id}/share-link")
@@ -71,6 +75,7 @@ class ShareLinkTest extends ListApiTestCase
 
         $list = $this->list->fresh();
         $this->assertNull($list->share_token);
+        $this->getJson('/api/lists')->assertOk()->assertJsonPath('data.0.has_share_link', false);
         $this->assertSame($updatedAt, $list->updated_at->toJSON());
         $this->getJson("/api/shared/lists/{$old}")->assertNotFound()->assertJsonPath('code', 'not_found');
 

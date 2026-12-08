@@ -21,11 +21,13 @@ class PublicPackingListController extends Controller
      */
     public function show(PublicList $publicList): PublicListDetailResource
     {
-        $public = PublicList::listed()->with([
-            'category',
-            'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-            'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-        ])->findOrFail($publicList->id);
+        // 更新中に、差し替えの前後で異なるグループと項目を混ぜない。
+        $public = DB::transaction(fn () => PublicList::listed()->sharedLock()
+            ->with([
+                'category',
+                'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
+                'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
+            ])->findOrFail($publicList->id), 3);
 
         return new PublicListDetailResource($public);
     }

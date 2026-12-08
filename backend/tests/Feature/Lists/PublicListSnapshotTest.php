@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Lists;
 
+use App\Models\ListReport;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
@@ -97,6 +98,64 @@ class PublicListSnapshotTest extends ListApiTestCase
             $this->assertSame(['id', 'name', 'memo', 'group_id', 'sort_order'], array_keys($item));
         }
         $this->assertArrayNotHasKey('is_checked', $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->json('data.groups.0'));
+    }
+
+    public function test_公開内容の更新は公開先と初回公開日とコピー元と通報を維持する(): void
+    {
+        $published = $this->publishByApi()->assertCreated()->json('data');
+        $id = $published['id'];
+        $path = "/api/lists/{$this->list->id}/public-content";
+        $copier = User::factory()->create();
+        $this->app['auth']->forgetGuards();
+        $copy = $this->actingAsUser($copier)
+            ->postJson("/api/public/lists/{$id}/copy")->assertCreated()->json('data.id');
+        $report = ListReport::create(['public_list_id' => $id, 'reason' => 'other']);
+
+        $this->travel(1)->days();
+        $this->list->update(['title' => '冬の旅行', 'description' => '3泊4日']);
+        $this->group->update(['name' => '洗面用具']);
+        $this->towel->update(['name' => 'バスタオル', 'memo' => '2枚', 'is_checked' => true]);
+        $sourceUpdatedAt = $this->list->fresh()->updated_at->toJSON();
+
+        $this->app['auth']->forgetGuards();
+        $this->actingAsUser($this->owner)->postJson($path)->assertOk()
+            ->assertJsonPath('data.title', '夏の旅行');
+        $this->putJson($path)->assertOk()
+            ->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.title', '冬の旅行')
+            ->assertJsonPath('data.published_at', $published['published_at'])
+            ->assertJsonPath('data.content_updated_at', now()->toJSON());
+
+        $this->getJson("/api/public/lists/{$id}")->assertOk()
+            ->assertJsonPath('data.description', '3泊4日')
+            ->assertJsonPath('data.groups.0.name', '洗面用具')
+            ->assertJsonPath('data.items.0.name', 'バスタオル')
+            ->assertJsonPath('data.items.0.memo', '2枚')
+            ->assertJsonMissingPath('data.items.0.is_checked');
+        $this->assertSame($id, $report->fresh()->public_list_id);
+        $copiedList = PackingList::findOrFail($copy);
+        $this->assertSame($copier->id, $copiedList->user_id);
+        $this->assertSame($id, $copiedList->source_public_list_id);
+        $this->assertTrue($copiedList->items()->where('name', 'タオル')->exists());
+        $this->assertSame($sourceUpdatedAt, $this->list->fresh()->updated_at->toJSON());
+    }
+
+    public function test_公開内容の更新は既存の公開と本人の権限と項目を必要とする(): void
+    {
+        $path = "/api/lists/{$this->list->id}/public-content";
+        $this->actingAsUser($this->owner)->putJson($path)->assertNotFound();
+        $this->publishByApi()->assertCreated();
+        $this->app['auth']->forgetGuards();
+        $this->actingAsUser(User::factory()->create())->putJson($path)->assertNotFound();
+        $this->app['auth']->forgetGuards();
+        $this->actingAsUser($this->owner)->putJson($path, ['title' => '変更'])->assertUnprocessable();
+
+        $this->postJson("/api/lists/{$this->list->id}/invite-link")->assertOk();
+        $this->putJson($path)->assertUnprocessable()->assertJsonPath('code', 'list_collaborative');
+        $this->deleteJson("/api/lists/{$this->list->id}/invite-link")->assertNoContent();
+        $this->list->items()->delete();
+        $this->putJson($path)->assertUnprocessable()->assertJsonPath('code', 'list_has_no_items');
+        $this->assertSame(['タオル', '着替え'], $this->publicItemNames());
     }
 
     public function test_元を削除したあとも同じ番号で閲覧コピー取り込み通報ができる(): void

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { PublicPackingListDetail } from "@/types/api";
+import { PublicBadge } from "./PublicBadge";
 import { RepeatBadge } from "./RepeatBadge";
 import { SelectMark } from "./SelectionList";
 
@@ -14,6 +15,7 @@ export type PublicListSelection = {
 
 type Props = {
   list: PublicPackingListDetail;
+  mode: "general" | "limited";
   // D-154：SC-11 では、上に残した「←」の行がリスト名の隠れたことを調べるので、見出しに付ける
   headingId?: string;
   // D-160：限定公開のリスト（SC-18）の「…」。「←」の行がないので、リスト名の行の右端に置く
@@ -28,6 +30,7 @@ type Props = {
  */
 export function PublicListContent({
   list,
+  mode,
   selection,
   headingId,
   titleAside,
@@ -59,8 +62,9 @@ export function PublicListContent({
             {list.title}
           </h1>
         )}
-        <p>
+        <p className="flex flex-wrap items-center gap-2">
           <span className="tag">{list.category.name}</span>
+          <PublicBadge mode={mode} />
         </p>
         {list.description && (
           <p className="whitespace-pre-wrap wrap-break-word">

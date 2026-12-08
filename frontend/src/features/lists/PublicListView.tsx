@@ -125,6 +125,7 @@ export function PublicListView({
           />
         )}
         <PublicListContent
+          mode={menu === "shared" ? "limited" : "general"}
           headingId={menu === "public" ? headingId : undefined}
           // SC-18・D-160：「←」の行がないので、「…」はリスト名の行の右端に置く（リスト名は今までどおりいちばん上）。
           // 押せる範囲（44px）は上下に重ね、リスト名の1行目（32px）と中央をそろえる

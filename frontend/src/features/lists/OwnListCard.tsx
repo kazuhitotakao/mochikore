@@ -356,6 +356,7 @@ export function OwnListCard({
               <span className="tag">{list.category.name}</span>
               {/* D-73（利用者の指示）：SC-07と同じく、公開しているリストにだけ「公開中」を付ける */}
               {list.is_public && <PublicBadge />}
+              {list.has_share_link && <PublicBadge mode="limited" />}
               {/* D-119：参加しているリストと、メンバーがいる自分のリストに付ける。
                   D-138：招待リンクを作って、まだ誰も参加していない自分のリストは「招待中」 */}
               {!list.is_owner || list.member_count > 0 ? (

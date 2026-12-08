@@ -6,11 +6,18 @@ import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { PublishedListSummary } from "@/types/api";
+import { waitForItemSaves } from "./itemSaveQueue";
+import { waitForItemAdds } from "./unsavedItems";
+
+type PublicationAction = "publish" | "refresh";
 
 type Options = {
   listId: number;
   blocked: boolean;
-  onPublished: (list: PublishedListSummary) => void;
+  onPublished: (
+    list: PublishedListSummary & { content_updated_at?: string },
+    action: PublicationAction,
+  ) => void;
   onModerated: () => void;
 };
 
@@ -24,32 +31,37 @@ export function usePublishList({
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   const inFlight = useRef(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<PublicationAction | null>(null);
   const [sending, setSending] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
 
   async function confirmPublish() {
-    if (blocked || inFlight.current) return;
+    if (!confirming || blocked || inFlight.current) return;
     inFlight.current = true;
     setSending(true);
     setDialogError(null);
     try {
-      const published = await clientApi<PublishedListSummary>(
-        `/lists/${listId}/public-content`,
-        { method: "POST" },
-      );
-      setConfirming(false);
-      onPublished(published);
+      // 保存中に押しても、書き換える前の内容を公開し直さない。
+      if (confirming === "refresh") {
+        await Promise.all([waitForItemSaves(listId), waitForItemAdds(listId)]);
+      }
+      const published = await clientApi<
+        PublishedListSummary & { content_updated_at?: string }
+      >(`/lists/${listId}/public-content`, {
+        method: confirming === "refresh" ? "PUT" : "POST",
+      });
+      setConfirming(null);
+      onPublished(published, confirming);
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       if (failure instanceof ApiError && failure.status === 404) {
-        setConfirming(false);
+        setConfirming(null);
         router.refresh();
         return;
       }
       if (failure instanceof ApiError && failure.code === "list_moderated") {
         onModerated();
-        setConfirming(false);
+        setConfirming(null);
         return;
       }
       setDialogError(
@@ -67,13 +79,13 @@ export function usePublishList({
     confirming,
     sending,
     dialogError,
-    requestPublish: () => {
+    requestPublish: (action: PublicationAction = "publish") => {
       if (blocked || inFlight.current) return;
       setDialogError(null);
-      setConfirming(true);
+      setConfirming(action);
     },
     confirmPublish: () => void confirmPublish(),
-    cancelPublish: () => setConfirming(false),
+    cancelPublish: () => setConfirming(null),
   };
 }
 
