@@ -17,6 +17,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -43,7 +44,6 @@ import type {
 } from "@/types/api";
 import { restrictToVerticalAxis } from "./itemSorting";
 import {
-  publicationRevision,
   rememberListPublications,
   withRememberedPublication,
 } from "./listPublications";
@@ -57,6 +57,8 @@ import {
 } from "./listSort";
 import { OwnListCard, type RemovedReason } from "./OwnListCard";
 import { MAX_LISTS } from "./validation";
+import { currentRevision, nextRevision } from "./memoryRevision";
+import { withSeenLists } from "./seenLists";
 
 // 02_画面配置 共通4：ほかの結果通知と同じく、5秒で消す
 const NOTICE_DURATION_MS = 5000;
@@ -121,6 +123,18 @@ type Arrangement = {
 
 // 並び順を選べるカードの種類。リスト一覧（D-170）とまとめ表示（D-171）は別々に選ぶ
 type ArrangementTarget = "lists" | "views";
+
+// D-198：最後に出していた一覧（読み直した・並べ直した・ほかの画面で見たリストを重ねた後の内容）と、そのときの番号（memoryRevision）。
+// 使い回した画面は最初に開いたときの一覧を持ち続けるので、もう一度開いたときはこちらから始める（D-148 のほかの画面と同じ）。
+// メモリだけに持ち、ログイン・ログアウトの後はページを読み込み直す（lib/reloadTo.ts）
+type KnownIndex = {
+  lists: PackingListSummary[];
+  listSort: ListSort;
+  combinedViews: CombinedView[];
+  combinedViewSort: ListSort;
+  revision: number;
+};
+let lastKnownIndex: KnownIndex | null = null;
 
 /**
  * D-170・D-171：届いた一覧に、選んだ並び順と並べた位置を当てて並べ直す。
@@ -199,6 +213,7 @@ export function OwnListIndex({
       gen: requestedGen,
     });
   }
+  // D-198：使い回したときは、最後に出していた一覧から始める
   const [latest, setLatest] = useState<{
     base: PackingListSummary[];
     gen: number;
@@ -206,20 +221,39 @@ export function OwnListIndex({
     listSort: ListSort;
     combinedViews: CombinedView[];
     combinedViewSort: ListSort;
-  } | null>(null);
+    // この内容を読んだ（覚えた）ときの番号。これより後に見たリストの内容を重ねる
+    readRevision: number;
+  } | null>(() =>
+    reused && lastKnownIndex
+      ? {
+          base: receivedLists,
+          gen: 0,
+          lists: lastKnownIndex.lists,
+          listSort: lastKnownIndex.listSort,
+          combinedViews: lastKnownIndex.combinedViews,
+          combinedViewSort: lastKnownIndex.combinedViewSort,
+          readRevision: lastKnownIndex.revision,
+        }
+      : null,
+  );
   const fresh = latest && latest.base === receivedLists ? latest : null;
   const sourceLists = fresh ? fresh.lists : receivedLists;
   const sourceSort = fresh ? fresh.listSort : receivedSort;
   const sourceGen = fresh ? fresh.gen : received.gen;
   const sourceViews = fresh ? fresh.combinedViews : receivedViews;
   const sourceViewSort = fresh ? fresh.combinedViewSort : receivedViewSort;
+  // 使い回した画面で、最後に出していた一覧も覚えていなかったとき（ふつうはない）は、見たリストをすべて重ねる
+  const sourceRevision = fresh ? fresh.readRevision : 0;
   const arranged =
     arrangement && arrangement.gen > sourceGen ? arrangement : null;
-  const orderedLists = arranged ? arrange(sourceLists, arranged) : sourceLists;
-  const lists = reused
-    ? orderedLists.map(withRememberedPublication)
-    : orderedLists;
   const listSort = arranged ? arranged.sort : sourceSort;
+  // D-198：使い回したときは、一覧を読んだ後に見ていたリストの内容（件数・名前・作ったリスト）を重ねる。
+  // ほかの画面で変えた公開・共有の状態も重ねる（D-148）
+  const seenLists = useMemo(() => {
+    const ordered = arranged ? arrange(sourceLists, arranged) : sourceLists;
+    return reused ? withSeenLists(ordered, listSort, sourceRevision) : ordered;
+  }, [arranged, sourceLists, reused, listSort, sourceRevision]);
+  const lists = reused ? seenLists.map(withRememberedPublication) : seenLists;
   const arrangedViews =
     viewArrangement && viewArrangement.gen > sourceGen ? viewArrangement : null;
   const combinedViews = arrangedViews
@@ -235,7 +269,7 @@ export function OwnListIndex({
     return {
       base: receivedLists,
       gen,
-      readRevision: publicationRevision(),
+      readRevision: currentRevision(),
       request: saveQueue.current.then(() =>
         Promise.all([
           // 画面を開いた操作なので、ログインの期限を延ばす（D-36）
@@ -273,6 +307,7 @@ export function OwnListIndex({
             listSort: freshLists.meta.list_sort,
             combinedViews: freshViews.data,
             combinedViewSort: freshViews.meta.combined_view_sort,
+            readRevision,
           });
         }
       },
@@ -316,6 +351,20 @@ export function OwnListIndex({
   const combineChoices =
     shownLists.length >= MIN_COMBINED_LISTS ? shownLists : null;
   const combinedLimitReached = shownViews.length >= MAX_COMBINED_VIEWS;
+
+  // D-198：出している一覧を覚え、次に使い回して開いたときはここから始める
+  const rememberShownIndex = useEffectEvent(() => {
+    lastKnownIndex = {
+      lists: shownLists,
+      listSort,
+      combinedViews: shownViews,
+      combinedViewSort,
+      revision: nextRevision(),
+    };
+  });
+  useEffect(() => {
+    rememberShownIndex();
+  }, [seenLists, removedIds, combinedViews, removedViewIds, combinedViewSort]);
   // D-50・D-119：100件の上限は自分のリストだけで数える（参加しているリストは数えない）
   const listLimitReached =
     shownLists.filter((list) => list.is_owner).length >= MAX_LISTS;

@@ -251,6 +251,8 @@ export type ItemTransferResult = ItemImportResult & {
 // API-14・73 公開・非公開の切り替えと公開内容の更新の結果（D-136）
 // API-07 自分のリストの内容。削除済みの持ち物は含まない
 export type PackingListDetail = PackingList & {
+  // D-198：自分のリスト一覧へ戻ったときに、読み直しを待たずに作成日の並びにも置くため
+  created_at: string;
   grouping_revision: number;
   // D-114：限定公開のリンク（32文字の英数字）。本人用の取得にだけ含め、なければ null
   share_token: string | null;
