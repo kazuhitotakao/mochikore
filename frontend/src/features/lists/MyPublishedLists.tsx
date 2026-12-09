@@ -16,6 +16,8 @@ import { tokyoDateLabel } from "./lastChecked";
 import { rememberRemovedPublication } from "./listPublications";
 import { publicListDetailFromListHref } from "./publicSearch";
 
+const NOTICE_DURATION_MS = 5000;
+
 function ownPage(page: number): string {
   return page > 1 ? `/lists/published?page=${page}` : "/lists/published";
 }
@@ -54,6 +56,9 @@ export function MyPublishedLists({
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [displayNameNotice, setDisplayNameNotice] = useState<string | null>(
+    null,
+  );
   const [savingDisplayName, setSavingDisplayName] = useState(false);
   const [refreshing, startRefresh] = useTransition();
   const [displayNameError, setDisplayNameError] = useState<string | null>(null);
@@ -63,6 +68,15 @@ export function MyPublishedLists({
   useEffect(() => {
     if (page > lastPage) router.replace(ownPage(lastPage));
   }, [lastPage, page, router]);
+
+  useEffect(() => {
+    if (!displayNameNotice) return;
+    const timer = setTimeout(
+      () => setDisplayNameNotice(null),
+      NOTICE_DURATION_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [displayNameNotice]);
 
   function finish(id: number, message: string) {
     rememberRemovedPublication(id);
@@ -104,6 +118,7 @@ export function MyPublishedLists({
     setSavingDisplayName(true);
     setDisplayNameError(null);
     setNotice(null);
+    setDisplayNameNotice(null);
     try {
       await clientApi(`/me/public-lists/${id}/display-name`, {
         method: "PATCH",
@@ -111,7 +126,9 @@ export function MyPublishedLists({
       });
       // D-32：変更前の名前が手元の公開一覧や詳細に残らないよう、表示を読み直す。
       startRefresh(() => router.refresh());
-      setNotice(show ? "表示名を公開しました。" : "表示名を非公開にしました。");
+      setDisplayNameNotice(
+        show ? "表示名を公開しました。" : "表示名を非公開にしました。",
+      );
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       setDisplayNameError(
@@ -199,6 +216,7 @@ export function MyPublishedLists({
                       danger: true,
                       onSelect: () => {
                         setNotice(null);
+                        setDisplayNameNotice(null);
                         setError(null);
                         setTarget(list);
                       },
@@ -241,6 +259,19 @@ export function MyPublishedLists({
             <span />
           )}
         </nav>
+      )}
+      {displayNameNotice && (
+        <>
+          <div
+            aria-hidden="true"
+            className="h-[calc(3rem+env(safe-area-inset-bottom))] shrink-0"
+          />
+          <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background pb-[env(safe-area-inset-bottom)] sm:border-x">
+            <p role="status" className="px-5 py-3 text-sm">
+              {displayNameNotice}
+            </p>
+          </div>
+        </>
       )}
       <ConfirmDialog
         open={target !== null}
