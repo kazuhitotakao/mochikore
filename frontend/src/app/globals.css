@@ -525,6 +525,19 @@
   color: var(--color-foreground);
 }
 
+/*
+  D-32（利用者の指示）：公開リストの表示名。地の文ではなく、やわらかいボタンのような白い丸い札にする。
+  カテゴリー（生成り）・状態（青）と見分けられるよう、白地に薄い枠と影を付ける（押せないので押したときの色はない）
+*/
+@utility tag-author {
+  @apply tag;
+  gap: 0.25rem;
+  border: 1px solid var(--color-line);
+  background-color: #fff;
+  color: var(--color-foreground);
+  box-shadow: 0 1px 2px rgb(61 58 51 / 0.08);
+}
+
 /* D-73：リストの状態を画面や幅にかかわらず同じ大きさのアイコンで示す。 */
 @utility tag-status {
   display: inline-flex;
