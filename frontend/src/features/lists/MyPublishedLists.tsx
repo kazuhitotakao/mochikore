@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { AppLink } from "@/components/AppLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Icon } from "@/components/Icon";
+import { RowMenu } from "@/components/RowMenu";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
 import { clientApi } from "@/lib/api/client";
@@ -47,6 +49,7 @@ export function MyPublishedLists({
   );
   const [removed, setRemoved] = useState<ReadonlySet<number>>(new Set());
   const [target, setTarget] = useState<PublishedListSummary | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,11 +133,6 @@ export function MyPublishedLists({
       >
         {notice}
       </p>
-      {visible.length > 0 && (
-        <p id="published-display-name-info" className="text-sm text-muted">
-          表示名を公開すると、誰でも見られます。アカウントで名前を変えると公開リストにも反映されます。
-        </p>
-      )}
       {displayNameError && (
         <p role="alert" className="text-sm text-danger">
           {displayNameError}
@@ -147,52 +145,67 @@ export function MyPublishedLists({
           {visible.map((list) => (
             <li
               key={list.id}
-              className="card flex items-center justify-between gap-3 px-4 py-3"
+              className="relative card press-card hover:border-line-strong"
             >
-              <div className="min-w-0">
-                <AppLink
-                  href={publicListDetailFromListHref(list.id, ownPage(page))}
-                  prefetch={false}
-                  className="tap-target block wrap-break-word font-medium hover:underline"
-                >
-                  {list.title}
-                </AppLink>
-                <time
-                  dateTime={list.published_at}
-                  suppressHydrationWarning
-                  className="text-sm text-muted"
-                >
-                  {tokyoDateLabel(new Date(list.published_at), new Date())}
-                  に公開
-                </time>
-                <label className="tap-target flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="shrink-0"
-                    checked={Boolean(list.author_display_name)}
-                    disabled={sending || savingDisplayName || refreshing}
-                    aria-label={`「${list.title}」の表示名を公開する`}
-                    aria-describedby="published-display-name-info"
-                    onChange={(event) =>
-                      void changeDisplayName(list.id, event.target.checked)
-                    }
-                  />
-                  表示名を公開する
-                </label>
-              </div>
-              <button
-                type="button"
-                aria-label={`「${list.title}」の公開リストを削除`}
-                className="btn-danger-outline btn-sm tap-target shrink-0"
-                disabled={savingDisplayName || refreshing}
-                onClick={() => {
-                  setNotice(null);
-                  setError(null);
-                  setTarget(list);
-                }}
+              <AppLink
+                href={publicListDetailFromListHref(list.id, ownPage(page))}
+                prefetch={false}
+                data-card-link
+                className="flex min-h-11 flex-col gap-1 rounded-[0.875rem] px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
-                削除
-              </button>
+                <span className="pr-8 font-medium wrap-break-word">
+                  {list.title}
+                </span>
+                <span className="mt-1 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+                  {list.author_display_name && (
+                    <span title="表示名を公開" className="tag-status">
+                      <Icon name="person" className="size-3.5" />
+                      <span className="sr-only">表示名を公開</span>
+                    </span>
+                  )}
+                  <time
+                    dateTime={list.published_at}
+                    suppressHydrationWarning
+                    className="ml-auto"
+                  >
+                    {tokyoDateLabel(new Date(list.published_at), new Date())}
+                    に公開
+                  </time>
+                </span>
+              </AppLink>
+              <div className="absolute top-0 right-0 p-0.5">
+                <RowMenu
+                  label={`「${list.title}」の公開リストの操作`}
+                  open={openMenuId === list.id}
+                  onOpenChange={(open) => setOpenMenuId(open ? list.id : null)}
+                  disabled={sending || savingDisplayName || refreshing}
+                  items={[
+                    {
+                      key: "display-name",
+                      label: list.author_display_name
+                        ? "表示名を非公開"
+                        : "表示名を公開",
+                      icon: "person",
+                      onSelect: () =>
+                        void changeDisplayName(
+                          list.id,
+                          !list.author_display_name,
+                        ),
+                    },
+                    {
+                      key: "delete",
+                      label: "削除",
+                      icon: "trash",
+                      danger: true,
+                      onSelect: () => {
+                        setNotice(null);
+                        setError(null);
+                        setTarget(list);
+                      },
+                    },
+                  ]}
+                />
+              </div>
             </li>
           ))}
         </ul>
@@ -242,7 +255,10 @@ export function MyPublishedLists({
         error={error}
         busy={sending}
         destructive
-        onCancel={() => setTarget(null)}
+        onCancel={() => {
+          setOpenMenuId(target?.id ?? null);
+          setTarget(null);
+        }}
         onConfirm={() => void remove()}
       />
     </>

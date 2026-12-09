@@ -67,7 +67,12 @@ import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
 import { GroupSection } from "./GroupSection";
-import { rememberPublishedList, rememberShareLink } from "./listPublications";
+import {
+  rememberInvitation,
+  rememberMemberCount,
+  rememberPublishedList,
+  rememberShareLink,
+} from "./listPublications";
 import { lastSeenList, rememberList, snapshotKey } from "./listSnapshot";
 import { ItemRow, itemCheckboxId } from "./ItemRow";
 import {
@@ -440,6 +445,8 @@ export function ListDetail({
       );
     },
     onModerated: () => {
+      rememberPublishedList(list.id, null);
+      rememberShareLink(list.id, false);
       setModerated(true);
       setIsPublic(false);
       setPublicListId(null);
@@ -893,6 +900,15 @@ export function ListDetail({
   // 自分の操作の送信中・ドラッグ中には呼ばれない（useRemoteListSync が待たせる）。
   // 入力の途中の文字・チェック済みの表示・たたんだグループは、この画面の状態なので変えない
   function applyRemoteList(latest: PackingListDetail) {
+    if (latest.is_owner) {
+      rememberPublishedList(latest.id, latest.public_list_id);
+      rememberShareLink(
+        latest.id,
+        latest.share_token !== null && !latest.moderated_at,
+      );
+      rememberMemberCount(latest.id, latest.member_count);
+      rememberInvitation(latest.id, latest.invite_token !== null);
+    }
     setItems(latest.items);
     setGroups(latest.groups);
     setMeta({
@@ -2406,15 +2422,23 @@ export function ListDetail({
                       // D-118：運営が非公開にしたリストの持ち物はコピー・移動できない
                       transferDisabled={moderated}
                       onModerated={() => {
+                        rememberPublishedList(list.id, null);
+                        rememberShareLink(list.id, false);
                         setModerated(true);
                         setIsPublic(false);
                       }}
                       // SC-07-4・F-34：共同編集（D-119）
                       isOwner={list.is_owner}
                       memberCount={memberCount}
-                      onMemberCountChange={setMemberCount}
+                      onMemberCountChange={(count) => {
+                        rememberMemberCount(list.id, count);
+                        setMemberCount(count);
+                      }}
                       invite={invite}
-                      onInviteChange={setInvite}
+                      onInviteChange={(value) => {
+                        rememberInvitation(list.id, value !== null);
+                        setInvite(value);
+                      }}
                       combinedViewId={combinedViewId}
                       // D-160：「テキストでコピー」。保存中・失敗した名前・メモの編集は、行と同じく書いた内容で出す。
                       // まだ保存できていない追加（D-149）は入れない
@@ -2817,6 +2841,8 @@ export function ListDetail({
           }
           onCancel={() => setTransfer(null)}
           onModerated={() => {
+            rememberPublishedList(list.id, null);
+            rememberShareLink(list.id, false);
             setModerated(true);
             setIsPublic(false);
           }}

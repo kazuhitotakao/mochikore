@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { PublishList } from "./usePublishList";
 
@@ -10,7 +9,6 @@ export function PublishConfirmDialog({
   onCancel: () => void;
 }) {
   const refreshing = publication.confirming === "refresh";
-  const displayNameHintId = useId();
   return (
     <ConfirmDialog
       open={publication.confirming !== null}
@@ -45,16 +43,12 @@ export function PublishConfirmDialog({
               type="checkbox"
               checked={publication.showDisplayName}
               disabled={publication.sending}
-              aria-describedby={displayNameHintId}
               onChange={(event) =>
                 publication.setShowDisplayName(event.target.checked)
               }
             />
             表示名を公開する
           </label>
-          <p id={displayNameHintId} className="text-sm text-muted">
-            オンにすると、今の表示名を誰でも見られます。名前を変えると公開リストにも反映されます。
-          </p>
         </div>
       )}
     </ConfirmDialog>
