@@ -75,4 +75,22 @@ class NotifyPendingListReportsTest extends ListApiTestCase
         $this->assertTrue($events->first()->withoutOverlapping);
         $this->assertSame('Asia/Tokyo', $events->first()->timezone);
     }
+
+    public function test_公開内容に付いていない未確認の通報は移行で確認済みにし記録は残す(): void
+    {
+        // D-201：D-196 の移行のときに公開をやめていたリストへの通報は、元のリストIDだけを持ち、通知から外れていた
+        $unlinked = ListReport::create(['packing_list_id' => PackingList::factory()->create()->id, 'reason' => 'spam']);
+        $reviewedAt = now()->subDays(3)->startOfSecond();
+        $alreadyReviewed = ListReport::create(['packing_list_id' => PackingList::factory()->create()->id, 'reason' => 'other', 'reviewed_at' => $reviewedAt]);
+        $public = $this->publish(PackingList::factory()->create());
+        $pending = ListReport::create(['public_list_id' => $this->publicId($public), 'reason' => 'spam']);
+
+        (require database_path('migrations/2026_12_09_134205_mark_unlinked_list_reports_reviewed.php'))->up();
+
+        $this->assertNotNull($unlinked->fresh()->reviewed_at);
+        $this->assertTrue($alreadyReviewed->fresh()->reviewed_at->equalTo($reviewedAt));
+        // 公開中の通報は今までどおり未確認のまま通知する
+        $this->assertNull($pending->fresh()->reviewed_at);
+        $this->assertDatabaseCount('list_reports', 3);
+    }
 }

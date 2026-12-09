@@ -17,6 +17,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['user_id', 'title', 'description', 'category_id', 'published_at', 'content_updated_at', 'show_display_name'])]
 class PublicList extends Model
 {
+    // D-200：1人が持てる公開リストの数（元のリストの上限 D-50 と同じ）。元のリストを消しても公開は残るので、別に数える
+    public const MAX_PER_USER = 100;
+
     // 日時は最初に公開した日時（published_at）と公開内容を保存した日時（content_updated_at）だけを持つ
     public $timestamps = false;
 

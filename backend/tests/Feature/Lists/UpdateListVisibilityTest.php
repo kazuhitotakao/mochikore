@@ -6,6 +6,7 @@ use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
+use App\Models\PublicList;
 use App\Models\User;
 use App\Services\PackingListService;
 use App\Services\PublicListService;
@@ -68,6 +69,37 @@ class UpdateListVisibilityTest extends ListApiTestCase
         $this->travel(1)->hours();
         $this->publishByApi()->assertOk()->assertJsonPath('data.id', $id);
         $this->assertSame($before, $this->list->fresh()->getAttributes());
+    }
+
+    public function test_公開リストが100件あると新しく公開できず何も作らない(): void
+    {
+        // D-200：元のリストを消した公開（packing_list_id が null）も本人の数に入る
+        $this->createPublicLists($this->user, PublicList::MAX_PER_USER);
+        PackingListItem::factory()->for($this->list)->create();
+        $before = $this->list->fresh()->getAttributes();
+
+        $this->publishByApi()->assertUnprocessable()->assertExactJson([
+            'message' => '公開リストは100件までです。「自分の公開リスト」で削除してから公開してください。',
+            'code' => 'public_list_limit_reached',
+        ]);
+        $this->assertSame(PublicList::MAX_PER_USER, PublicList::query()->where('user_id', $this->user->id)->count());
+        $this->assertNull($this->list->publicList()->first());
+        $this->assertSame($before, $this->list->fresh()->getAttributes());
+    }
+
+    public function test_99件なら公開でき、公開済みのリストは上限でも同じ公開を返す(): void
+    {
+        // ほかの人の公開・退会で残した公開（持ち主なし）は数えない
+        $this->createPublicLists($this->user, PublicList::MAX_PER_USER - 1);
+        $this->createPublicLists(User::factory()->create(), 1);
+        $this->createPublicLists(null, 1);
+        PackingListItem::factory()->for($this->list)->create();
+
+        $id = $this->publishByApi()->assertCreated()->json('data.id');
+        $this->assertSame(PublicList::MAX_PER_USER, PublicList::query()->where('user_id', $this->user->id)->count());
+        // 送り直し（API-14）と公開内容の更新（API-73）は数を増やさないので、上限でも使える
+        $this->publishByApi()->assertOk()->assertJsonPath('data.id', $id);
+        $this->actingAsUser($this->user)->putJson("/api/lists/{$this->list->id}/public-content")->assertOk()->assertJsonPath('data.id', $id);
     }
 
     public function test_削除済みの持ち物だけでは公開できず何も変えない(): void
@@ -189,5 +221,19 @@ class UpdateListVisibilityTest extends ListApiTestCase
     private function publishByApi(): TestResponse
     {
         return $this->actingAsUser($this->user)->postJson("/api/lists/{$this->list->id}/public-content");
+    }
+
+    /**
+     * 元のリストを消した後の公開内容（packing_list_id が null）を作る。$user が null なら退会で残した公開。
+     */
+    private function createPublicLists(?User $user, int $count): void
+    {
+        PublicList::query()->insert(array_fill(0, $count, [
+            'user_id' => $user?->id,
+            'title' => '公開',
+            'category_id' => $this->list->category_id,
+            'published_at' => now(),
+            'content_updated_at' => now(),
+        ]));
     }
 }

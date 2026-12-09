@@ -329,7 +329,7 @@ export type CombinedViewIndex = {
   meta: { combined_view_sort: ListSort };
 };
 
-// 06_API一覧「エラーコード一覧」のうち Laravel が返す22種類と、Next.js の窓口だけが返す origin_not_allowed
+// 06_API一覧「エラーコード一覧」のうち Laravel が返す23種類と、Next.js の窓口だけが返す origin_not_allowed
 export type ApiErrorCode =
   | "validation_error"
   | "email_already_registered"
@@ -345,6 +345,7 @@ export type ApiErrorCode =
   | "member_limit_reached"
   | "joined_list_limit_reached"
   | "combined_view_limit_reached"
+  | "public_list_limit_reached"
   | "link_invalid"
   | "unauthenticated"
   | "email_not_verified"

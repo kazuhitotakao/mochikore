@@ -30,6 +30,12 @@ class PublicListService
 
             $this->ensurePublishable($locked);
 
+            // D-200：元のリストを消しても公開は残るので、作る→公開→元を消すの繰り返しで増え続けないよう本人の数で止める。
+            // 本人を先にロックしているので、同時に公開しても上限を超えない（公開内容の更新 API-73 は数を増やさないので見ない）
+            if (PublicList::query()->where('user_id', $user->id)->count() >= PublicList::MAX_PER_USER) {
+                throw new ApiException(ApiErrorCode::PublicListLimitReached, '公開リストは100件までです。「自分の公開リスト」で削除してから公開してください。');
+            }
+
             return $this->writeSnapshot($locked, now(), $showDisplayName);
         }, 3);
     }
