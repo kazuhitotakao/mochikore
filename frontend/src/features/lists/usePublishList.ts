@@ -42,10 +42,8 @@ export function usePublishList({
     setSending(true);
     setDialogError(null);
     try {
-      // 保存中に押しても、書き換える前の内容を公開し直さない。
-      if (confirming === "refresh") {
-        await Promise.all([waitForItemSaves(listId), waitForItemAdds(listId)]);
-      }
+      // 保存中に押しても、書き換える前の内容を公開しない（初めての公開も、公開内容の更新も同じ、D-196）。
+      await Promise.all([waitForItemSaves(listId), waitForItemAdds(listId)]);
       const published = await clientApi<
         PublishedListSummary & { content_updated_at?: string }
       >(`/lists/${listId}/public-content`, {

@@ -3,7 +3,6 @@ import { BackLink } from "@/components/BackLink";
 import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { Icon } from "@/components/Icon";
 import { AccountSettings } from "@/features/auth/AccountSettings";
-import { DeleteAccountDialog } from "@/features/auth/DeleteAccountDialog";
 import { LogoutButton } from "@/features/auth/LogoutButton";
 import { readAsUser, requireUser } from "@/features/auth/requireUser";
 import { fromPath, pathWithFrom, withFrom } from "@/lib/backPath";
@@ -49,40 +48,39 @@ export default async function AccountPage(props: PageProps<"/account">) {
         currentPath={currentPath}
         user={user}
         avatar={avatar}
-      />
-
-      <AppLink
-        href={withFrom("/privacy", currentPath)}
-        prefetch={false}
-        className="card flex min-h-13 items-center justify-between gap-2 px-4 py-3 press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
-        {/* 幅の狭いスマホで折り返すときも、言葉の途中ではなく「・」の後で分ける */}
-        <span>
-          <span className="whitespace-nowrap">プライバシーポリシー・</span>
-          <wbr />
-          <span className="whitespace-nowrap">お問い合わせ</span>
-        </span>
-        {/* 下向きの矢印を右へ回し、別の画面へ進む行だと分かるようにする */}
-        <Icon name="chevron" className="size-5 -rotate-90 text-muted" />
-      </AppLink>
+        <AppLink
+          href={withFrom("/privacy", currentPath)}
+          prefetch={false}
+          className="card flex min-h-13 items-center justify-between gap-2 px-4 py-3 press hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          {/* 幅の狭いスマホで折り返すときも、言葉の途中ではなく「・」の後で分ける */}
+          <span>
+            <span className="whitespace-nowrap">プライバシーポリシー・</span>
+            <wbr />
+            <span className="whitespace-nowrap">お問い合わせ</span>
+          </span>
+          {/* 下向きの矢印を右へ回し、別の画面へ進む行だと分かるようにする */}
+          <Icon name="chevron" className="size-5 -rotate-90 text-muted" />
+        </AppLink>
 
-      {/* SC-12-9・D-115：iPhone は自動で案内が出ないので、追加の仕方をここに書く。
+        {/* SC-12-9・D-115：iPhone は自動で案内が出ないので、追加の仕方をここに書く。
           どの機種も「ホーム画面に追加」という名前のメニューを選ぶので、機種ごとの手順は書かず、
           その名前だけを伝える（利用者の指示）。
           ホーム画面から開いているとき（standalone）は追加済みなので出さない。保存するものはない */}
-      <section className="card-sunken flex flex-col gap-2 px-4 py-4 [@media(display-mode:standalone)]:hidden">
-        <h2 className="font-bold">ホーム画面に追加</h2>
-        <p>
-          ブラウザのメニューから「ホーム画面に追加」を選ぶと、アプリのように開けます。
-        </p>
-        {/* iPhone はホーム画面から開いた分とブラウザでログインの記録が別になる。機種を限らない書き方で伝える */}
-        <p className="text-sm text-muted">
-          ホーム画面から開いたときは、もう一度ログインが必要な場合があります。
-        </p>
-      </section>
+        <section className="card-sunken flex flex-col gap-2 px-4 py-4 [@media(display-mode:standalone)]:hidden">
+          <h2 className="font-bold">ホーム画面に追加</h2>
+          <p>
+            ブラウザのメニューから「ホーム画面に追加」を選ぶと、アプリのように開けます。
+          </p>
+          {/* iPhone はホーム画面から開いた分とブラウザでログインの記録が別になる。機種を限らない書き方で伝える */}
+          <p className="text-sm text-muted">
+            ホーム画面から開いたときは、もう一度ログインが必要な場合があります。
+          </p>
+        </section>
 
-      <LogoutButton />
-      <DeleteAccountDialog hasPublishedLists={user.has_public_lists === true} />
+        <LogoutButton />
+      </AccountSettings>
     </main>
   );
 }
