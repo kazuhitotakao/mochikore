@@ -80,6 +80,33 @@ class PublicListService
         }, 3);
     }
 
+    /**
+     * D-197：通報メールの番号（公開ID）で、運営が公開を取り下げる。元のリストが残っていれば運営の非公開にして、
+     * 本人が公開し直せないようにする（D-48）。元のリストを消した公開内容は、公開内容だけを取り下げる（D-196）。
+     *
+     * @return PublicList|null 取り下げた公開内容。見つからなければ null
+     */
+    public function moderate(int $publicListId): ?PublicList
+    {
+        return DB::transaction(function () use ($publicListId) {
+            // 公開・公開内容の更新と同じく、元のリスト → 公開内容の順にロックする
+            $listId = PublicList::whereKey($publicListId)->value('packing_list_id');
+            $original = $listId === null ? null : PackingList::whereKey($listId)->lockForUpdate()->first();
+            $public = PublicList::whereKey($publicListId)->lockForUpdate()->first();
+            if ($public === null) {
+                return null;
+            }
+
+            if ($original !== null) {
+                $original->moderated_at = now();
+                $original->save();
+            }
+            $public->delete();
+
+            return $public;
+        }, 3);
+    }
+
     /** D-48：運営が元のリストを非公開にしたときは、紐づいた公開内容も消す。 */
     public function removeLocked(PackingList $locked): void
     {

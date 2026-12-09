@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('lists:moderate {list : 対象のリストID} {--release : 運営による非公開を解除する}')]
+#[Signature('lists:moderate {list : 対象の元のリストID（公開リストIDではない）} {--release : 運営による非公開を解除する}')]
 #[Description('運営による非公開を設定・解除する（D-48）')]
 class ModeratePackingList extends Command
 {
