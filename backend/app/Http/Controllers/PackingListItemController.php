@@ -8,6 +8,7 @@ use App\Http\Resources\PackingListItemResource;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
 use App\Services\PackingListItemService;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
 
@@ -39,11 +40,13 @@ class PackingListItemController extends Controller
 
     /**
      * API-12 持ち物の削除。親リストの is_public を返す（D-62。D-136で、削除しても公開は変わらない）。
+     * D-202：共同編集のメンバーには公開中を返さない（API-07 と同じ）
      */
-    public function destroy(PackingListItem $item, PackingListItemService $service): JsonResource
+    public function destroy(Request $request, PackingListItem $item, PackingListItemService $service): JsonResource
     {
         Gate::authorize('editContents', $item->packingList);
+        $isPublic = $service->delete($item);
 
-        return new JsonResource(['is_public' => $service->delete($item)]);
+        return new JsonResource(['is_public' => $isPublic && $item->packingList->isOwnedBy($request->user())]);
     }
 }

@@ -23,7 +23,7 @@ class TransferItemsController extends Controller
         Gate::authorize('editContents', $list);
         $result = $service->copy($request->user(), $list, ...$this->destination($request));
 
-        return $this->respond($result, 201);
+        return $this->respond($result, 201, $list->isOwnedBy($request->user()));
     }
 
     /**
@@ -34,7 +34,7 @@ class TransferItemsController extends Controller
         Gate::authorize('editContents', $list);
         $result = $service->move($request->user(), $list, ...$this->destination($request));
 
-        return $this->respond($result, 200);
+        return $this->respond($result, 200, $list->isOwnedBy($request->user()));
     }
 
     /**
@@ -53,13 +53,14 @@ class TransferItemsController extends Controller
     /**
      * @param  array{list: PackingList, count: int, is_public: bool}  $result
      */
-    private function respond(array $result, int $status): JsonResponse
+    private function respond(array $result, int $status, bool $isOwner): JsonResponse
     {
         // D-53：返すデータは data に入れる
         return (new JsonResource([
             'list' => ['id' => $result['list']->id, 'title' => $result['list']->title],
             'count' => $result['count'],
-            'is_public' => $result['is_public'],
+            // D-202：共同編集のメンバーには元のリストの公開中を返さない（API-07 と同じ）
+            'is_public' => $isOwner && $result['is_public'],
         ]))->response()->setStatusCode($status);
     }
 }

@@ -28,8 +28,8 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 - 名前（リスト名・持ち物名・グループ名・よく使う項目・よく使うグループ・まとめ表示の名前）と公開リストの検索のキーワードは `max:100`、DBの列は VARCHAR(100)（公開の写しも同じ、D-143）。上限を変えるときは FormRequest・`lang/ja/validation.php`・テスト・migration と、frontend の定数をそろえる。
 - 持ち物のメモ（`memo`、D-141・V-33）は説明文と同じ扱い：`NormalizesListText::normalizeLineBreaks('memo')` で CRLF・CR を LF にし、`nullable|string|max:200`。API-11 では送られた空欄・null で消し、省略は変えない。メモを変えたら名前と同じく親の `updated_at` だけを新しくし、`grouping_revision` は増やさない。持ち物を写す処理（公開の写し `PublicListService::writeSnapshot`・複製とコピー `PackingListService::copyLocked`・コピーと取り込み `ItemTransferService`）はメモも写す。よく使う項目には写さない。
 - 公開APIは、表示を選んだ一般公開のリストに現在の表示名だけを返す（D-32）。写真・メール・利用者IDと `is_checked`・`last_checked_at`・`checked_by` は返さない（D-122・D-130）。限定公開のリンク（API-48）には表示名も返さない。グループの `check_mode` は「繰り返し利用」の印のために返す。`share_token` は本人用の API-07 だけに返す（D-114）。
-- 公開（D-196）：API-15〜17・26・53は独立した公開IDで写しを読む。元のリストを削除しても写しは残る。API-14で作成し、本人がAPI-82で削除する。利用者の指示で復活した API-73 は本人の公開内容を差し替え、公開IDと初回公開日を維持する（D-136）。API-05の限定公開マークには `has_share_link` だけを返す。API-22の退会時は本人の公開内容を残すか削除するかを選ぶ。限定公開のリンク（API-48・49・54）は元のリストを使う。
-- 共同編集（D-119）：`share_token`・`invite_token` は所有者にだけ返す。一覧（API-05）は、招待リンクの文字ではなく、所有者のリストに有効な招待リンクがあるかの真偽（`is_inviting`、`hasValidInvite()`）だけを返す（D-138）。メンバーどうしには表示名（`display_name`）だけを返し、メールアドレス・利用者のIDを返さない。一般公開への表示名の掲載は公開リストごとの設定で決める（D-32）。
+- 公開（D-196）：API-15〜17・26・53は独立した公開IDで写しを読む。元のリストを削除しても写しは残る。API-14で作成し、本人がAPI-82で削除する。利用者の指示で復活した API-73 は本人の公開内容を差し替え、公開IDと初回公開日を維持する（D-136）。API-05の限定公開マークには `has_share_link` だけを返す。API-22の退会時は本人の公開内容を残すか削除するかを選ぶ。限定公開のリンク（API-48・49・54）は元のリストを使う。本人の公開リストは100件まで（`PublicList::MAX_PER_USER`、422 `public_list_limit_reached`、D-200）で、元のリストを消した公開も数える。数を増やさない送り直し（API-14）・API-73 では見ない。公開内容を削除すると、その通報も一緒に消す（D-199）。
+- 共同編集（D-119）：`share_token`・`invite_token` は所有者にだけ返す。公開中（`is_public`・`public_updated_at`）も所有者にだけ返し、メンバーには false・null にする（API-05・07 と、`is_public` を返す API-12・38・51・52、D-202）。一覧（API-05）は、招待リンクの文字ではなく、所有者のリストに有効な招待リンクがあるかの真偽（`is_inviting`、`hasValidInvite()`）だけを返す（D-138）。メンバーどうしには表示名（`display_name`）だけを返し、メールアドレス・利用者のIDを返さない。一般公開への表示名の掲載は公開リストごとの設定で決める（D-32）。
 - 招待リンクから会員登録した人の招待（`users.pending_invite_token`、D-121）は、本人の情報（UserResource）に返さない。メール認証（API-23）が済んだときに1回だけ返して消し、その招待が今も使えるときだけ返す。会員登録（API-01）では、招待が使えるかを確かめない（登録を止めない）。
 - メール認証（API-23、D-137）は `auth:sanctum` の外に置き、ログインしていなくても認証する。本人はリンクの id・hash（署名・期限は `signed:relative`）で決め、ログインしている人（`$request->user()`）は使わない。数字でない id は探す前に `link_invalid`、本人がいない・アドレスが変わったときも `link_invalid`。
 - 項目名は snake_case のまま（D-55）。返すものがなければ `response()->noContent()`（D-62）。
@@ -37,7 +37,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 
 ## エラー
 
-- エラーは必ず `message` と `code` を返す。22種類のコードは `App\Enums\ApiErrorCode` にまとめ、`App\Exceptions\ApiException` で返す。
+- エラーは必ず `message` と `code` を返す。23種類のコードは `App\Enums\ApiErrorCode` にまとめ、`App\Exceptions\ApiException` で返す。
 - 標準の例外は `bootstrap/app.php` で変換する：入力エラー 422 `validation_error`、未ログイン 401 `unauthenticated`、回数制限 429 `too_many_requests` と `retry_after`、署名付きリンクの403 は 422 `link_invalid`、想定外 500 `server_error`（詳細は返さない）。
 - メール未認証の403は、標準の `verified` ではなく ApiException を投げる自作ミドルウェアで返す。
 

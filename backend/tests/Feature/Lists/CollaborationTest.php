@@ -418,6 +418,39 @@ class CollaborationTest extends ListApiTestCase
             ->assertJsonPath('data.member_count', 1);
     }
 
+    public function test_公開後に招待したリストでもメンバーには公開中を返さない(): void
+    {
+        $items = PackingListItem::factory()->for($this->list)->count(5)->sequence(fn ($s) => ['sort_order' => $s->index + 1])->create();
+        $this->publish($this->list);
+        $this->addMember($this->member);
+        $memberOwn = PackingList::factory()->for($this->member)->create();
+        $ownerOther = PackingList::factory()->for($this->owner)->create();
+
+        // D-202：公開は所有者だけの操作で、共同編集中は公開も更新もできないので、メンバーには公開中・公開日を返さない（API-05 と同じ）
+        $this->actingAsUser($this->member)->getJson("/api/lists/{$this->list->id}")->assertOk()
+            ->assertJsonPath('data.is_public', false)
+            ->assertJsonPath('data.public_list_id', null)
+            ->assertJsonPath('data.public_updated_at', null);
+        $this->getJson('/api/lists')->assertJsonPath('data.0.is_public', false);
+        // 項目の削除・まとめて削除・コピー・移動の応答も同じ（画面はこの値で印を付け直す）
+        $this->deleteJson("/api/items/{$items[0]->id}")->assertOk()->assertExactJson(['data' => ['is_public' => false]]);
+        $this->postJson("/api/lists/{$this->list->id}/items/bulk-delete", ['item_ids' => [$items[1]->id], 'group_ids' => []])
+            ->assertOk()->assertExactJson(['data' => ['is_public' => false]]);
+        $this->postJson("/api/lists/{$this->list->id}/items/copy", ['item_ids' => [$items[2]->id], 'destination_list_id' => $memberOwn->id])
+            ->assertCreated()->assertJsonPath('data.is_public', false);
+        $this->postJson("/api/lists/{$this->list->id}/items/move", ['item_ids' => [$items[2]->id], 'destination_list_id' => $memberOwn->id])
+            ->assertOk()->assertJsonPath('data.is_public', false);
+
+        // 所有者には今までどおり返す
+        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")->assertOk()
+            ->assertJsonPath('data.is_public', true)
+            ->assertJsonPath('data.public_list_id', $this->publicId($this->list))
+            ->assertJsonPath('data.public_updated_at', $this->list->publicList->content_updated_at->toJSON());
+        $this->deleteJson("/api/items/{$items[3]->id}")->assertOk()->assertExactJson(['data' => ['is_public' => true]]);
+        $this->postJson("/api/lists/{$this->list->id}/items/copy", ['item_ids' => [$items[4]->id], 'destination_list_id' => $ownerOther->id])
+            ->assertCreated()->assertJsonPath('data.is_public', true);
+    }
+
     public function test_メンバーは持ち物とグループを追加・変更・チェック・並べ替え・削除できる(): void
     {
         $this->addMember($this->member);

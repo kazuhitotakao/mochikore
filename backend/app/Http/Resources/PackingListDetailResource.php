@@ -25,6 +25,8 @@ class PackingListDetailResource extends JsonResource
 
         return [
             ...(new PackingListResource($this->resource))->toArray($request),
+            // D-202：公開は所有者だけの操作で、共同編集中は公開も更新もできないので、メンバーには公開中を返さない（API-05 と同じ）
+            'is_public' => $isOwner && $this->is_public,
             // D-198：自分のリスト一覧（SC-05）へ戻ったとき、読み直しを待たずに作成日の並びにも置くため
             'created_at' => $this->created_at,
             'grouping_revision' => $this->grouping_revision,
@@ -32,7 +34,7 @@ class PackingListDetailResource extends JsonResource
             'share_token' => $isOwner ? $this->share_token : null,
             // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
             'public_list_id' => $isOwner ? $this->publicList?->id : null,
-            'public_updated_at' => $this->publicList?->content_updated_at,
+            'public_updated_at' => $isOwner ? $this->publicList?->content_updated_at : null,
             // D-119：所有者かと、共同編集のメンバーの数（所有者を除く）。招待リンクは所有者にだけ、期限内のものを返す
             'is_owner' => $isOwner,
             'member_count' => $this->members_count,
