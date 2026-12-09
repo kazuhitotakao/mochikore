@@ -37,7 +37,7 @@ const SHARE_FAILED_MESSAGE =
 
 type Props = {
   listId: number;
-  // D-129：「このページを送る」でリンクと一緒に送る文に入れる
+  // D-129：「リストを共有」でリンクと一緒に送る文に入れる
   listTitle: string;
   // コピー・通報の結果。通知は画面下の枠（PublicListView）に出す
   onNotice: (text: string) => void;
@@ -51,7 +51,7 @@ type Props = {
 /**
  * SC-11-5・7：公開リスト詳細の「←」の行の右端の「…」（利用者の指示）。リストの長さに関係なくいつも同じ場所に置き、
  * ふだんは目立たせない。SC-07 の「…」と同じ形（D-73）。
- * 上のまとまりはほかの人へ渡す操作で、公開ページのリンク（スマホでは「このページを送る」（端末の共有画面）も出す、D-129）と、
+ * 上のまとまりはほかの人へ渡す操作で、公開ページのリンク（スマホでは「リストを共有」（端末の共有画面）も出す、D-129）と、
  * リストの中身を文字にする「テキストでコピー」（D-160）。限定公開のリスト（SC-18）は「テキストでコピー」だけ。
  * 下のまとまりは「通報する」と、通報のダイアログ。
  */
@@ -257,7 +257,7 @@ export function PublicListMenu({
                   onClick={shareToApps}
                   className={MENU_ITEM}
                 >
-                  <MenuLabel icon="share">このページを送る</MenuLabel>
+                  <MenuLabel icon="share">リストを共有</MenuLabel>
                 </button>
               </li>
             )}
