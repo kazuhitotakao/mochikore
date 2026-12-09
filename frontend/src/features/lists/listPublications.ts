@@ -1,4 +1,5 @@
 import type { PackingListSummary } from "@/types/api";
+import { currentRevision, nextRevision } from "./memoryRevision";
 
 // D-148：一覧を使い回すときも、共有・公開の操作が成功した後の状態をカードに出す。リンクは覚えない。
 type Remembered<T> = Map<number, { value: T; revision: number }>;
@@ -6,35 +7,30 @@ const publications: Remembered<number | null> = new Map();
 const shareLinks: Remembered<boolean> = new Map();
 const memberCounts: Remembered<number> = new Map();
 const invitations: Remembered<boolean> = new Map();
-let revision = 0;
-
-export function publicationRevision(): number {
-  return revision;
-}
 
 export function rememberPublishedList(
   listId: number,
   publicId: number | null,
 ): void {
-  publications.set(listId, { value: publicId, revision: ++revision });
+  publications.set(listId, { value: publicId, revision: nextRevision() });
 }
 
 export function rememberShareLink(listId: number, exists: boolean): void {
-  shareLinks.set(listId, { value: exists, revision: ++revision });
+  shareLinks.set(listId, { value: exists, revision: nextRevision() });
 }
 
 export function rememberMemberCount(listId: number, count: number): void {
-  memberCounts.set(listId, { value: count, revision: ++revision });
+  memberCounts.set(listId, { value: count, revision: nextRevision() });
 }
 
 export function rememberInvitation(listId: number, exists: boolean): void {
-  invitations.set(listId, { value: exists, revision: ++revision });
+  invitations.set(listId, { value: exists, revision: nextRevision() });
 }
 
 export function rememberRemovedPublication(publicId: number): void {
   for (const [listId, entry] of publications) {
     if (entry.value === publicId) {
-      publications.set(listId, { value: null, revision: ++revision });
+      publications.set(listId, { value: null, revision: nextRevision() });
       return;
     }
   }
@@ -42,7 +38,7 @@ export function rememberRemovedPublication(publicId: number): void {
 
 export function rememberListPublications(
   lists: PackingListSummary[],
-  readRevision = revision,
+  readRevision = currentRevision(),
 ): void {
   for (const list of lists) {
     if (!list.is_owner) continue;

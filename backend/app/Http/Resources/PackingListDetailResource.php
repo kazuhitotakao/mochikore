@@ -25,6 +25,8 @@ class PackingListDetailResource extends JsonResource
 
         return [
             ...(new PackingListResource($this->resource))->toArray($request),
+            // D-198：自分のリスト一覧（SC-05）へ戻ったとき、読み直しを待たずに作成日の並びにも置くため
+            'created_at' => $this->created_at,
             'grouping_revision' => $this->grouping_revision,
             // D-114：所有者の画面だけで、作った限定公開のリンクを表示する（なければ null）
             'share_token' => $isOwner ? $this->share_token : null,

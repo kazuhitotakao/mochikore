@@ -45,6 +45,8 @@ class ShowPackingListTest extends ListApiTestCase
                     'is_public' => false,
                     'moderated_at' => null,
                     'updated_at' => $list->updated_at->toJSON(),
+                    // D-198：自分のリスト一覧へ戻ったときに、作成日の並びにも置くため
+                    'created_at' => $list->created_at->toJSON(),
                     'grouping_revision' => 3,
                     // D-114：限定公開のリンクを作っていなければ null
                     'share_token' => null,

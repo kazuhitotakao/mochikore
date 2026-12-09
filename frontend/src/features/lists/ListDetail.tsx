@@ -957,28 +957,39 @@ export function ListDetail({
     onListReceived(list);
   }, [list]);
 
-  // D-148：画面に出している内容を覚えておき、使い回した画面を開き直したときに、そこから始める（メモリだけ）
+  // D-198：中身（チェックを除く）の印。変わったら、その時刻を自分のリスト一覧の更新日の並びに使う
+  const contentMark = useRef<string | null>(null);
+  // D-148：画面に出している内容を覚えておき、使い回した画面を開き直したときに、そこから始める（メモリだけ）。
+  // D-198：自分のリスト一覧（SC-05）も、戻ったときにここから件数・名前・新しく作ったリストを出す
   useEffect(() => {
-    rememberList(snapshotAt, {
-      ...list,
-      items,
-      groups,
-      title: meta.title,
-      description: meta.description,
-      category: meta.category,
-      is_public: isPublic,
-      public_list_id: publicListId,
-      public_updated_at: publicUpdatedAt,
-      moderated_at: moderated
-        ? (list.moderated_at ??
-          initial.moderated_at ??
-          new Date().toISOString())
-        : null,
-      share_token: shareToken,
-      member_count: memberCount,
-      invite_token: invite?.invite_token ?? null,
-      invite_expires_at: invite?.invite_expires_at ?? null,
-    });
+    const mark = contentMarkOf(meta, groups, items);
+    const changed =
+      contentMark.current !== null && contentMark.current !== mark;
+    contentMark.current = mark;
+    rememberList(
+      snapshotAt,
+      {
+        ...list,
+        items,
+        groups,
+        title: meta.title,
+        description: meta.description,
+        category: meta.category,
+        is_public: isPublic,
+        public_list_id: publicListId,
+        public_updated_at: publicUpdatedAt,
+        moderated_at: moderated
+          ? (list.moderated_at ??
+            initial.moderated_at ??
+            new Date().toISOString())
+          : null,
+        share_token: shareToken,
+        member_count: memberCount,
+        invite_token: invite?.invite_token ?? null,
+        invite_expires_at: invite?.invite_expires_at ?? null,
+      },
+      changed ? new Date().toISOString() : null,
+    );
   }, [
     snapshotAt,
     list,
@@ -2976,4 +2987,22 @@ function groupCheckErrorMessage(error: unknown): string {
   }
 
   return NETWORK_ERROR_MESSAGE;
+}
+
+/**
+ * D-198：リストの中身の印。サーバーがリストの更新日時を新しくする変更（リスト名・説明・カテゴリー・グループ・項目の名前・メモ・並び・所属・追加・削除）
+ * だけを入れ、チェックは入れない（D-25：チェックだけでは更新日時を変えない）
+ */
+function contentMarkOf(
+  meta: Pick<PackingListDetail, "title" | "description" | "category">,
+  groups: PackingListGroup[],
+  items: PackingListItem[],
+): string {
+  return JSON.stringify([
+    meta.title,
+    meta.description,
+    meta.category.id,
+    groups.map((group) => [group.id, group.name, group.check_mode]),
+    items.map((item) => [item.id, item.name, item.memo, item.group_id]),
+  ]);
 }
