@@ -89,9 +89,6 @@ export function DisplayNameSetting({ displayName }: Props) {
           </button>
         }
       >
-        <p className="text-sm text-muted">
-          共同編集のメンバーと、表示名を公開しているリストに表示されます。
-        </p>
         {saved && (
           <p role="status" className="text-sm">
             表示名を保存しました。
@@ -110,7 +107,7 @@ export function DisplayNameSetting({ displayName }: Props) {
           value={name}
           error={nameError}
           disabled={sending}
-          hint="変更すると、表示名を公開しているリストにも反映されます。"
+          hint="公開リストの表示名にも反映されます。"
           labelledBy={titleId}
           autoFocus
           onChange={(value) => {
