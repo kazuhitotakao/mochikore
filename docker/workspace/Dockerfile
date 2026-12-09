@@ -48,6 +48,9 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 # Codex CLI。プロジェクトの依存関係とは分けてインストール
 RUN npm install --global @openai/codex
 
+# Railway CLI。公開先（Railway）の組み立ての承認などに使う。ログインは名前付きボリューム（railway_config）に残す
+RUN npm install --global @railway/cli
+
 # Claude Code CLI。公式のネイティブインストーラーを使用
 RUN curl -fsSL https://claude.ai/install.sh -o /tmp/claude-install.sh \
   && bash /tmp/claude-install.sh \

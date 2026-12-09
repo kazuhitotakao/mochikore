@@ -1,7 +1,7 @@
 name: mochikore
 
 services:
-  # VS Codeで入る作業用コンテナ（PHP + Node + gh/Claude/Codex）
+  # VS Codeで入る作業用コンテナ（PHP + Node + gh/Claude/Codex/Railway）
   workspace:
     build:
       context: .
@@ -19,6 +19,7 @@ services:
       - gh_config:/root/.config/gh
       - codex_config:/root/.codex
       - claude_config:/root/.claude
+      - railway_config:/root/.railway
       - type: bind
         source: /var/run/docker.sock
         target: /var/run/docker.sock
@@ -103,3 +104,4 @@ volumes:
   gh_config:
   codex_config:
   claude_config:
+  railway_config:
