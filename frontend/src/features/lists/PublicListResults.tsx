@@ -4,6 +4,7 @@ import { AppLink } from "@/components/AppLink";
 import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
 import { clientApi } from "@/lib/api/client";
 import { useReusedValue } from "@/lib/pageReuse";
+import { AuthorChip } from "./AuthorChip";
 import type { PaginatedResponse, PublicPackingListSummary } from "@/types/api";
 import {
   type PublicListPage,
@@ -60,19 +61,25 @@ export function PublicListResults({
                 className="card flex flex-col gap-1 px-4 py-3 press hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <h2 className="font-medium wrap-break-word">{list.title}</h2>
-                {list.author_display_name && (
-                  <p className="text-sm text-muted wrap-break-word">
-                    {list.author_display_name}
-                  </p>
-                )}
                 {list.description && (
                   <p className="line-clamp-2 text-sm text-muted">
                     {list.description}
                   </p>
                 )}
-                <p className="mt-1">
-                  <span className="tag-category">{list.category.name}</span>
-                </p>
+                {/* D-32（利用者の指示）：表示名はカテゴリーと同じ行の右端（カードの右下）に置き、リスト名の幅を削らない。
+                    行に入りきらない長い名前は「…」で省き、カードの高さを変えない（全部の名前は詳細で出す） */}
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="tag-category shrink-0">
+                    {list.category.name}
+                  </span>
+                  {list.author_display_name && (
+                    <AuthorChip
+                      name={list.author_display_name}
+                      singleLine
+                      className="ml-auto min-w-0"
+                    />
+                  )}
+                </div>
               </AppLink>
             </li>
           ))}

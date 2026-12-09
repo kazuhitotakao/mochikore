@@ -4,6 +4,7 @@ import { AppLink } from "@/components/AppLink";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { ItemImportResult, PublicPackingListDetail } from "@/types/api";
+import { AuthorChip } from "./AuthorChip";
 import { CopyPublicListButton } from "./CopyPublicListButton";
 import { PublicListContent } from "./PublicListContent";
 import { PublicListMenu } from "./PublicListMenu";
@@ -122,9 +123,9 @@ export function PublicListView({
             back={before}
             middle={
               list.author_display_name && (
-                <p className="text-right text-sm wrap-break-word text-muted">
-                  {list.author_display_name}
-                </p>
+                <div className="flex justify-end">
+                  <AuthorChip name={list.author_display_name} />
+                </div>
               )
             }
             heading={{ id: headingId, title: list.title }}
