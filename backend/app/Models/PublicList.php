@@ -85,4 +85,27 @@ class PublicList extends Model
     {
         return $this->hasMany(PublicListItem::class);
     }
+
+    /**
+     * @return HasMany<PublicListLike, $this>
+     */
+    public function likes(): HasMany
+    {
+        return $this->hasMany(PublicListLike::class);
+    }
+
+    /**
+     * @return HasMany<PublicListCopy, $this>
+     */
+    public function copies(): HasMany
+    {
+        return $this->hasMany(PublicListCopy::class);
+    }
+
+    #[Scope]
+    protected function withReactionCounts(Builder $query): void
+    {
+        // D-203：一覧・本人の一覧・詳細で、いいねとコピーした人の数を1件ずつ数えずにまとめて読む
+        $query->withCount(['likes', 'copies']);
+    }
 }

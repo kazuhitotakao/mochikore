@@ -3,9 +3,10 @@
 import type { ComponentProps } from "react";
 import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
 import { clientApi } from "@/lib/api/client";
-import { useReusedValue } from "@/lib/pageReuse";
+import { rememberSavedValue, useReusedValue } from "@/lib/pageReuse";
 import type { PublicPackingListDetail } from "@/types/api";
 import { PublicListView } from "./PublicListView";
+import { rememberLikesInResults } from "./publicResultsMemory";
 
 type Props = ComponentProps<typeof PublicListView> & {
   // D-148：ページ（Server Component）が描くたびに作る印。使い回した画面かを見分ける
@@ -35,5 +36,15 @@ export function PublicListScreen({
     handleFailure,
   );
 
-  return <PublicListView list={list} {...viewProps} />;
+  return (
+    <PublicListView
+      list={list}
+      // D-203：いいねした後に戻って開き直したとき、前の状態が一瞬出ないよう覚える
+      onLikeSaved={(state) => {
+        rememberSavedValue(readPath, list, state);
+        rememberLikesInResults(list.id, state.likes_count);
+      }}
+      {...viewProps}
+    />
+  );
 }

@@ -22,7 +22,7 @@ class ManagePublicListController extends Controller
         Gate::authorize('update', $list);
         $publicList = $service->publish($request->user(), $list, $request->validated('show_display_name', false));
 
-        return (new PublicListSummaryResource($publicList->load(['category', 'user:id,display_name'])))
+        return (new PublicListSummaryResource($publicList->load(['category', 'user:id,display_name'])->loadCount(['likes', 'copies'])))
             ->response()->setStatusCode($publicList->wasRecentlyCreated ? 201 : 200);
     }
 
@@ -30,7 +30,7 @@ class ManagePublicListController extends Controller
     {
         Gate::authorize('update', $list);
 
-        return new UpdatedPublicListResource($service->refresh($request->user(), $list)->load(['category', 'user:id,display_name']));
+        return new UpdatedPublicListResource($service->refresh($request->user(), $list)->load(['category', 'user:id,display_name'])->loadCount(['likes', 'copies']));
     }
 
     public function index(Request $request): AnonymousResourceCollection
@@ -39,7 +39,7 @@ class ManagePublicListController extends Controller
             ['page' => ['bail', 'sometimes', 'required', 'string', 'regex:/\A[1-9][0-9]*\z/', 'integer', 'max:9007199254740991']],
             ['page.*' => __('validation.public_search.page')],
         );
-        $lists = $request->user()->publicLists()->listed()->with(['category', 'user:id,display_name'])
+        $lists = $request->user()->publicLists()->listed()->with(['category', 'user:id,display_name'])->withReactionCounts()
             ->orderByDesc('published_at')->orderByDesc('id')
             ->paginate(20, ['*'], 'page', (int) ($fields['page'] ?? 1));
 
@@ -50,7 +50,7 @@ class ManagePublicListController extends Controller
     {
         $updated = $service->updateDisplayName($request->user(), $publicList, $request->validated('show_display_name'));
 
-        return new PublicListSummaryResource($updated->load(['category', 'user:id,display_name']));
+        return new PublicListSummaryResource($updated->load(['category', 'user:id,display_name'])->loadCount(['likes', 'copies']));
     }
 
     public function destroy(NoBodyRequest $request, PublicList $publicList, PublicListService $service): Response

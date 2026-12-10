@@ -39,6 +39,19 @@ export function rememberSavedValue<T extends object>(
 }
 
 /**
+ * D-148：キーが prefix で始まる、覚えた内容をすべて書き換える。ある画面で保存した結果を、
+ * 条件（検索の言葉・ページ）ごとに覚えた別の画面にも重ねるときに使う（例：SC-11 のいいねを SC-10 の一覧へ、D-203）
+ */
+export function reviseRememberedValues<T>(
+  prefix: string,
+  revise: (value: T) => T,
+): void {
+  for (const [key, value] of lastKnown) {
+    if (key.startsWith(prefix)) lastKnown.set(key, revise(value as T));
+  }
+}
+
+/**
  * D-148：使い回して出した画面なら、出した直後に裏で read を呼び、届いた値を返す。
  * 使い回したときは、読み直しが届くまで（読み直せなかったときも）最後に分かっている内容（memoryKey）を返し、
  * サーバーが描いたばかりの画面ではサーバーが描いた値（initial）を返す。

@@ -27,6 +27,7 @@ use App\Http\Controllers\PackingListController;
 use App\Http\Controllers\PackingListGroupingController;
 use App\Http\Controllers\PackingListItemController;
 use App\Http\Controllers\PasteItemsController;
+use App\Http\Controllers\PublicListLikeController;
 use App\Http\Controllers\PublicPackingListController;
 use App\Http\Controllers\RealtimeAuthController;
 use App\Http\Controllers\RegisterController;
@@ -94,6 +95,9 @@ Route::middleware('auth:sanctum')->group(function () {
             ->middleware('signed:relative')->name('email-change.confirm');
 
         Route::post('/public/lists/{publicList}/copy', CopyPublicPackingListController::class)->whereNumber('publicList');
+        // API-84・85・D-203：公開リストにいいねする・取り消す（コピーと同じくメール認証が必要）
+        Route::put('/public/lists/{publicList}/like', [PublicListLikeController::class, 'update'])->whereNumber('publicList');
+        Route::delete('/public/lists/{publicList}/like', [PublicListLikeController::class, 'destroy'])->whereNumber('publicList');
         // API-49・D-114：限定公開のリンクのリストを自分用にコピーする（ログインとメール認証が必要）
         Route::post('/shared/lists/{token}/copy', [SharedPackingListController::class, 'copy'])
             ->where('token', '[A-Za-z0-9]{'.PackingList::SHARE_TOKEN_LENGTH.'}');

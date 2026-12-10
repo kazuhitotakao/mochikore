@@ -5,7 +5,9 @@ import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
 import { clientApi } from "@/lib/api/client";
 import { useReusedValue } from "@/lib/pageReuse";
 import { AuthorChip } from "./AuthorChip";
-import type { PaginatedResponse, PublicPackingListSummary } from "@/types/api";
+import { ReactionCounts } from "./ReactionCounts";
+import type { PaginatedResponse, PublicListCard } from "@/types/api";
+import { PUBLIC_RESULTS_MEMORY } from "./publicResultsMemory";
 import {
   type PublicListPage,
   publicListDetailHref,
@@ -34,11 +36,11 @@ export function PublicListResults({
   const { lists, currentPage, lastPage } = useReusedValue(
     renderId,
     // 最後に分かっている結果は、検索条件・ページごとに覚える
-    `SC-10?${search}`,
+    `${PUBLIC_RESULTS_MEMORY}${search}`,
     initialPage,
     async () =>
       toPublicListPage(
-        await clientApi<PaginatedResponse<PublicPackingListSummary>>(
+        await clientApi<PaginatedResponse<PublicListCard>>(
           `/public/lists${search ? `?${search}` : ""}`,
           { includeMeta: true },
         ),
@@ -72,6 +74,11 @@ export function PublicListResults({
                   <span className="tag-category shrink-0">
                     {list.category.name}
                   </span>
+                  {/* D-203：いいね・コピーした人の数はカテゴリーの右。表示名の札（右端）より先に場所を取る */}
+                  <ReactionCounts
+                    likes={list.likes_count}
+                    copies={list.copies_count}
+                  />
                   {list.author_display_name && (
                     <AuthorChip
                       name={list.author_display_name}

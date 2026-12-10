@@ -43,6 +43,11 @@ class ShowPublicPackingListTest extends ListApiTestCase
                 'author_display_name' => null,
                 'category' => ['id' => $list->category->id, 'name' => $list->category->name],
                 'published_at' => $public->published_at->toJSON(),
+                // D-203：数と、見ている人の状態（ログインしていなければ false）
+                'likes_count' => 0,
+                'copies_count' => 0,
+                'is_liked' => false,
+                'is_owner' => false,
                 'groups' => [
                     ['id' => $groupIds['先'], 'name' => '先', 'sort_order' => 0, 'check_mode' => 'normal'],
                     ['id' => $groupIds['後'], 'name' => '後', 'sort_order' => 1, 'check_mode' => 'normal'],

@@ -13,11 +13,12 @@ use Illuminate\Support\Str;
 
 class PackingListService
 {
-    public function __construct(private PublicListService $publicLists) {}
+    public function __construct(private PublicListService $publicLists, private PublicReactionService $reactions) {}
 
     /**
      * API-17 公開リストを自分用にコピーする。D-136：元のリストの今の内容ではなく、公開用の写しを写す。
-     * コピー元には公開内容の番号を記録し、よくコピーされている順（D-117）に数える。
+     * コピー元には公開内容の番号を記録する。よくコピーされている順（D-117）とコピーした人の数は、
+     * コピーを消しても減らない別の記録で数える（D-203）。
      */
     public function copyPublic(User $user, PublicList $source): PackingList
     {
@@ -26,8 +27,11 @@ class PackingListService
             User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             // 公開内容の削除と直列にし、消えた内容はコピーしない
             $original = PublicList::listed()->whereKey($source->id)->lockForUpdate()->first() ?? abort(404);
+            $copy = $this->copyLocked($user, $original, $original->title, null);
+            // D-203：上限などでコピーできなかったときは記録しない
+            $this->reactions->recordCopyLocked($user, $original);
 
-            return $this->copyLocked($user, $original, $original->title, null);
+            return $copy;
         });
     }
 

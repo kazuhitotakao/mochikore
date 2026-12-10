@@ -3,9 +3,15 @@
 import { AppLink } from "@/components/AppLink";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import type { ItemImportResult, PublicPackingListDetail } from "@/types/api";
+import { Icon } from "@/components/Icon";
+import type {
+  ItemImportResult,
+  PublicLikeState,
+  PublicPackingListDetail,
+} from "@/types/api";
 import { AuthorChip } from "./AuthorChip";
 import { CopyPublicListButton } from "./CopyPublicListButton";
+import { LikeButton } from "./LikeButton";
 import { PublicListContent } from "./PublicListContent";
 import { PublicListMenu } from "./PublicListMenu";
 import type { TextSource } from "./listText";
@@ -27,6 +33,8 @@ type Props = {
   // 右上の「…」。SC-11-5 は「←」の行の右端に（このページを送る・リンクをコピー・テキストでコピー・通報する）。
   // SC-18 はリスト名の行の右端に「テキストでコピー」だけ（限定公開のリンクは所有者が渡す相手を決めるため、D-114・D-160）
   menu: "public" | "shared";
+  // D-203：いいねを保存できたとき（SC-11）。使い回したときに出す内容として覚える
+  onLikeSaved?: (state: PublicLikeState) => void;
 };
 
 /**
@@ -41,6 +49,7 @@ export function PublicListView({
   emailVerified,
   before,
   menu,
+  onLikeSaved,
 }: Props) {
   const requireVerifiedUser = useVerifiedUserGate(loggedIn, emailVerified);
   const [selecting, setSelecting] = useState(false);
@@ -82,6 +91,39 @@ export function PublicListView({
       textOnly={menu === "shared"}
     />
   );
+
+  // D-203：SC-11 の説明の下。公開した本人にはボタンを出さず、数だけを出す。0 の数は出さない
+  const reactions = menu === "public" &&
+    list.likes_count !== undefined &&
+    list.copies_count !== undefined && (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {list.is_owner ? (
+          list.likes_count > 0 && (
+            <span className="inline-flex items-center gap-1 text-sm text-muted tabular-nums">
+              <Icon name="heart" className="size-4" />
+              <span className="sr-only">いいね</span>
+              {list.likes_count}
+            </span>
+          )
+        ) : (
+          <LikeButton
+            publicListId={list.id}
+            liked={list.is_liked ?? false}
+            count={list.likes_count}
+            loggedIn={loggedIn}
+            emailVerified={emailVerified}
+            onSaved={(state) => onLikeSaved?.(state)}
+            onError={(text) => setNotice({ text })}
+          />
+        )}
+        {list.copies_count > 0 && (
+          <span className="inline-flex items-center gap-1 text-sm text-muted">
+            <Icon name="copy" className="size-4" />
+            {list.copies_count}人がコピー
+          </span>
+        )}
+      </div>
+    );
 
   function stopSelecting() {
     setSelecting(false);
@@ -143,6 +185,7 @@ export function PublicListView({
             )
           }
           list={list}
+          reactions={reactions}
           selection={selecting ? { selectedIds, onToggle: toggle } : undefined}
         />
       </main>

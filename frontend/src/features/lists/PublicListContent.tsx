@@ -20,6 +20,8 @@ type Props = {
   headingId?: string;
   // D-160：限定公開のリスト（SC-18）の「…」。「←」の行がないので、リスト名の行の右端に置く
   titleAside?: ReactNode;
+  // D-203：公開リスト詳細（SC-11）だけ、説明の下にいいねとコピーした人の数を置く
+  reactions?: ReactNode;
   // 選んでいる間だけ渡す
   selection?: PublicListSelection;
 };
@@ -33,6 +35,7 @@ export function PublicListContent({
   selection,
   headingId,
   titleAside,
+  reactions,
 }: Props) {
   const sections = list.groups.map((group) => ({
     id: group.id,
@@ -70,6 +73,7 @@ export function PublicListContent({
             {list.description}
           </p>
         )}
+        {reactions}
       </div>
       {/* D-61・95：作成者の非表示設定と切り離し、チェック済みも名前だけで表示する */}
       {list.groups.length === 0 ? (

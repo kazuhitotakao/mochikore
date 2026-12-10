@@ -8,7 +8,7 @@ use App\Models\User;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * F-09・SC-10・API-15、V-15・V-25・C-01〜08、D-18・23・32・53・63・81・92・117・136。
+ * F-09・SC-10・API-15、V-15・V-25・C-01〜08、D-18・23・32・53・63・81・92・117・136・203。
  */
 class PublicPackingListIndexTest extends ListApiTestCase
 {
@@ -31,6 +31,8 @@ class PublicPackingListIndexTest extends ListApiTestCase
             'author_display_name' => null,
             'category' => ['id' => $list->category->id, 'name' => $list->category->name],
             'published_at' => $list->publicList->published_at->toJSON(),
+            'likes_count' => 0,
+            'copies_count' => 0,
         ], $response->json('data.0'));
     }
 
@@ -116,7 +118,13 @@ class PublicPackingListIndexTest extends ListApiTestCase
     {
         [$owner, $a, $b, $c] = User::factory()->count(4)->create()->all();
         $public = fn (int $daysAgo) => $this->publish(PackingList::factory()->for($owner)->create(), now()->subDays($daysAgo));
-        $copy = fn (User $user, PackingList $source) => PackingList::factory()->for($user)->create(['source_list_id' => $source->id, 'source_public_list_id' => $source->publicList()->value('id')]);
+        // D-203：コピーした人は、公開リストのコピー（API-17）で記録する
+        $copy = function (User $user, PackingList $source): PackingList {
+            $this->app['auth']->forgetGuards();
+            $id = $this->actingAsUser($user)->postJson("/api/public/lists/{$this->publicId($source)}/copy")->assertCreated()->json('data.id');
+
+            return PackingList::findOrFail($id);
+        };
         $oldest = $public(5);
         $most = $public(4);
         $deletedCopy = $public(3);
@@ -129,31 +137,28 @@ class PublicPackingListIndexTest extends ListApiTestCase
         $copy($owner, $oldest);
         $copy($owner, $none);
         // D-116：本人の複製はコピー元を記録しないので数えない
+        $this->app['auth']->forgetGuards();
         $this->actingAsUser($owner)->postJson("/api/lists/{$none->id}/duplicate", ['title' => '本人の複製'])->assertCreated();
         foreach ([$a, $b, $c] as $user) {
             $copy($user, $most);
         }
-        // コピーを削除すると減る
+        // D-203：コピーを削除しても減らない（一度でもコピーした人の数）
         $copy($a, $deletedCopy);
         $copy($b, $deletedCopy)->delete();
-        // D-196：限定公開のリンクから新しく作ったコピーは、公開内容からのコピーに数えない
+        // D-196：限定公開のリンクからのコピーは、公開内容からのコピーに数えない
         $newest->forceFill(['share_token' => str_repeat('s', PackingList::SHARE_TOKEN_LENGTH)])->save();
         $this->app['auth']->forgetGuards();
         $this->actingAsUser($c)->postJson('/api/shared/lists/'.$newest->share_token.'/copy')->assertCreated();
         $this->app['auth']->forgetGuards();
-        // 非公開のリストは、コピーが多くても一覧に出さない
-        $private = PackingList::factory()->for($owner)->create();
-        foreach ([$a, $b, $c] as $user) {
-            $copy($user, $private);
-        }
 
         $response = $this->getJson($this->url(['sort' => 'most_copied']))->assertOk();
         $this->assertSame(
-            [$this->publicId($most), $this->publicId($oldest), $this->publicId($deletedCopy), $this->publicId($newest), $this->publicId($none)],
+            [$this->publicId($most), $this->publicId($deletedCopy), $this->publicId($oldest), $this->publicId($newest), $this->publicId($none)],
             array_column($response->json('data'), 'id'),
         );
-        // D-63：コピーした数は返さない
-        $this->assertSame(['id', 'title', 'description', 'author_display_name', 'category', 'published_at'], array_keys($response->json('data.0')));
+        // D-203：いいねとコピーした人の数を返す（D-63・D-117 を変更）
+        $this->assertSame([3, 2, 2, 0, 0], array_column($response->json('data'), 'copies_count'));
+        $this->assertSame(['id', 'title', 'description', 'author_display_name', 'category', 'published_at', 'likes_count', 'copies_count'], array_keys($response->json('data.0')));
 
         // 新しい順（省略と newest は同じ）は、コピーの数に関係なく最初に公開した日時が新しい順
         $newestOrder = [$this->publicId($newest), $this->publicId($none), $this->publicId($deletedCopy), $this->publicId($most), $this->publicId($oldest)];
@@ -173,7 +178,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
         ])->create(['category_id' => $category]);
         $lists->each(fn (PackingList $list) => $this->publish($list, $list->created_at));
         $this->publish(PackingList::factory()->create(['title' => '旅行（別のカテゴリー）', 'category_id' => $this->categoryId('買い物')]));
-        PackingList::factory()->for($copier)->create(['source_public_list_id' => $this->publicId($lists[0])]);
+        $this->recordCopy($copier, $lists[0]);
         $filters = ['keyword' => '旅行', 'category_id' => $category, 'sort' => ' most_copied '];
 
         $first = $this->getJson($this->url($filters))->assertOk()->assertJsonCount(20, 'data')->assertJsonPath('meta.total', 21);

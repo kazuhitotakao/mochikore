@@ -1,6 +1,6 @@
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { safeNextPath } from "@/features/auth/nextPath";
-import type { PaginatedResponse, PublicPackingListSummary } from "@/types/api";
+import type { PaginatedResponse, PublicListCard } from "@/types/api";
 
 export const PUBLIC_LISTS_PATH = "/public/lists";
 export const KEYWORD_MAX_LENGTH = 100;
@@ -114,13 +114,13 @@ export function publicListSortHref(
 
 // SC-10 に出す検索結果（API-15）。Laravel のページ送りのURL（links）は使わないので、画面へは渡さない
 export type PublicListPage = {
-  lists: PublicPackingListSummary[];
+  lists: PublicListCard[];
   currentPage: number;
   lastPage: number;
 };
 
 export function toPublicListPage(
-  response: PaginatedResponse<PublicPackingListSummary>,
+  response: PaginatedResponse<PublicListCard>,
 ): PublicListPage {
   return {
     lists: response.data,

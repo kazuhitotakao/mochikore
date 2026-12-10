@@ -5,6 +5,7 @@ namespace Tests\Feature\Lists;
 use App\Models\Category;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
+use App\Models\PublicListCopy;
 use App\Models\User;
 use App\Services\AuthService;
 use Database\Seeders\CategorySeeder;
@@ -37,6 +38,14 @@ abstract class ListApiTestCase extends TestCase
     protected function actingAsUser(User $user): static
     {
         return $this->withToken(app(AuthService::class)->issueToken($user));
+    }
+
+    /**
+     * D-203：公開リストをコピーした人の記録を、コピーの操作（API-17）なしで用意する。
+     */
+    protected function recordCopy(User $user, PackingList $published): void
+    {
+        PublicListCopy::insert(['public_list_id' => $this->publicId($published), 'user_id' => $user->id, 'created_at' => now()]);
     }
 
     /**

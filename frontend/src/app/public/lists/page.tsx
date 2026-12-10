@@ -12,11 +12,7 @@ import {
 } from "@/features/lists/publicSearch";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { serverApi } from "@/lib/api/server";
-import type {
-  Category,
-  PaginatedResponse,
-  PublicPackingListSummary,
-} from "@/types/api";
+import type { Category, PaginatedResponse, PublicListCard } from "@/types/api";
 
 // D-154：上に残した「←」の行が、見出しが隠れたかを調べるための印
 const PAGE_HEADING_ID = "public-lists-heading";
@@ -32,7 +28,7 @@ export default async function PublicListsPage(
     optionalUser(),
     Promise.allSettled([
       serverApi<Category[]>("/categories"),
-      serverApi<PaginatedResponse<PublicPackingListSummary>>(
+      serverApi<PaginatedResponse<PublicListCard>>(
         `/public/lists${query.size ? `?${query}` : ""}`,
         { includePagination: true },
       ),

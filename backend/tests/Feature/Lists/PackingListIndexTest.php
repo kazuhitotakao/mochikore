@@ -107,7 +107,11 @@ class PackingListIndexTest extends ListApiTestCase
 
         $this->actingAsUser($user)->getJson('/api/lists')
             ->assertOk()
-            ->assertExactJson(['data' => [], 'meta' => ['list_sort' => 'updated_newest']]);
+            ->assertExactJson(['data' => [], 'meta' => [
+                'list_sort' => 'updated_newest',
+                // D-204：公開リストがなければ件数・合計とも0
+                'public_lists_summary' => ['lists_count' => 0, 'likes_count' => 0, 'copies_count' => 0],
+            ]]);
     }
 
     public function test_ログインしていなければ401(): void

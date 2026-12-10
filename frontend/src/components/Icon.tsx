@@ -224,6 +224,10 @@ const PATHS = {
   ),
   // チェックの印：メニューで選んでいる並び順（D-170）
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  // ハート：公開リストへのいいね（D-203）。いいねしているときは部品の側で塗る（fill-current）
+  heart: (
+    <path d="M12 19.5s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.5c0 5.6-7.5 10-7.5 10Z" />
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;
