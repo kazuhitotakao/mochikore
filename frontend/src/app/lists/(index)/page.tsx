@@ -58,11 +58,6 @@ export default async function ListsPage(props: PageProps<"/lists">) {
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-medium">公開リストを探す</span>
-            {/* スマホ幅で「自分用／にコピー」と語の途中で折れないよう、読点の後で折り返す */}
-            <span className="text-sm text-muted">
-              <span className="inline-block">ほかの人のリストを見て、</span>
-              <span className="inline-block">自分用にコピーできます</span>
-            </span>
           </span>
           <Icon name="chevron" className="size-5 -rotate-90 text-faint" />
         </AppLink>

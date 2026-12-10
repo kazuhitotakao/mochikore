@@ -711,15 +711,19 @@ export function OwnListIndex({
         </div>
       )}
 
-      {children}
-      <MyPublicListsCard
-        summary={publicListsSummary}
-        // 公開した直後に戻ったときは、覚えた公開の結果（listPublications.ts）で公開済みとして出す
-        published={
-          publicListsSummary.lists_count > 0 ||
-          shownLists.some((list) => list.is_owner && list.is_public)
-        }
-      />
+      {/* 一覧の下の入口は「自分の公開リスト」→「公開リストを探す」の順（利用者の指示）。
+          説明の行の有無で高さが変わらないよう、2枚を同じ高さの行に並べ、アイコンの位置もそろえる */}
+      <div className="grid auto-rows-fr gap-6">
+        <MyPublicListsCard
+          summary={publicListsSummary}
+          // 公開した直後に戻ったときは、覚えた公開の結果（listPublications.ts）で公開済みとして出す
+          published={
+            publicListsSummary.lists_count > 0 ||
+            shownLists.some((list) => list.is_owner && list.is_public)
+          }
+        />
+        {children}
+      </div>
 
       {/* D-177：いちばん下までスクロールしたとき、最後のカードが右下の「＋」に隠れないよう余白をとる。
           通知・エラーが出ている間は、その欄の上に「＋」が浮かぶので、その分も足す */}
