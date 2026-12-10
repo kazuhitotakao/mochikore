@@ -41,9 +41,20 @@ class PackingListController extends Controller
             ->inIndexOrder($user, $sort)
             ->get();
 
+        // D-204：一覧の下の「自分の公開リスト」のカードに、公開の有無と、いいね・コピーした人の合計を出す。
+        // 本人の公開リストは100件まで（D-200）なので、まとめて読んで足す
+        $published = $user->publicLists()->listed()->withReactionCounts()->get(['public_lists.id']);
+
         // D-170：画面が並び順の切り替えに今の並び順を出せるよう、一緒に返す
         return PackingListSummaryResource::collection($lists)
-            ->additional(['meta' => ['list_sort' => $sort->value]]);
+            ->additional(['meta' => [
+                'list_sort' => $sort->value,
+                'public_lists_summary' => [
+                    'lists_count' => $published->count(),
+                    'likes_count' => (int) $published->sum('likes_count'),
+                    'copies_count' => (int) $published->sum('copies_count'),
+                ],
+            ]]);
     }
 
     /**

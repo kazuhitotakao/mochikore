@@ -18,6 +18,9 @@ class IndependentPublicListMigrationTest extends TestCase
     {
         $this->assertSame('mochikore_test', DB::getDatabaseName());
         $migration = require database_path('migrations/2026_12_07_100000_make_public_lists_independent.php');
+        // D-203 のいいね・コピーの表は公開内容の番号を参照するので、先に外してから D-196 の前の形に戻す
+        $reactions = require database_path('migrations/2026_12_10_115845_create_public_list_reactions_tables.php');
+        $reactions->down();
         $migration->down();
         $this->seed(CategorySeeder::class);
 
@@ -42,6 +45,7 @@ class IndependentPublicListMigrationTest extends TestCase
         $report = DB::table('list_reports')->insertGetId(['packing_list_id' => $source->id, 'reason' => 'other']);
 
         $migration->up();
+        $reactions->up();
 
         $this->getJson('/api/public/lists/'.$source->id)->assertOk()
             ->assertJsonPath('data.title', '公開時のリスト')

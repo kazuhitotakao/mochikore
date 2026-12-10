@@ -40,7 +40,7 @@ class SharedPackingListTest extends ListApiTestCase
 
         $response = $this->getJson('/api/shared/lists/'.self::TOKEN)->assertOk();
 
-        // 日時の意味は D-136 に従う。D-32 の表示名は、同じリストでも一般公開にだけ出る。
+        // 日時の意味は D-136 に従う。D-32 の表示名と D-203 のいいね・コピーの数は、同じリストでも一般公開にだけ出る。
         $public = $this->publish($this->list);
         $public->publicList->update(['show_display_name' => true]);
         $publicData = $this->getJson("/api/public/lists/{$this->publicId($public)}")
@@ -48,7 +48,7 @@ class SharedPackingListTest extends ListApiTestCase
             ->assertJsonPath('data.author_display_name', $this->list->user->display_name)
             ->json('data');
         $this->assertSame(
-            array_values(array_diff(array_keys($publicData), ['published_at', 'author_display_name'])),
+            array_values(array_diff(array_keys($publicData), ['published_at', 'author_display_name', 'likes_count', 'copies_count', 'is_liked', 'is_owner'])),
             array_values(array_diff(array_keys($response->json('data')), ['created_at'])),
         );
         $response->assertJsonPath('data.title', '家族の旅行')

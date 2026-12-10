@@ -68,10 +68,20 @@ export type ListSort =
   | "created_oldest"
   | "custom";
 
-// API-05。並び順を meta で一緒に返す（D-170）
+// API-05。並び順を meta で一緒に返す（D-170）。
+// D-204：一覧の下の「自分の公開リスト」のカードに、公開リストの件数と、いいね・コピーした人の合計を出す
 export type PackingListIndex = {
   data: PackingListSummary[];
-  meta: { list_sort: ListSort };
+  meta: {
+    list_sort: ListSort;
+    public_lists_summary: PublicListsSummary;
+  };
+};
+
+export type PublicListsSummary = {
+  lists_count: number;
+  likes_count: number;
+  copies_count: number;
 };
 
 // API-15・16：表示名の公開を選んだ一般公開のリストだけ、表示名が入る（D-32）。
@@ -84,8 +94,24 @@ export type PublicPackingListSummary = {
   author_display_name?: string | null;
 };
 
-export type PublishedListSummary = PublicPackingListSummary & {
+// D-203：いいねと、一度でもコピーした人の数（API-15・16・81。限定公開のリンクにはない）
+export type PublicReactionCounts = {
+  likes_count: number;
+  copies_count: number;
+};
+
+// API-15 の1件（公開リスト一覧 SC-10 のカード）
+export type PublicListCard = PublicPackingListSummary & PublicReactionCounts;
+
+// API-81・83 の1件（自分の公開リスト SC-21）
+export type PublishedListSummary = PublicListCard & {
   published_at: string;
+};
+
+// API-84・85：いいねした・取り消した後の状態と数（D-203）
+export type PublicLikeState = {
+  is_liked: boolean;
+  likes_count: number;
 };
 
 export type PaginatedResponse<T> = {
@@ -149,14 +175,16 @@ export type ItemChecker = {
 };
 
 // API-16：チェック状態と前回チェックした日を型にも含めず、公開画面から編集操作へ渡さない。
-// グループの check_mode は「繰り返し利用」の印を出すために含む（D-122）
-export type PublicPackingListDetail = PublicPackingListSummary & {
-  groups: PackingListGroup[];
-  items: Omit<
-    PackingListItem,
-    "is_checked" | "last_checked_at" | "checked_by"
-  >[];
-};
+// グループの check_mode は「繰り返し利用」の印を出すために含む（D-122）。
+// いいね・コピーした人の数と、見ている人がいいねしているか・公開した本人かは API-16 だけが返す（API-48 にはない、D-203）
+export type PublicPackingListDetail = PublicPackingListSummary &
+  Partial<PublicReactionCounts & { is_liked: boolean; is_owner: boolean }> & {
+    groups: PackingListGroup[];
+    items: Omit<
+      PackingListItem,
+      "is_checked" | "last_checked_at" | "checked_by"
+    >[];
+  };
 
 // よく使う項目1件。API-31・32 で同じ形（D-66・D-72）
 export type SavedItem = {

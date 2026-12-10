@@ -41,6 +41,7 @@ import type {
   ListSort,
   PackingListIndex,
   PackingListSummary,
+  PublicListsSummary,
 } from "@/types/api";
 import { restrictToVerticalAxis } from "./itemSorting";
 import {
@@ -48,6 +49,7 @@ import {
   withRememberedPublication,
 } from "./listPublications";
 import { ListSortMenu } from "./ListSortMenu";
+import { MyPublicListsCard } from "./MyPublicListsCard";
 import { NewListButton } from "./NewListButton";
 import {
   intoCustomOrder,
@@ -132,6 +134,7 @@ type KnownIndex = {
   listSort: ListSort;
   combinedViews: CombinedView[];
   combinedViewSort: ListSort;
+  publicListsSummary: PublicListsSummary;
   revision: number;
 };
 let lastKnownIndex: KnownIndex | null = null;
@@ -163,6 +166,8 @@ type Props = {
   combinedViews: CombinedView[];
   // D-171：まとめ表示のカードの並び順（API-65 の meta）。combinedViews はこの順で届く
   combinedViewSort: ListSort;
+  // D-204：「自分の公開リスト」のカードに出す、公開リストの件数といいね・コピーした人の合計（API-05 の meta）
+  publicListsSummary: PublicListsSummary;
   // D-148：ページが描くたびに作る印。手元に残した画面を使い回したかを見分ける
   renderId: string;
   // 一覧の下に置くもの（「公開リストを探す」）。右下の「＋」と画面下の通知に隠れないよう、この後ろに余白を足す
@@ -180,6 +185,7 @@ export function OwnListIndex({
   listSort: receivedSort,
   combinedViews: receivedViews,
   combinedViewSort: receivedViewSort,
+  publicListsSummary: receivedSummary,
   renderId,
   children,
 }: Props) {
@@ -221,6 +227,7 @@ export function OwnListIndex({
     listSort: ListSort;
     combinedViews: CombinedView[];
     combinedViewSort: ListSort;
+    publicListsSummary: PublicListsSummary;
     // この内容を読んだ（覚えた）ときの番号。これより後に見たリストの内容を重ねる
     readRevision: number;
   } | null>(() =>
@@ -232,6 +239,7 @@ export function OwnListIndex({
           listSort: lastKnownIndex.listSort,
           combinedViews: lastKnownIndex.combinedViews,
           combinedViewSort: lastKnownIndex.combinedViewSort,
+          publicListsSummary: lastKnownIndex.publicListsSummary,
           readRevision: lastKnownIndex.revision,
         }
       : null,
@@ -242,6 +250,7 @@ export function OwnListIndex({
   const sourceGen = fresh ? fresh.gen : received.gen;
   const sourceViews = fresh ? fresh.combinedViews : receivedViews;
   const sourceViewSort = fresh ? fresh.combinedViewSort : receivedViewSort;
+  const publicListsSummary = fresh ? fresh.publicListsSummary : receivedSummary;
   // 使い回した画面で、最後に出していた一覧も覚えていなかったとき（ふつうはない）は、見たリストをすべて重ねる
   const sourceRevision = fresh ? fresh.readRevision : 0;
   const arranged =
@@ -307,6 +316,7 @@ export function OwnListIndex({
             listSort: freshLists.meta.list_sort,
             combinedViews: freshViews.data,
             combinedViewSort: freshViews.meta.combined_view_sort,
+            publicListsSummary: freshLists.meta.public_lists_summary,
             readRevision,
           });
         }
@@ -359,12 +369,20 @@ export function OwnListIndex({
       listSort,
       combinedViews: shownViews,
       combinedViewSort,
+      publicListsSummary,
       revision: nextRevision(),
     };
   });
   useEffect(() => {
     rememberShownIndex();
-  }, [seenLists, removedIds, combinedViews, removedViewIds, combinedViewSort]);
+  }, [
+    seenLists,
+    removedIds,
+    combinedViews,
+    removedViewIds,
+    combinedViewSort,
+    publicListsSummary,
+  ]);
   // D-50・D-119：100件の上限は自分のリストだけで数える（参加しているリストは数えない）
   const listLimitReached =
     shownLists.filter((list) => list.is_owner).length >= MAX_LISTS;
@@ -694,6 +712,14 @@ export function OwnListIndex({
       )}
 
       {children}
+      <MyPublicListsCard
+        summary={publicListsSummary}
+        // 公開した直後に戻ったときは、覚えた公開の結果（listPublications.ts）で公開済みとして出す
+        published={
+          publicListsSummary.lists_count > 0 ||
+          shownLists.some((list) => list.is_owner && list.is_public)
+        }
+      />
 
       {/* D-177：いちばん下までスクロールしたとき、最後のカードが右下の「＋」に隠れないよう余白をとる。
           通知・エラーが出ている間は、その欄の上に「＋」が浮かぶので、その分も足す */}

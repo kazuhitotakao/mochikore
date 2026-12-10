@@ -15,6 +15,7 @@ import type { PaginatedResponse, PublishedListSummary } from "@/types/api";
 import { tokyoDateLabel } from "./lastChecked";
 import { rememberRemovedPublication } from "./listPublications";
 import { publicListDetailFromListHref } from "./publicSearch";
+import { ReactionCounts } from "./ReactionCounts";
 
 const NOTICE_DURATION_MS = 5000;
 
@@ -172,9 +173,15 @@ export function MyPublishedLists({
   return (
     <>
       {visible.length === 0 ? (
-        <p ref={emptyRef} tabIndex={-1} className="text-muted outline-none">
-          公開したリストはありません。
-        </p>
+        <div className="flex flex-col gap-2">
+          <p ref={emptyRef} tabIndex={-1} className="text-muted outline-none">
+            公開したリストはありません。
+          </p>
+          {/* D-204：公開のしかたを1行で */}
+          <p className="text-sm text-muted">
+            リストの「…」→「共有・公開」から公開できます。
+          </p>
+        </div>
       ) : (
         <ul ref={listRef} className="flex flex-col gap-2">
           {visible.map((list) => (
@@ -198,6 +205,11 @@ export function MyPublishedLists({
                       <span className="sr-only">表示名を公開</span>
                     </span>
                   )}
+                  {/* D-203：公開した本人に、いいねとコピーした人の数を見せる */}
+                  <ReactionCounts
+                    likes={list.likes_count}
+                    copies={list.copies_count}
+                  />
                   <time
                     dateTime={list.published_at}
                     suppressHydrationWarning

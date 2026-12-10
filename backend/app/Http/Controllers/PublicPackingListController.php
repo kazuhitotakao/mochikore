@@ -7,6 +7,7 @@ use App\Http\Resources\PublicListDetailResource;
 use App\Http\Resources\PublicListSummaryResource;
 use App\Models\PackingList;
 use App\Models\PublicList;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -19,8 +20,10 @@ class PublicPackingListController extends Controller
     /**
      * API-16 公開リストの内容。公開IDで読む（D-196）。
      */
-    public function show(PublicList $publicList): PublicListDetailResource
+    public function show(Request $request, PublicList $publicList): PublicListDetailResource
     {
+        // D-203：ログインしているときだけ、本人がいいねしているかを読む（期限切れのトークンはログインなしと同じ、D-80）
+        $viewer = $request->user('sanctum');
         // 更新中に、差し替えの前後で異なるグループと項目を混ぜない。
         $public = DB::transaction(fn () => PublicList::listed()->sharedLock()
             ->with([
@@ -28,7 +31,13 @@ class PublicPackingListController extends Controller
                 'user:id,display_name',
                 'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
                 'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-            ])->findOrFail($publicList->id), 3);
+            ])
+            ->withReactionCounts()
+            // 退会した人のいいね（user_id が NULL）を、ログインしていない人のものと取り違えない
+            ->withExists(['likes as is_liked' => fn ($query) => $viewer === null
+                ? $query->whereRaw('1 = 0')
+                : $query->where('user_id', $viewer->id)])
+            ->findOrFail($publicList->id), 3);
 
         return new PublicListDetailResource($public);
     }
@@ -39,7 +48,7 @@ class PublicPackingListController extends Controller
     public function index(IndexPublicListsRequest $request): AnonymousResourceCollection
     {
         $filters = $request->validated();
-        $lists = PublicList::listed()->with(['category', 'user:id,display_name']);
+        $lists = PublicList::listed()->with(['category', 'user:id,display_name'])->withReactionCounts();
 
         if (($filters['keyword'] ?? null) !== null) {
             // D-18：入力の%・_をワイルドカードにせず、リスト名の部分一致だけで探す
@@ -52,14 +61,9 @@ class PublicPackingListController extends Controller
         }
 
         if (($filters['sort'] ?? PackingList::SORT_NEWEST) === PackingList::SORT_MOST_COPIED) {
-            // D-117：ほかの利用者のうち、今あるコピーを持つ人の数。同じ人の何回ものコピーは1と数え、
-            // 本人のコピーは数えない。数は保存せず、読むたびに数える（コピーの削除・退会でも食い違わない）
-            $lists->orderByDesc(
-                DB::table('packing_lists as copies')
-                    ->selectRaw('count(distinct copies.user_id)')
-                    ->whereColumn('copies.source_public_list_id', 'public_lists.id')
-                    ->whereRaw('(public_lists.user_id IS NULL OR copies.user_id <> public_lists.user_id)')
-            );
+            // D-117・D-203：ほかの利用者のうち、一度でもコピーした人の数（画面に出す数と同じ）。同じ人の何回ものコピーは1と数え、
+            // 本人のコピーは数えない。コピーを消しても減らない
+            $lists->orderByDesc('copies_count');
         }
 
         // D-23・D-136：最初に公開した日時が新しい順。同じなら番号が大きい順（D-117の同じ数のときも同じ）。

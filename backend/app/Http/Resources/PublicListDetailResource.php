@@ -18,6 +18,10 @@ class PublicListDetailResource extends PublicListSummaryResource
     {
         return [
             ...parent::toArray($request),
+            // D-203：見ている人がいいねしているか（withExists の is_liked）・公開した本人か（いいねのボタンを出さない）。
+            // 公開画面はログインなしでも開けるので、ログインしていない・期限切れのときはどちらも false
+            'is_liked' => (bool) $this->is_liked,
+            'is_owner' => $this->user_id !== null && $this->user_id === $request->user('sanctum')?->id,
             'groups' => $this->groups->map(fn (PublicListGroup $group) => [
                 'id' => $group->id,
                 'name' => $group->name,

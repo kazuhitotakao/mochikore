@@ -44,6 +44,7 @@ export default async function ListsPage(props: PageProps<"/lists">) {
         listSort={meta.list_sort}
         combinedViews={combinedViews.data}
         combinedViewSort={combinedViews.meta.combined_view_sort}
+        publicListsSummary={meta.public_lists_summary}
         renderId={crypto.randomUUID()}
       >
         {/* D-73：自分のリストと見分けられるよう、公開リストへの入口は地球の印付きのカードにする */}
@@ -64,13 +65,6 @@ export default async function ListsPage(props: PageProps<"/lists">) {
             </span>
           </span>
           <Icon name="chevron" className="size-5 -rotate-90 text-faint" />
-        </AppLink>
-        <AppLink
-          href="/lists/published"
-          prefetch={false}
-          className="btn-outline self-start"
-        >
-          自分の公開リスト
         </AppLink>
       </OwnListIndex>
     </main>
