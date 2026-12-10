@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AppLink } from "@/components/AppLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Icon } from "@/components/Icon";
 import { RowMenu } from "@/components/RowMenu";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
@@ -12,6 +11,7 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { rememberSavedValue, useReusedValue } from "@/lib/pageReuse";
 import type { PaginatedResponse, PublishedListSummary } from "@/types/api";
+import { AuthorChip } from "./AuthorChip";
 import { tokyoDateLabel } from "./lastChecked";
 import { rememberRemovedPublication } from "./listPublications";
 import { publicListDetailFromListHref } from "./publicSearch";
@@ -198,12 +198,15 @@ export function MyPublishedLists({
                 <span className="pr-8 font-medium wrap-break-word">
                   {list.title}
                 </span>
-                <span className="mt-1 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+                {/* D-32（利用者の指示）：表示名を公開しているリストは、印だけでなく公開リスト一覧（SC-10）と同じ札で表示名も出す。
+                    1行に収め、入りきらない名前は「…」で省く（いいねの数と公開日を先に取る） */}
+                <span className="mt-1 flex min-h-6 items-center gap-2 text-sm text-muted">
                   {list.author_display_name && (
-                    <span title="表示名を公開" className="tag-status">
-                      <Icon name="person" className="size-3.5" />
-                      <span className="sr-only">表示名を公開</span>
-                    </span>
+                    <AuthorChip
+                      name={list.author_display_name}
+                      singleLine
+                      className="min-w-0"
+                    />
                   )}
                   {/* D-203：公開した本人に、いいねとコピーした人の数を見せる */}
                   <ReactionCounts
@@ -213,7 +216,7 @@ export function MyPublishedLists({
                   <time
                     dateTime={list.published_at}
                     suppressHydrationWarning
-                    className="ml-auto"
+                    className="ml-auto shrink-0 whitespace-nowrap"
                   >
                     {tokyoDateLabel(new Date(list.published_at), new Date())}
                     に公開
