@@ -130,6 +130,15 @@ export type PaginatedResponse<T> = {
   };
 };
 
+// API-15：公開リスト一覧。sort は使った並び順（選んでいなければ Laravel が決める、D-208）。
+// category_counts はカテゴリーごとの公開リストの件数で、全体が少ないうちは null（D-207）
+export type PublicListIndex = PaginatedResponse<PublicListCard> & {
+  meta: {
+    sort: "newest" | "most_copied";
+    category_counts: { category_id: number; lists_count: number }[] | null;
+  };
+};
+
 // リスト本体。API-06・08 の応答（D-67）
 export type PackingList = {
   id: number;

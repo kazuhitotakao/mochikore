@@ -25,7 +25,7 @@ class IndexPublicListsRequest extends FormRequest
             'keyword' => ['bail', 'sometimes', 'nullable', 'string', 'max:100'],
             'category_id' => [...$integer, Rule::exists('categories', 'id')],
             'page' => $integer,
-            // V-25・D-117：並び順。省略は新しい順（D-23）。空文字・配列・定義外の値は拒否する
+            // V-25・D-117：並び順。省略は Laravel が決めた並び（D-208）。空文字・配列・定義外の値は拒否する
             'sort' => ['bail', 'sometimes', 'required', 'string', Rule::in(PackingList::PUBLIC_SORTS)],
         ];
     }

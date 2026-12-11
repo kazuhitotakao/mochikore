@@ -6,7 +6,7 @@ import { clientApi } from "@/lib/api/client";
 import { useReusedValue } from "@/lib/pageReuse";
 import { AuthorChip } from "./AuthorChip";
 import { ReactionCounts } from "./ReactionCounts";
-import type { PaginatedResponse, PublicListCard } from "@/types/api";
+import type { PublicListIndex } from "@/types/api";
 import { PUBLIC_RESULTS_MEMORY } from "./publicResultsMemory";
 import {
   type PublicListPage,
@@ -33,20 +33,24 @@ export function PublicListResults({
   page: initialPage,
 }: Props) {
   const handleFailure = useReusedReadFailure();
+  // D-208：読み直しとページ移動は、出している並び順のまま行う。並び順を選んでいないときの並びが途中で変わっても、
+  // 上の切り替えの表示と食い違ったり、次のページで同じリストが2回出たりしないように
+  const sorted = new URLSearchParams(search);
+  sorted.set("sort", initialPage.sort);
   const { lists, currentPage, lastPage } = useReusedValue(
     renderId,
     // 最後に分かっている結果は、検索条件・ページごとに覚える
-    `${PUBLIC_RESULTS_MEMORY}${search}`,
+    `${PUBLIC_RESULTS_MEMORY}${sorted}`,
     initialPage,
     async () =>
       toPublicListPage(
-        await clientApi<PaginatedResponse<PublicListCard>>(
-          `/public/lists${search ? `?${search}` : ""}`,
-          { includeMeta: true },
-        ),
+        await clientApi<PublicListIndex>(`/public/lists?${sorted}`, {
+          includeMeta: true,
+        }),
       ),
     handleFailure,
   );
+  // 詳細から戻る先は、開いていたURLのまま（D-81。手元に残した画面をそのまま使えるように）
   const query = new URLSearchParams(search);
 
   return (
@@ -98,7 +102,7 @@ export function PublicListResults({
       >
         {currentPage > 1 ? (
           <AppLink
-            href={publicListHref(query, currentPage - 1)}
+            href={publicListHref(sorted, currentPage - 1)}
             prefetch={false}
             className="btn-outline px-4"
           >
@@ -112,7 +116,7 @@ export function PublicListResults({
         </span>
         {currentPage < lastPage ? (
           <AppLink
-            href={publicListHref(query, currentPage + 1)}
+            href={publicListHref(sorted, currentPage + 1)}
             prefetch={false}
             className="btn-outline px-4"
           >

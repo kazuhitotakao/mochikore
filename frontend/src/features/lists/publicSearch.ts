@@ -1,6 +1,6 @@
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { safeNextPath } from "@/features/auth/nextPath";
-import type { PaginatedResponse, PublicListCard } from "@/types/api";
+import type { PublicListCard, PublicListIndex } from "@/types/api";
 
 export const PUBLIC_LISTS_PATH = "/public/lists";
 export const KEYWORD_MAX_LENGTH = 100;
@@ -79,7 +79,7 @@ export function publicListBackHref(
     : PUBLIC_LISTS_PATH;
 }
 
-// D-117：公開リスト一覧の並び順。新しい順（D-23）は省略の値なので、URLに付けない（D-81）
+// D-117：公開リスト一覧の並び順。選んでいないときの並びは Laravel が決めるので（D-208）、選んだら新しい順もURLに付ける
 export const PUBLIC_LIST_SORTS = {
   newest: "新しい順",
   most_copied: "よくコピーされている順",
@@ -88,13 +88,12 @@ export const PUBLIC_LIST_SORTS = {
 export type PublicListSort = keyof typeof PUBLIC_LIST_SORTS;
 
 /**
- * URLの sort から今の並び順を読む。Laravel が422にする値（配列・定義外）は null にし、どちらも選ばない。
+ * URLの sort から、選んでいる並び順を読む。選んでいない（省略）ときと、Laravel が422にする値（配列・定義外）は null。
  */
-export function currentPublicListSort(
+export function chosenPublicListSort(
   value: string | string[] | undefined,
 ): PublicListSort | null {
-  if (value === undefined) return "newest";
-  if (Array.isArray(value)) return null;
+  if (value === undefined || Array.isArray(value)) return null;
   const sort = trimLikeLaravel(value);
   return sort === "newest" || sort === "most_copied" ? sort : null;
 }
@@ -107,23 +106,23 @@ export function publicListSortHref(
   sort: PublicListSort,
 ): string {
   const next = new URLSearchParams(query);
-  next.delete("sort");
-  if (sort !== "newest") next.set("sort", sort);
+  next.set("sort", sort);
   return publicListHref(next);
 }
 
 // SC-10 に出す検索結果（API-15）。Laravel のページ送りのURL（links）は使わないので、画面へは渡さない
 export type PublicListPage = {
   lists: PublicListCard[];
+  // 使った並び順。選んでいないときも入る（D-208）
+  sort: PublicListSort;
   currentPage: number;
   lastPage: number;
 };
 
-export function toPublicListPage(
-  response: PaginatedResponse<PublicListCard>,
-): PublicListPage {
+export function toPublicListPage(response: PublicListIndex): PublicListPage {
   return {
     lists: response.data,
+    sort: response.meta.sort,
     currentPage: response.meta.current_page,
     lastPage: response.meta.last_page,
   };

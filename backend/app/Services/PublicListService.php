@@ -40,6 +40,42 @@ class PublicListService
         }, 3);
     }
 
+    /**
+     * D-207：公開リスト一覧のカテゴリーの選択に出す、カテゴリーごとの公開リストの件数。一覧と同じく、見られるものだけを数える。
+     * 検索の言葉とは合わせない（言葉を入れている間は画面が件数を出さない）。全体が少ないうちは null で、画面は件数を出さない。
+     *
+     * @return list<array{category_id: int, lists_count: int}>|null
+     */
+    public function categoryCounts(): ?array
+    {
+        $counts = PublicList::listed()
+            ->selectRaw('category_id, COUNT(*) as lists_count')
+            ->groupBy('category_id')
+            ->orderBy('category_id')
+            ->toBase()
+            ->get();
+
+        if ($counts->sum('lists_count') < PublicList::CATEGORY_COUNTS_FROM) {
+            return null;
+        }
+
+        return $counts->map(fn (object $row) => [
+            'category_id' => (int) $row->category_id,
+            'lists_count' => (int) $row->lists_count,
+        ])->all();
+    }
+
+    /**
+     * D-208：公開リスト一覧の並び順を選んでいないときの並び。一覧と同じく、見られる公開リストだけを数える。
+     * 検索・カテゴリーの条件とは合わせない（条件を変えるたびに、選んでいない並び順が入れ替わらないように）。
+     */
+    public function defaultSort(): string
+    {
+        $copied = PublicList::listed()->has('copies', '>=', PublicList::DEFAULT_MOST_COPIED_COPIES)->count();
+
+        return $copied >= PublicList::DEFAULT_MOST_COPIED_LISTS ? PackingList::SORT_MOST_COPIED : PackingList::SORT_NEWEST;
+    }
+
     public function refresh(User $user, PackingList $list): PublicList
     {
         return DB::transaction(function () use ($user, $list) {

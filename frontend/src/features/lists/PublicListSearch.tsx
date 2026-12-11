@@ -10,7 +10,7 @@ import {
   focusFirstError,
   trimLikeLaravel,
 } from "@/features/auth/validation";
-import type { Category } from "@/types/api";
+import type { Category, PublicListIndex } from "@/types/api";
 import {
   KEYWORD_MAX_LENGTH,
   publicListHref,
@@ -22,19 +22,22 @@ const FIELDS = ["keyword", "category_id"] as const;
 
 type Props = {
   categories: Category[];
+  // D-207：カテゴリーごとの公開リストの件数。公開リストが少ないうちは null で、件数を出さない（Laravel が決める）
+  categoryCounts: PublicListIndex["meta"]["category_counts"];
   initialKeyword: string;
   initialCategory: string;
-  // D-117：検索し直しても、選んでいる並び順を保つ
-  sort: PublicListSort | null;
+  // D-117：検索し直しても、選んでいる並び順を保つ。選んでいなければ null で、並びは Laravel に任せる（D-208）
+  chosenSort: PublicListSort | null;
   serverErrors: Record<string, string[]>;
   serverMessage: string | null;
 };
 
 export function PublicListSearch({
   categories,
+  categoryCounts,
   initialKeyword,
   initialCategory,
-  sort,
+  chosenSort,
   serverErrors,
   serverMessage,
 }: Props) {
@@ -43,6 +46,16 @@ export function PublicListSearch({
   const [categoryId, setCategoryId] = useState(initialCategory);
   const [errors, setErrors] = useState(() => firstErrors(serverErrors, FIELDS));
   const [pending, startTransition] = useTransition();
+  // D-207：件数は検索の言葉と合わせていない。言葉を入れている間は、選んだときに出る数と食い違うので出さない
+  const counts =
+    categoryCounts && trimLikeLaravel(keyword) === ""
+      ? new Map(
+          categoryCounts.map((entry) => [entry.category_id, entry.lists_count]),
+        )
+      : null;
+  const total = counts
+    ? [...counts.values()].reduce((sum, count) => sum + count, 0)
+    : 0;
   const otherError = Object.entries(serverErrors).find(
     ([key]) => !FIELDS.some((field) => field === key),
   )?.[1][0];
@@ -65,7 +78,7 @@ export function PublicListSearch({
     const query = new URLSearchParams();
     if (trimLikeLaravel(keyword) !== "") query.set("keyword", keyword);
     if (categoryId !== "") query.set("category_id", categoryId);
-    if (sort === "most_copied") query.set("sort", sort);
+    if (chosenSort) query.set("sort", chosenSort);
     const href = publicListHref(query);
     startTransition(() => {
       if (href === window.location.pathname + window.location.search)
@@ -107,7 +120,11 @@ export function PublicListSearch({
           id="category_id"
           label="カテゴリー"
           options={[
-            { value: "", label: "すべて" },
+            {
+              value: "",
+              label: "すべて",
+              note: counts ? `${total}件` : undefined,
+            },
             // 通信失敗でも、送信前に選んでいたカテゴリーを失わないようにする（C-04）
             ...(categoryId !== "" &&
             !categories.some((entry) => String(entry.id) === categoryId)
@@ -116,6 +133,7 @@ export function PublicListSearch({
             ...categories.map((category) => ({
               value: String(category.id),
               label: category.name,
+              note: counts ? `${counts.get(category.id) ?? 0}件` : undefined,
             })),
           ]}
           value={categoryId}

@@ -4,11 +4,13 @@ namespace Tests\Feature\Lists;
 
 use App\Models\PackingList;
 use App\Models\PackingListItem;
+use App\Models\PublicList;
+use App\Models\PublicListCopy;
 use App\Models\User;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * F-09・SC-10・API-15、V-15・V-25・C-01〜08、D-18・23・32・53・63・81・92・117・136・203。
+ * F-09・SC-10・API-15、V-15・V-25・C-01〜08、D-18・23・32・53・63・81・92・117・136・203・207・208。
  */
 class PublicPackingListIndexTest extends ListApiTestCase
 {
@@ -160,7 +162,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
         $this->assertSame([3, 2, 2, 0, 0], array_column($response->json('data'), 'copies_count'));
         $this->assertSame(['id', 'title', 'description', 'author_display_name', 'category', 'published_at', 'likes_count', 'copies_count'], array_keys($response->json('data.0')));
 
-        // 新しい順（省略と newest は同じ）は、コピーの数に関係なく最初に公開した日時が新しい順
+        // 新しい順（コピーが集まるまでは省略も同じ、D-208）は、コピーの数に関係なく最初に公開した日時が新しい順
         $newestOrder = [$this->publicId($newest), $this->publicId($none), $this->publicId($deletedCopy), $this->publicId($most), $this->publicId($oldest)];
         foreach ([[], ['sort' => 'newest']] as $filters) {
             $this->assertSame($newestOrder, array_column($this->getJson($this->url($filters))->json('data'), 'id'));
@@ -190,6 +192,124 @@ class PublicPackingListIndexTest extends ListApiTestCase
         $this->assertSame('2', $query['page']);
         $this->getJson($this->url([...$filters, 'page' => 2]))->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $this->publicId($lists[1]));
+    }
+
+    public function test_カテゴリーごとの件数は公開リストが全体で100件になってから返す(): void
+    {
+        $travel = $this->categoryId('旅行・お泊まり');
+        $shopping = $this->categoryId('買い物');
+        $this->insertPublicLists(96, $travel);
+        // 元のリストを消した公開リスト（D-196）も、見られるので数える
+        $this->insertPublicLists(2, $shopping);
+        $this->publish(PackingList::factory()->create(['title' => '買い物メモ', 'category_id' => $shopping]));
+        // 見られないものは数えない：公開していないリストと、運営が非公開にしたリスト（D-48）
+        PackingList::factory()->create(['category_id' => $shopping]);
+        $this->publish(PackingList::factory()->create(['category_id' => $shopping, 'moderated_at' => now()]));
+
+        $this->getJson('/api/public/lists')->assertOk()
+            ->assertJsonPath('meta.total', 99)
+            ->assertJsonPath('meta.category_counts', null);
+
+        $this->insertPublicLists(1, $travel);
+
+        $expected = [
+            ['category_id' => $travel, 'lists_count' => 97],
+            ['category_id' => $shopping, 'lists_count' => 3],
+        ];
+        $this->getJson('/api/public/lists')->assertOk()
+            ->assertJsonPath('meta.total', 100)
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.category_counts', $expected);
+
+        // 絞り込んでも・結果が0件でも、件数はカテゴリーの全部の数のまま
+        foreach ([['keyword' => 'メモ'], ['category_id' => $shopping], ['keyword' => 'ないない'], ['sort' => 'most_copied', 'page' => 2]] as $filters) {
+            $this->getJson($this->url($filters))->assertOk()->assertJsonPath('meta.category_counts', $expected);
+        }
+
+        // 減って100件を下回ったら、また返さない
+        PublicList::query()->where('category_id', $shopping)->delete();
+        $this->getJson('/api/public/lists')->assertOk()->assertJsonPath('meta.category_counts', null);
+    }
+
+    public function test_並び順を選んでいなければ3人以上にコピーされた公開リストが20件そろってからよくコピーされている順にする(): void
+    {
+        $category = $this->categoryId('旅行・お泊まり');
+        // 番号の小さいものほど新しく公開した形にし、番号の大きいものほど多くコピーされた形にする
+        $lists = [];
+        for ($i = 0; $i < 22; $i++) {
+            $lists[] = $this->publish(PackingList::factory()->create(['title' => '旅行'.$i, 'category_id' => $category]), now()->subDays($i));
+        }
+        $ids = array_map(fn (PackingList $list) => $this->publicId($list), $lists);
+        // 3人にコピーされたものが19件（番号3〜21）と、2人までのもの（番号0は0人、1は1人、2は2人）
+        $this->insertCopies($ids[1], 1);
+        $this->insertCopies($ids[2], 2);
+        foreach (range(3, 21) as $number) {
+            $this->insertCopies($ids[$number], $number === 21 ? 5 : 3);
+        }
+        // 見られないものは数えない：運営が非公開にしたリスト（D-48）
+        $moderated = $this->publish(PackingList::factory()->create(['category_id' => $category, 'moderated_at' => now()]));
+        $this->insertCopies($this->publicId($moderated), 3);
+
+        $newest = $this->getJson('/api/public/lists')->assertOk()->assertJsonPath('meta.sort', 'newest');
+        $this->assertSame(array_slice($ids, 0, 20), array_column($newest->json('data'), 'id'));
+
+        // 退会した人のコピー（D-203）も数え、3人以上が20件になったら入れ替える
+        $this->insertCopies($ids[2], 1);
+        $expected = [$ids[21], ...array_slice($ids, 2, 19), $ids[1], $ids[0]];
+        $first = $this->getJson('/api/public/lists')->assertOk()
+            ->assertJsonPath('meta.sort', 'most_copied')->assertJsonPath('meta.total', 22)->assertJsonPath('meta.per_page', 20);
+        $this->assertSame(array_slice($expected, 0, 20), array_column($first->json('data'), 'id'));
+        $second = $this->getJson($first->json('links.next'))->assertOk()->assertJsonPath('meta.sort', 'most_copied');
+        $this->assertSame(array_slice($expected, 20), array_column($second->json('data'), 'id'));
+
+        // 絞り込んだ結果が少なくても、条件によって並び順を変えない
+        $this->getJson($this->url(['keyword' => '旅行1', 'category_id' => $category]))->assertOk()
+            ->assertJsonPath('meta.sort', 'most_copied')->assertJsonPath('data.10.id', $ids[1]);
+        // 選んだ並び順を優先する
+        $chosen = $this->getJson($this->url(['sort' => 'newest']))->assertOk()->assertJsonPath('meta.sort', 'newest');
+        $this->assertSame(array_slice($ids, 0, 20), array_column($chosen->json('data'), 'id'));
+
+        // 公開リストが消えて20件を下回ったら、新しい順へ戻す
+        PublicList::query()->whereKey($ids[21])->delete();
+        $this->getJson('/api/public/lists')->assertOk()->assertJsonPath('meta.sort', 'newest')->assertJsonPath('data.0.id', $ids[0]);
+    }
+
+    public function test_ページを移る間に選んでいないときの並びが変わっても見ていた並び順を保つ(): void
+    {
+        $category = $this->categoryId('旅行・お泊まり');
+        $this->insertPublicLists(21, $category);
+        $ids = PublicList::query()->orderByDesc('id')->pluck('id')->all();
+        $next = $this->getJson('/api/public/lists')->assertOk()->assertJsonPath('meta.sort', 'newest')->json('links.next');
+        parse_str(parse_url($next, PHP_URL_QUERY), $query);
+        $this->assertSame('newest', $query['sort']);
+
+        foreach (array_slice($ids, 1) as $id) {
+            $this->insertCopies($id, 3);
+        }
+        $this->getJson('/api/public/lists')->assertOk()->assertJsonPath('meta.sort', 'most_copied');
+        // 1ページ目を新しい順で見ていた人の2ページ目は、新しい順の続き
+        $this->getJson($next)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $ids[20]);
+    }
+
+    /**
+     * 退会した人のコピーの記録（D-203、利用者なし）を、まとめて作る。
+     */
+    private function insertCopies(int $publicListId, int $count): void
+    {
+        PublicListCopy::query()->insert(array_fill(0, $count, ['public_list_id' => $publicListId, 'user_id' => null, 'created_at' => now()]));
+    }
+
+    /**
+     * 元のリストのない公開リストを、まとめて作る。
+     */
+    private function insertPublicLists(int $count, int $categoryId): void
+    {
+        PublicList::query()->insert(array_map(fn (int $number) => [
+            'title' => '公開リスト'.$number,
+            'category_id' => $categoryId,
+            'published_at' => now(),
+            'content_updated_at' => now(),
+        ], range(1, $count)));
     }
 
     public function test_空の検索語と標準の前後空白は条件なしとして扱う(): void

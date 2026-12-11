@@ -36,7 +36,7 @@ class PackingList extends Model
 
     public const INVITE_LIFETIME_DAYS = 7;
 
-    // D-117・V-25：公開リスト一覧（API-15）の並び順。省略は新しい順（D-23）
+    // D-117・V-25：公開リスト一覧（API-15）の並び順。省略したときは PublicListService::defaultSort で決める（D-208）
     public const SORT_NEWEST = 'newest';
 
     public const SORT_MOST_COPIED = 'most_copied';
