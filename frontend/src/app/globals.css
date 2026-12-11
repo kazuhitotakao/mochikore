@@ -53,6 +53,12 @@
 }
 
 /*
+  D-209：前に開いたとき、SC-05 で公開リストの入口を画面の下の帯に出していた端末（<html> の data-public-bar、lib/publicBar.ts）。
+  一覧が届く前の骨組み（ListIndexLoading）だけで使う
+*/
+@custom-variant public-bar (&:where(:root[data-public-bar] *));
+
+/*
   D-151：押している間（:active）と、押したリンクの次の画面が出るまでの間（AppLink が中に置く data-link-pending）。
   押せないボタンは変えない。:not(:disabled) は、マウスを重ねたときの色（hover:）より強くするためにも付ける
 */

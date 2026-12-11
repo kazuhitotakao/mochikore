@@ -8,6 +8,7 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { PublishedListSummary } from "@/types/api";
 import { waitForItemSaves } from "./itemSaveQueue";
 import { waitForItemAdds } from "./unsavedItems";
+import { forgetPublishedSearch } from "./useOwnListSearch";
 
 type PublicationAction = "publish" | "refresh";
 
@@ -53,6 +54,7 @@ export function usePublishList({
             ? { show_display_name: true }
             : undefined,
       });
+      if (confirming === "publish") forgetPublishedSearch();
       setConfirming(null);
       onPublished(published, confirming);
     } catch (failure) {

@@ -1,4 +1,5 @@
 import { NewListButton } from "./NewListButton";
+import { PublicListsBar } from "./PublicListsBar";
 
 /**
  * D-174：自分のリスト一覧（SC-05）の中身が届くまでの画面。アプリを開いた直後に白い画面が続かないよう、
@@ -36,9 +37,13 @@ export function ListIndexLoading() {
         ))}
       </div>
       {/* D-177：右下の「＋」も本物（OwnListIndex の画面下の入れ物）と同じ位置にすぐ出し、届くのを待たずに押せるようにする。
-          100件かは届くまで分からないので押せる形で出す（100件なら SC-06 の保存で「リストは100件までです。」） */}
-      <div className="pointer-events-none fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)]">
+          100件かは届くまで分からないので押せる形で出す（100件なら SC-06 の保存で「リストは100件までです。」）。
+          D-209：前に開いたときに公開リストの帯を出していた端末では、帯も最初から出し、届いたときに「＋」が上へ動かないようにする */}
+      <div className="pointer-events-none fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-line pb-[env(safe-area-inset-bottom)] public-bar:pointer-events-auto public-bar:border-t public-bar:bg-background public-bar:sm:border-x">
         <NewListButton />
+        <div className="hidden public-bar:block">
+          <PublicListsBar />
+        </div>
       </div>
     </main>
   );

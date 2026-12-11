@@ -194,6 +194,27 @@ class PublicListSnapshotTest extends ListApiTestCase
         $this->assertNull($copy->fresh()->source_public_list_id);
     }
 
+    /**
+     * D-210：SC-21 は全部を1画面に出して絞り込むので、上限の100件（D-200）までを1回で返す。
+     */
+    public function test_本人の公開リストは上限の件数まで1回で新しい順に返す(): void
+    {
+        $rows = fn (User $user, int $count) => array_map(fn (int $number) => [
+            'user_id' => $user->id, 'title' => '公開リスト'.$number, 'category_id' => $this->list->category_id,
+            'published_at' => now()->subMinutes($number), 'content_updated_at' => now(),
+        ], range(1, $count));
+        PublicList::query()->insert($rows($this->owner, PublicList::MAX_PER_USER));
+        PublicList::query()->insert($rows(User::factory()->create(), 1));
+
+        $response = $this->actingAsUser($this->owner)->getJson('/api/me/public-lists')->assertOk()
+            ->assertJsonCount(PublicList::MAX_PER_USER, 'data')
+            ->assertJsonPath('meta.last_page', 1)->assertJsonPath('meta.total', PublicList::MAX_PER_USER);
+        $this->assertSame(
+            array_map(fn (int $number) => '公開リスト'.$number, range(1, PublicList::MAX_PER_USER)),
+            array_column($response->json('data'), 'title'),
+        );
+    }
+
     public function test_公開し直すと新しい番号で今の内容を写す(): void
     {
         $id = $this->publishByApi()->assertCreated()->json('data.id');

@@ -34,7 +34,10 @@ import {
 } from "@/features/combined-views/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { writeStored } from "@/lib/deviceMemory";
 import { useReusedRender } from "@/lib/pageReuse";
+import { PUBLIC_BAR_KEY } from "@/lib/publicBar";
+import { useTypingOnTouch } from "@/lib/useTypingOnTouch";
 import type {
   CombinedView,
   CombinedViewIndex,
@@ -58,9 +61,12 @@ import {
   type SortableCard,
 } from "./listSort";
 import { OwnListCard, type RemovedReason } from "./OwnListCard";
+import { OwnListSearchBar } from "./OwnListSearchBar";
+import { PublicListsBar } from "./PublicListsBar";
 import { MAX_LISTS } from "./validation";
 import { currentRevision, nextRevision } from "./memoryRevision";
 import { withSeenLists } from "./seenLists";
+import { placeReordered, useOwnListSearch } from "./useOwnListSearch";
 
 // 02_画面配置 共通4：ほかの結果通知と同じく、5秒で消す
 const NOTICE_DURATION_MS = 5000;
@@ -170,7 +176,8 @@ type Props = {
   publicListsSummary: PublicListsSummary;
   // D-148：ページが描くたびに作る印。手元に残した画面を使い回したかを見分ける
   renderId: string;
-  // 一覧の下に置くもの（「公開リストを探す」）。右下の「＋」と画面下の通知に隠れないよう、この後ろに余白を足す
+  // 一覧の下に置くもの（「公開リストを探す」）。右下の「＋」と画面下の通知に隠れないよう、この後ろに余白を足す。
+  // リストが多いときは出さず、代わりに画面の下の帯（PublicListsBar）を出す（D-209）
   children: ReactNode;
 };
 
@@ -354,6 +361,18 @@ export function OwnListIndex({
   const focusAfterRemoval = useRef<number | null>(null);
   const focusAfterViewRemoval = useRef<number | null>(null);
   const shownLists = lists.filter((list) => !removedIds.has(list.id));
+  // D-206：リスト名・カテゴリーで絞り込んだ結果。カードの表示と並べ替えに使い、100件の上限・まとめ表示のリスト選びなどは shownLists で決める
+  const search = useOwnListSearch(shownLists, "own");
+  const { results } = search;
+  // D-209：リストが多いときは、公開リストの2つの入口を画面の下に固定する。検索欄と同じ件数から出し、
+  // スマホで検索の言葉を入れている間は、右下の「＋」と一緒に隠す（SC-07 の帯と同じ、D-134）
+  const hasPublicBar = search.available;
+  const typingOnTouch = useTypingOnTouch();
+  const hidesBottom = hasPublicBar && typingOnTouch;
+  // D-209：次に開いたとき、一覧が届く前の骨組みから帯を出せるよう、出していたかをこの端末に覚える
+  useEffect(() => {
+    writeStored(PUBLIC_BAR_KEY, hasPublicBar ? "1" : null);
+  }, [hasPublicBar]);
   const shownViews = combinedViews.filter(
     (view) => !removedViewIds.has(view.id),
   );
@@ -507,14 +526,17 @@ export function OwnListIndex({
     );
   }
 
-  // SC-05-4・D-170：手動で並べ替えで、カードを動かして離したら、その順を保存する（API-78）
+  // SC-05-4・D-170：手動で並べ替えで、カードを動かして離したら、その順を保存する（API-78）。
+  // 絞り込んでいるときは、見えているカードどうしの順番だけを入れ替える（D-206）
   function handleDragEnd({ active, over }: DragEndEvent) {
     preventClickAfterDrag();
     if (!over || active.id === over.id) return;
-    const from = shownLists.findIndex((list) => list.id === active.id);
-    const to = shownLists.findIndex((list) => list.id === over.id);
+    const from = results.findIndex((list) => list.id === active.id);
+    const to = results.findIndex((list) => list.id === over.id);
     if (from < 0 || to < 0) return;
-    const ordered = withPositions(arrayMove(shownLists, from, to));
+    const ordered = withPositions(
+      placeReordered(shownLists, arrayMove(results, from, to)),
+    );
     applyArrangement("lists", "custom", ordered, "/me/list-order", {
       list_ids: ordered.map((list) => list.id),
     });
@@ -547,8 +569,8 @@ export function OwnListIndex({
     });
   }
 
-  // D-170：並べ替えられるのは手動で並べ替えのときだけ。並び順は2件以上のときだけ選べる
-  const sortable = listSort === "custom" && shownLists.length >= 2;
+  // D-170：並べ替えられるのは手動で並べ替えのときだけ。絞り込んで1件だけのときは、動かす先がない
+  const sortable = listSort === "custom" && results.length >= 2;
   // D-171：まとめ表示のカードも同じ決まり
   const viewSortable = combinedViewSort === "custom" && shownViews.length >= 2;
   const viewSortMenu =
@@ -570,11 +592,23 @@ export function OwnListIndex({
       </div>
     ) : null;
 
+  const published =
+    publicListsSummary.lists_count > 0 ||
+    shownLists.some((list) => list.is_owner && list.is_public);
+
+  const searchBar = search.available ? (
+    <OwnListSearchBar
+      search={search}
+      label="自分のリスト"
+      onChange={() => setSwipeOpenId(null)}
+    />
+  ) : null;
+
   const listCards =
-    shownLists.length === 0 ? (
+    results.length === 0 ? (
       // 最後の1件を消したときは、ここへカーソルを移す
       <p ref={emptyRef} tabIndex={-1}>
-        リストはまだありません。
+        {search.active ? "見つかりませんでした。" : "リストはまだありません。"}
       </p>
     ) : (
       // D-170：選んだ並び順で出す。同じ名前のリストも1件ずつ出す
@@ -585,7 +619,7 @@ export function OwnListIndex({
         modifiers={DRAG_MODIFIERS}
         accessibility={{
           announcements: sortAnnouncements(
-            shownLists.map((list) => ({ id: list.id, name: list.title })),
+            results.map((list) => ({ id: list.id, name: list.title })),
           ),
           screenReaderInstructions: LIST_INSTRUCTIONS,
         }}
@@ -594,11 +628,11 @@ export function OwnListIndex({
         onDragCancel={preventClickAfterDrag}
       >
         <SortableContext
-          items={shownLists.map((list) => list.id)}
+          items={results.map((list) => list.id)}
           strategy={verticalListSortingStrategy}
         >
           <ul ref={listRef} className="flex flex-col gap-3">
-            {shownLists.map((list, index) => (
+            {results.map((list, index) => (
               <OwnListCard
                 key={list.id}
                 list={list}
@@ -700,46 +734,58 @@ export function OwnListIndex({
               </h2>
               {sortMenu}
             </div>
+            {searchBar}
             {listCards}
           </section>
         </>
       ) : (
         // SC-05-11・D-170：見出しがないときは、一覧の上の右端に置く
         <div className="flex flex-col gap-3">
+          {searchBar}
           {sortMenu && <div className="flex justify-end">{sortMenu}</div>}
           {listCards}
         </div>
       )}
 
       {/* 一覧の下の入口は「自分の公開リスト」→「公開リストを探す」の順（利用者の指示）。
-          説明の行の有無で高さが変わらないよう、2枚を同じ高さの行に並べ、アイコンの位置もそろえる */}
-      <div className="grid auto-rows-fr gap-6">
-        <MyPublicListsCard
-          summary={publicListsSummary}
-          // 公開した直後に戻ったときは、覚えた公開の結果（listPublications.ts）で公開済みとして出す
-          published={
-            publicListsSummary.lists_count > 0 ||
-            shownLists.some((list) => list.is_owner && list.is_public)
-          }
-        />
-        {children}
-      </div>
+          説明の行の有無で高さが変わらないよう、2枚を同じ高さの行に並べ、アイコンの位置もそろえる。
+          D-209：画面の下の帯を出すときは同じ入口なので出さず、まだ公開していない人を誘うカード（D-204）だけ残す */}
+      {(!hasPublicBar || !published) && (
+        <div className="grid auto-rows-fr gap-6">
+          <MyPublicListsCard
+            summary={publicListsSummary}
+            // 公開した直後に戻ったときは、覚えた公開の結果（listPublications.ts）で公開済みとして出す
+            published={published}
+          />
+          {!hasPublicBar && children}
+        </div>
+      )}
 
       {/* D-177：いちばん下までスクロールしたとき、最後のカードが右下の「＋」に隠れないよう余白をとる。
-          通知・エラーが出ている間は、その欄の上に「＋」が浮かぶので、その分も足す */}
+          通知・エラーが出ている間は、その欄の上に「＋」が浮かぶので、その分も足す。公開リストの帯（D-209）の分も同じ */}
       <div
         aria-hidden="true"
-        className={`shrink-0 ${notice || sortError ? "h-20" : "h-8"}`}
+        className={`shrink-0 ${
+          hasPublicBar
+            ? notice || sortError
+              ? "h-36"
+              : "h-24"
+            : notice || sortError
+              ? "h-20"
+              : "h-8"
+        }`}
       />
       {/* 画面下に固定する入れ物。ふだんは高さを持たず、右下の「＋」（SC-05-3・D-177）だけを浮かべる。
-          通知・並び順のエラーがあるときはその欄を出し、「＋」はその上に浮かぶ（重ねない） */}
+          通知・並び順のエラーと、公開リストの帯（D-209）があるときはその欄を出し、「＋」はその上に浮かぶ（重ねない） */}
       <div
-        className={`fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)] ${notice || sortError ? "border-t border-line bg-background sm:border-x" : "pointer-events-none"}`}
+        className={`fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)] ${notice || sortError || (hasPublicBar && !hidesBottom) ? "border-t border-line bg-background sm:border-x" : "pointer-events-none"}`}
       >
-        <NewListButton
-          limitReached={listLimitReached}
-          onLimitReached={() => setNotice("リストは100件までです。")}
-        />
+        {!hidesBottom && (
+          <NewListButton
+            limitReached={listLimitReached}
+            onLimitReached={() => setNotice("リストは100件までです。")}
+          />
+        )}
         {/* D-170：並び順を保存できなかった理由。色だけでなく文で伝える */}
         {sortError && (
           <p role="alert" className="px-5 py-3 text-sm text-danger">
@@ -750,6 +796,13 @@ export function OwnListIndex({
           <p role="status" className="px-5 py-3 text-sm">
             {notice}
           </p>
+        )}
+        {hasPublicBar && !hidesBottom && (
+          <div
+            className={notice || sortError ? "border-t border-line-soft" : ""}
+          >
+            <PublicListsBar />
+          </div>
         )}
       </div>
     </>
