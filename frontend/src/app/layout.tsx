@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_JP } from "next/font/google";
 import { LastScreenSync } from "@/components/LastScreenSync";
+import { PublicBarSync } from "@/components/PublicBarSync";
 import { TextSizeSync } from "@/components/TextSizeSync";
 import { LAST_SCREEN_SCRIPT } from "@/lib/lastScreen";
+import { PUBLIC_BAR_SCRIPT } from "@/lib/publicBar";
 import {
   DEFAULT_TEXT_SIZE,
   TEXT_SIZE_ATTRIBUTES,
@@ -53,10 +55,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* D-182：ホーム画面から開き直した直後は、ページを描く前に最後の画面へ移る */}
         <script dangerouslySetInnerHTML={{ __html: LAST_SCREEN_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: TEXT_SIZE_SCRIPT }} />
+        {/* D-209：SC-05 の読み込み中から、公開リストの帯と「＋」を同じ位置に出す */}
+        <script dangerouslySetInnerHTML={{ __html: PUBLIC_BAR_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
         <TextSizeSync />
         <LastScreenSync />
+        <PublicBarSync />
         {/* D-73：スマホ幅を基準に1列で並べ、パソコンでは中央に最大640pxで表示する。
             パソコンでは左右に生成り色の地を見せ、画面の地（少し明るい色）と線で分ける。
             D-124：まとめ表示（SC-20、data-wide-page）だけは、幅1024px以上でリストを横に並べるため最大1280pxにする */}

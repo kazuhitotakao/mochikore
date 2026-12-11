@@ -60,9 +60,9 @@ import type {
 import { PasteItemsDialog } from "./PasteItemsDialog";
 import { asOneLine } from "./pasteText";
 import type { RealtimeConfig } from "@/lib/realtime/types";
-import { isScreenKeyboardOpen } from "@/lib/screenKeyboard";
 import { useReusedRender } from "@/lib/pageReuse";
 import { scrollToTop, useScrolledDown } from "@/lib/scrollToTop";
+import { useTypingOnTouch } from "@/lib/useTypingOnTouch";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
@@ -416,9 +416,9 @@ export function ListDetail({
   const [pastedText, setPastedText] = useState<string | null>(null);
   // D-134：画面の下の空きを押したときに、一覧の下の追加欄を開く
   const addItemRow = useRef<AddItemRowHandle>(null);
-  // D-134：スマホで入力している間（キーボードが出ている間）は、画面の下の帯を隠す。
+  // D-134：スマホで入力している間（キーボードが出ている間）は、画面の下の帯を隠す（SC-07 だけ）。
   // 固定した帯がキーボードの上に浮いて、入力欄や持ち物に重なるのを防ぐ
-  const [typingOnTouch, setTypingOnTouch] = useState(false);
+  const typingOnTouch = useTypingOnTouch(!combined);
   // D-105：左スワイプで「削除」を出している行（持ち物は item-ID、グループは group-ID）。開けるのは1行だけ
   const { setSwipeOpenKey, swipeProps } = useSwipeOpenRow();
   // D-105：見出しを左スワイプして削除しようとしているグループ。確認してから中の持ち物ごと消す
@@ -658,38 +658,6 @@ export function ListDetail({
       document.removeEventListener("keydown", onKey, true);
     };
   }, []);
-
-  // D-134：指で操作する端末で、文字の入力欄にカーソルがある間と、画面のキーボードが出ている間は、画面の下の帯を隠す（SC-07 だけ）。
-  // キーボードが下がり切るまで出さないのは、iPhone では閉じかけの間、固定した帯が見えている範囲からずれて一覧の途中に描かれるため。
-  // iPhone の Safari は、カーソルのある欄を消したとき（Enter で確定・空の Enter で閉じる）にカーソルが外れた合図（focusout）を
-  // 出さないので、キーボードの出入り（visualViewport の大きさ）でも読み直す
-  const isCombined = Boolean(combined);
-  useEffect(() => {
-    if (isCombined) return;
-    const touch = window.matchMedia("(pointer: coarse)");
-    const viewport = window.visualViewport;
-    function update() {
-      const active = document.activeElement;
-      setTypingOnTouch(
-        touch.matches &&
-          ((active instanceof HTMLInputElement && active.type === "text") ||
-            active instanceof HTMLTextAreaElement ||
-            (viewport !== null && isScreenKeyboardOpen(viewport))),
-      );
-    }
-    // カーソルが外れた瞬間は、次の行き先がまだ決まっていないので、描き直しの前に読み直す
-    function updateLater() {
-      requestAnimationFrame(update);
-    }
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", updateLater);
-    viewport?.addEventListener("resize", update);
-    return () => {
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", updateLater);
-      viewport?.removeEventListener("resize", update);
-    };
-  }, [isCombined]);
 
   // SC-07-7：チェックして行が隠れたら、次の行（なければ「チェック済みを表示」のスイッチ）へカーソルを移す。
   // D-94：指・マウスで操作したときは画面をスクロールさせない。後ろに未チェックの持ち物がないと
