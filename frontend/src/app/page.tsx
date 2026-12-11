@@ -1,10 +1,12 @@
 import { AppLink } from "@/components/AppLink";
 import { redirect } from "next/navigation";
-import { optionalUser } from "@/features/auth/optionalUser";
+import { getAuthToken } from "@/lib/api/authCookie";
 
 export default async function Home() {
-  const user = await optionalUser();
-  if (user) redirect(user.email_verified_at ? "/lists" : "/verify-email");
+  // D-211：ログイン中（Cookie がある）なら、本人の情報（API-04）を待たずに自分のリスト一覧（SC-05）へ移す。
+  // 開き先を一覧に変える（D-147）前にホーム画面へ追加した iPhone は、追加し直すまでトップから始まるため。
+  // メール未認証（SC-04 へ）・期限切れ（SC-02 へ）は、移った先の一覧の読み込みが見分ける
+  if (await getAuthToken()) redirect("/lists");
 
   return (
     <main className="flex flex-col gap-6 py-12">
