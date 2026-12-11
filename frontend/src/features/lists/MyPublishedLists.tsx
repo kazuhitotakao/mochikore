@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AppLink } from "@/components/AppLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -10,47 +9,53 @@ import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { rememberSavedValue, useReusedValue } from "@/lib/pageReuse";
-import type { PaginatedResponse, PublishedListSummary } from "@/types/api";
+import type { PublishedListSummary } from "@/types/api";
 import { AuthorChip } from "./AuthorChip";
 import { tokyoDateLabel } from "./lastChecked";
 import { rememberRemovedPublication } from "./listPublications";
+import { OwnListSearchBar } from "./OwnListSearchBar";
 import { publicListDetailFromListHref } from "./publicSearch";
 import { ReactionCounts } from "./ReactionCounts";
+import { useOwnListSearch } from "./useOwnListSearch";
 
 const NOTICE_DURATION_MS = 5000;
 
-type OwnPage = { lists: PublishedListSummary[]; lastPage: number };
+const MY_PUBLIC_LISTS_PATH = "/lists/published";
+const MY_PUBLIC_LISTS_API = "/me/public-lists";
 
-function ownPage(page: number): string {
-  return page > 1 ? `/lists/published?page=${page}` : "/lists/published";
-}
+// 覚える内容（rememberSavedValue）は項目を重ねられる形にするので、一覧を包んで持つ
+type Published = { lists: PublishedListSummary[] };
 
 export function MyPublishedLists({
   renderId,
-  page,
   initial,
 }: {
   renderId: string;
-  page: number;
-  initial: OwnPage;
+  initial: Published;
 }) {
-  const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   const handleReadFailure = useReusedReadFailure();
-  const path = `/me/public-lists?page=${page}`;
   // D-148：公開後に開き直すと、手元に残っている一覧には新しい公開リストがないため読み直す。
   const read = useReusedValue(
     renderId,
-    path,
+    MY_PUBLIC_LISTS_API,
     initial,
-    async () => readOwnPage(path, true),
+    // 画面を開いた操作なので、ログインの期限を延ばす（D-36）
+    async () => ({
+      lists: await clientApi<PublishedListSummary[]>(MY_PUBLIC_LISTS_API, {
+        userActivity: true,
+      }),
+    }),
     handleReadFailure,
   );
   // D-148：この画面で削除・表示名を変えた後の一覧。router.refresh は手元に残したほかの画面（自分のリスト一覧など）も
-  // 捨てるので使わず、保存できた内容と API で読み直した一覧をここに置く。使い回しの読み直しが届いたらそちらを使う
-  const [changed, setChanged] = useState<{ base: OwnPage; value: OwnPage }>();
+  // 捨てるので使わず、保存できた内容を重ねた一覧をここに置く。使い回しの読み直しが届いたらそちらを使う
+  const [changed, setChanged] = useState<{
+    base: Published;
+    value: Published;
+  }>();
   const shown = changed?.base === read ? changed.value : read;
-  const { lists, lastPage } = shown;
+  const { lists } = shown;
   const [removed, setRemoved] = useState<ReadonlySet<number>>(new Set());
   const [target, setTarget] = useState<PublishedListSummary | null>(null);
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
@@ -62,13 +67,12 @@ export function MyPublishedLists({
   const [savingDisplayName, setSavingDisplayName] = useState(false);
   const [displayNameError, setDisplayNameError] = useState<string | null>(null);
   const visible = lists.filter((list) => !removed.has(list.id));
+  // D-210（利用者が案から選んだ）：全部を1画面に出し、自分のリスト一覧と同じ検索・カテゴリーで絞り込む
+  const search = useOwnListSearch(visible, "published");
+  const { results } = search;
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const focusAfterRemoval = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (page > lastPage) router.replace(ownPage(lastPage));
-  }, [lastPage, page, router]);
 
   useEffect(() => {
     if (!notice) return;
@@ -90,26 +94,22 @@ export function MyPublishedLists({
     target?.focus();
   }, [removed]);
 
-  function applyChange(value: OwnPage) {
+  function applyChange(nextLists: PublishedListSummary[]) {
+    const value = { lists: nextLists };
     // もう一度開いたときも、変えた後の一覧から始める（D-148）
-    rememberSavedValue(path, shown, value);
+    rememberSavedValue(MY_PUBLIC_LISTS_API, shown, value);
     setChanged({ base: read, value });
   }
 
   function finish(id: number, message: string) {
-    const index = visible.findIndex((list) => list.id === id);
+    const index = results.findIndex((list) => list.id === id);
+    focusAfterRemoval.current = Math.max(index, 0);
     rememberRemovedPublication(id);
+    // 全部が画面にあるので、読み直さずに外すだけでよい（D-210）。外した番号も覚え、裏の読み直しが後から届いても出さない
     setRemoved((ids) => new Set(ids).add(id));
+    applyChange(lists.filter((list) => list.id !== id));
     setTarget(null);
     setNotice(message);
-    if (visible.length === 1 && page > 1) {
-      router.replace(ownPage(page - 1));
-      return;
-    }
-    focusAfterRemoval.current = Math.max(index, 0);
-    // 次のページから繰り上がる公開リストとページ数を、この一覧だけ API で読み直す。
-    // 読み直せなかったときは、消した分を外した一覧のままにする
-    readOwnPage(path, false).then(applyChange, () => {});
   }
 
   async function remove() {
@@ -145,14 +145,13 @@ export function MyPublishedLists({
         { method: "PATCH", body: { show_display_name: show } },
       );
       // D-32：保存できた表示名の印をすぐ出す。公開リスト一覧・詳細は、使い回すときに読み直す（D-148）
-      applyChange({
-        ...shown,
-        lists: lists.map((list) =>
+      applyChange(
+        lists.map((list) =>
           list.id === id
             ? { ...list, author_display_name: updated.author_display_name }
             : list,
         ),
-      });
+      );
       setNotice(show ? "表示名を公開しました。" : "表示名を非公開にしました。");
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
@@ -172,6 +171,13 @@ export function MyPublishedLists({
 
   return (
     <>
+      {search.available && (
+        <OwnListSearchBar
+          search={search}
+          label="自分の公開リスト"
+          onChange={() => setOpenMenuId(null)}
+        />
+      )}
       {visible.length === 0 ? (
         <div className="flex flex-col gap-2">
           <p ref={emptyRef} tabIndex={-1} className="text-muted outline-none">
@@ -182,15 +188,22 @@ export function MyPublishedLists({
             リストの「…」→「共有・公開」から公開できます。
           </p>
         </div>
+      ) : results.length === 0 ? (
+        <p ref={emptyRef} tabIndex={-1} className="outline-none">
+          見つかりませんでした。
+        </p>
       ) : (
         <ul ref={listRef} className="flex flex-col gap-2">
-          {visible.map((list) => (
+          {results.map((list) => (
             <li
               key={list.id}
               className="relative card press-card hover:border-line-strong"
             >
               <AppLink
-                href={publicListDetailFromListHref(list.id, ownPage(page))}
+                href={publicListDetailFromListHref(
+                  list.id,
+                  MY_PUBLIC_LISTS_PATH,
+                )}
                 prefetch={false}
                 data-card-link
                 className="flex min-h-11 flex-col gap-1 rounded-[0.875rem] px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
@@ -261,38 +274,6 @@ export function MyPublishedLists({
           ))}
         </ul>
       )}
-      {lastPage > 1 && (
-        <nav
-          aria-label="ページ送り"
-          className="flex items-center justify-between gap-2"
-        >
-          {page > 1 ? (
-            <AppLink
-              href={ownPage(page - 1)}
-              prefetch={false}
-              className="btn-outline"
-            >
-              前へ
-            </AppLink>
-          ) : (
-            <span />
-          )}
-          <span className="text-sm text-muted">
-            {page} / {lastPage}
-          </span>
-          {page < lastPage ? (
-            <AppLink
-              href={ownPage(page + 1)}
-              prefetch={false}
-              className="btn-outline"
-            >
-              次へ
-            </AppLink>
-          ) : (
-            <span />
-          )}
-        </nav>
-      )}
       {(notice || displayNameError) && (
         <>
           <div
@@ -333,15 +314,4 @@ export function MyPublishedLists({
       />
     </>
   );
-}
-
-async function readOwnPage(
-  path: string,
-  userActivity: boolean,
-): Promise<OwnPage> {
-  const result = await clientApi<PaginatedResponse<PublishedListSummary>>(
-    path,
-    { includeMeta: true, userActivity },
-  );
-  return { lists: result.data, lastPage: result.meta.last_page };
 }

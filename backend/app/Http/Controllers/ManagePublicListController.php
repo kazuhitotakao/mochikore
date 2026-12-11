@@ -39,9 +39,10 @@ class ManagePublicListController extends Controller
             ['page' => ['bail', 'sometimes', 'required', 'string', 'regex:/\A[1-9][0-9]*\z/', 'integer', 'max:9007199254740991']],
             ['page.*' => __('validation.public_search.page')],
         );
+        // D-210：SC-21 は全部を1画面に出して絞り込むので、1人の上限（D-200）までを1回で返す
         $lists = $request->user()->publicLists()->listed()->with(['category', 'user:id,display_name'])->withReactionCounts()
             ->orderByDesc('published_at')->orderByDesc('id')
-            ->paginate(20, ['*'], 'page', (int) ($fields['page'] ?? 1));
+            ->paginate(PublicList::MAX_PER_USER, ['*'], 'page', (int) ($fields['page'] ?? 1));
 
         return PublicListSummaryResource::collection($lists);
     }
