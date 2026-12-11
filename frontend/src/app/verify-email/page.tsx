@@ -4,8 +4,12 @@ import { EmailVerificationLink } from "@/features/auth/EmailVerificationLink";
 import { ResendVerificationButton } from "@/features/auth/ResendVerificationButton";
 import { VerificationWatcher } from "@/features/auth/VerificationWatcher";
 import { invitePath } from "@/features/auth/nextPath";
+import { optionalUser } from "@/features/auth/optionalUser";
 import { requireUser } from "@/features/auth/requireUser";
-import { readVerificationLink } from "@/features/auth/verificationLink";
+import {
+  readVerificationLink,
+  type VerificationLink,
+} from "@/features/auth/verificationLink";
 import { ApiError } from "@/lib/api/errors";
 import { serverApi } from "@/lib/api/server";
 
@@ -22,7 +26,10 @@ export default async function VerifyEmailPage(
     return (
       <main className="flex flex-col gap-6 py-8">
         <h1 className="text-2xl font-medium">メール認証</h1>
-        <EmailVerificationLink link={link} />
+        <EmailVerificationLink
+          link={link}
+          otherAccountEmail={await otherAccountEmailOf(link)}
+        />
       </main>
     );
   }
@@ -68,6 +75,23 @@ export default async function VerifyEmailPage(
       </AppLink>
     </main>
   );
+}
+
+/**
+ * D-212：確認メールのリンクを開いたブラウザが、リンクの本人とは別のアカウントでログイン中なら、そのメールアドレス。
+ * そのまま「ログインして始める」と、別のアカウントの一覧に「メール認証が完了しました。」が出てしまうため、
+ * 画面でログインし直しを案内する。ログインしていない・同じアカウントのときは null（D-80：Cookie がなければ読まない）。
+ * 本人の情報を読めなくても認証は止めず、今までどおりの表示にする
+ */
+async function otherAccountEmailOf(
+  link: VerificationLink,
+): Promise<string | null> {
+  try {
+    const user = await optionalUser();
+    return user && String(user.id) !== link.id ? user.email : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
