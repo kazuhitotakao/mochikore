@@ -20,6 +20,17 @@ class PublicList extends Model
     // D-200：1人が持てる公開リストの数（元のリストの上限 D-50 と同じ）。元のリストを消しても公開は残るので、別に数える
     public const MAX_PER_USER = 100;
 
+    // D-207：公開リストが全体でこの数以上になったら、公開リスト一覧のカテゴリーの選択に件数を出す。
+    // 少ないうちは「0件」が並んでさびしく見えるので出さない（利用者の決定）
+    public const CATEGORY_COUNTS_FROM = 100;
+
+    // D-208：この人数以上にコピーされた公開リストが、一覧の1ページ分（20件）そろったら、並び順を選んでいないときの並びを
+    // よくコピーされている順にする。少ないうちは1〜2人の差で上が決まり、新しい公開リストが見られにくいので、新しい順のままにする
+    // （利用者の決定）
+    public const DEFAULT_MOST_COPIED_COPIES = 3;
+
+    public const DEFAULT_MOST_COPIED_LISTS = 20;
+
     // 日時は最初に公開した日時（published_at）と公開内容を保存した日時（content_updated_at）だけを持つ
     public $timestamps = false;
 

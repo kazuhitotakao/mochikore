@@ -7,6 +7,7 @@ use App\Http\Resources\PublicListDetailResource;
 use App\Http\Resources\PublicListSummaryResource;
 use App\Models\PackingList;
 use App\Models\PublicList;
+use App\Services\PublicListService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Arr;
@@ -45,7 +46,7 @@ class PublicPackingListController extends Controller
     /**
      * API-15 公開リスト一覧。リスト名・カテゴリーは公開した時点のもので探す（D-136）。
      */
-    public function index(IndexPublicListsRequest $request): AnonymousResourceCollection
+    public function index(IndexPublicListsRequest $request, PublicListService $service): AnonymousResourceCollection
     {
         $filters = $request->validated();
         $lists = PublicList::listed()->with(['category', 'user:id,display_name'])->withReactionCounts();
@@ -60,18 +61,23 @@ class PublicPackingListController extends Controller
             $lists->where('category_id', (int) $filters['category_id']);
         }
 
-        if (($filters['sort'] ?? PackingList::SORT_NEWEST) === PackingList::SORT_MOST_COPIED) {
+        // D-208：選んでいなければ、コピーの集まり具合で Laravel が決める
+        $sort = $filters['sort'] ?? $service->defaultSort();
+        if ($sort === PackingList::SORT_MOST_COPIED) {
             // D-117・D-203：ほかの利用者のうち、一度でもコピーした人の数（画面に出す数と同じ）。同じ人の何回ものコピーは1と数え、
             // 本人のコピーは数えない。コピーを消しても減らない
             $lists->orderByDesc('copies_count');
         }
 
         // D-23・D-136：最初に公開した日時が新しい順。同じなら番号が大きい順（D-117の同じ数のときも同じ）。
-        // D-53：標準のmeta・linksを維持する
+        // D-53：標準のmeta・linksを維持する。D-208：次のページへ移る間に選んでいないときの並びが変わっても、
+        // 同じリストが2回出たり抜けたりしないよう、使った並び順をページ移動のURLに付ける
         $page = $lists->orderByDesc('published_at')->orderByDesc('id')
             ->paginate(20, ['*'], 'page', (int) ($filters['page'] ?? 1))
-            ->appends(Arr::except($filters, 'page'));
+            ->appends([...Arr::except($filters, 'page'), 'sort' => $sort]);
 
-        return PublicListSummaryResource::collection($page);
+        // D-208：使った並び順を返し、画面はそれを選んだ形で出す。D-207：件数を出すかは Laravel が決め、出さないときは null を返す
+        return PublicListSummaryResource::collection($page)
+            ->additional(['meta' => ['sort' => $sort, 'category_counts' => $service->categoryCounts()]]);
     }
 }

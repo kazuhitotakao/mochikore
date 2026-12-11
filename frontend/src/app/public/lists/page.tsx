@@ -6,13 +6,13 @@ import { PublicListResults } from "@/features/lists/PublicListResults";
 import { PublicListSearch } from "@/features/lists/PublicListSearch";
 import { PublicListSortLinks } from "@/features/lists/PublicListSortLinks";
 import {
-  currentPublicListSort,
+  chosenPublicListSort,
   publicListQuery,
   toPublicListPage,
 } from "@/features/lists/publicSearch";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { serverApi } from "@/lib/api/server";
-import type { Category, PaginatedResponse, PublicListCard } from "@/types/api";
+import type { Category, PublicListIndex } from "@/types/api";
 
 // D-154：上に残した「←」の行が、見出しが隠れたかを調べるための印
 const PAGE_HEADING_ID = "public-lists-heading";
@@ -28,7 +28,7 @@ export default async function PublicListsPage(
     optionalUser(),
     Promise.allSettled([
       serverApi<Category[]>("/categories"),
-      serverApi<PaginatedResponse<PublicListCard>>(
+      serverApi<PublicListIndex>(
         `/public/lists${query.size ? `?${query}` : ""}`,
         { includePagination: true },
       ),
@@ -66,7 +66,7 @@ export default async function PublicListsPage(
       ? selectedCategory
       : "";
 
-  const sort = currentPublicListSort(params.sort);
+  const chosenSort = chosenPublicListSort(params.sort);
 
   return (
     <>
@@ -88,13 +88,18 @@ export default async function PublicListsPage(
             (failure?.code ?? "ok")
           }
           categories={categories}
+          categoryCounts={result?.meta.category_counts ?? null}
           initialKeyword={keyword}
           initialCategory={category}
-          sort={sort}
+          chosenSort={chosenSort}
           serverErrors={serverErrors}
           serverMessage={serverMessage}
         />
-        <PublicListSortLinks query={query} current={sort} />
+        {/* D-208：選んでいないときは、Laravel が使った並び順を選んだ形で出す。一覧を読めなければ、URLで選んだものだけ */}
+        <PublicListSortLinks
+          query={query}
+          current={result?.meta.sort ?? chosenSort}
+        />
         {result && !failure && (
           <PublicListResults
             // D-148：手元に残した画面を使い回して出したときは、裏で検索結果だけを読み直す

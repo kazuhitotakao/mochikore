@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useDismiss } from "@/components/useDismiss";
 
-export type CategoryOption<V> = { value: V; label: string };
+// note は開いた一覧の右端に控えめに出す補足（公開リストの件数、D-207）
+export type CategoryOption<V> = { value: V; label: string; note?: string };
 
 type Props<V extends string | number | null> = {
   // 開く枠のID。入力エラーのとき、最初のエラーの欄としてカーソルを移す先にもなる（C-04）
@@ -146,6 +147,11 @@ export function CategoryPicker<V extends string | number | null>({
                   <span className="min-w-0 wrap-break-word">
                     {option.label}
                   </span>
+                  {option.note !== undefined && (
+                    <span className="ml-auto shrink-0 pl-2 text-sm font-normal text-muted tabular-nums">
+                      {option.note}
+                    </span>
+                  )}
                 </button>
               </li>
             );

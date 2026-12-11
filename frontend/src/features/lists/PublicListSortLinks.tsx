@@ -7,7 +7,7 @@ import {
 
 type Props = {
   query: URLSearchParams;
-  // 今の並び順。URLの値が正しくないときは null で、どちらも選ばない
+  // 今の並び順。URLの値が正しくない・一覧を読めないときは null で、どちらも選ばない
   current: PublicListSort | null;
 };
 
