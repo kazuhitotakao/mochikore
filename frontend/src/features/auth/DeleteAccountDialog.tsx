@@ -154,25 +154,8 @@ export function DeleteAccountDialog({
             アカウント削除
           </h2>
           <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain">
-            <div id={descriptionId} className="space-y-2 text-sm">
-              <p>アカウントと、次のデータを削除します。</p>
-              <ul className="list-disc space-y-1 pl-5">
-                <li>
-                  自分のリスト（コピーしたリストを含む。共同編集のメンバーも使えなくなります）
-                </li>
-                <li>項目・チェック状態・グループ</li>
-                <li>よく使う項目・よく使うグループ</li>
-                <li>表示名・写真</li>
-                <li>ログイン情報・パスワード再設定の情報</li>
-              </ul>
-              {!showPublicationChoice && (
-                <p>ほかの人が自分用にコピーしたリストは残ります。</p>
-              )}
-              <p>
-                メンバーとして参加しているリストからは外れ、足した項目はそのリストに残ります。
-              </p>
-              <p>削除すると元に戻せません。</p>
-            </div>
+            {/* 狭い画面（iPhone SE くらいの高さ）でも2つの選択肢が最初から見えるよう、削除するデータの説明より上に置く。
+                説明の下に置いていたときは、選択肢が欄の途中で切れ、「すべて削除する」はスクロールしないと見えなかった（利用者の報告・案から選んだ） */}
             {showPublicationChoice && (
               <fieldset
                 disabled={submitting}
@@ -237,13 +220,38 @@ export function DeleteAccountDialog({
                 </p>
               </fieldset>
             )}
+            <div id={descriptionId} className="space-y-2 text-sm">
+              <p>アカウントと、次のデータを削除します。</p>
+              <ul className="list-disc space-y-1 pl-5">
+                <li>
+                  自分のリスト（コピーしたリストを含む。共同編集のメンバーも使えなくなります）
+                </li>
+                <li>項目・チェック状態・グループ</li>
+                <li>よく使う項目・よく使うグループ</li>
+                <li>表示名・写真</li>
+                <li>ログイン情報・パスワード再設定の情報</li>
+              </ul>
+              {!showPublicationChoice && (
+                <p>ほかの人が自分用にコピーしたリストは残ります。</p>
+              )}
+              <p>
+                メンバーとして参加しているリストからは外れ、足した項目はそのリストに残ります。
+              </p>
+              <p>削除すると元に戻せません。</p>
+            </div>
           </div>
           {formError && (
             <p role="alert" className="text-danger">
               {formError}
             </p>
           )}
-          <fieldset disabled={submitting} className="flex flex-col gap-2">
+          {/* fieldset は中身のもともとの幅より狭くならない。iPhone の Safari は入力欄のもともとの幅を書体の平均の文字幅で決め、
+              Noto Sans JP（ほぼ1文字分）では約314pxになり、目のボタンと一緒にダイアログの右へはみ出した（利用者の報告）。
+              min-w-0 で、欄をダイアログの幅に合わせて縮める */}
+          <fieldset
+            disabled={submitting}
+            className="flex min-w-0 flex-col gap-2"
+          >
             <label htmlFor="password" className="font-bold">
               現在のパスワード
             </label>
