@@ -5,7 +5,6 @@ import { PublicBarSync } from "@/components/PublicBarSync";
 import { TextSizeSync } from "@/components/TextSizeSync";
 import { LAST_SCREEN_SCRIPT } from "@/lib/lastScreen";
 import { PUBLIC_BAR_SCRIPT } from "@/lib/publicBar";
-import { STARTUP_SCREENS, startupScreenMedia } from "@/lib/startupScreens";
 import {
   DEFAULT_TEXT_SIZE,
   TEXT_SIZE_ATTRIBUTES,
@@ -30,11 +29,6 @@ export const metadata: Metadata = {
     capable: true,
     title: "もちこれ",
     statusBarStyle: "default",
-    // D-220：開いてからページが出るまで、白い画面の代わりにアイコンを出す（機種ごとの画像）
-    startupImage: STARTUP_SCREENS.map((screen) => ({
-      url: `/apple-startup/${screen.id}`,
-      media: startupScreenMedia(screen),
-    })),
   },
 };
 
