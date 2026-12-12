@@ -9,7 +9,6 @@ use App\Http\Controllers\CombinedViewController;
 use App\Http\Controllers\ConvertGroupToItemController;
 use App\Http\Controllers\ConvertItemToGroupController;
 use App\Http\Controllers\CopyPublicPackingListController;
-use App\Http\Controllers\CreateGroupFromItemController;
 use App\Http\Controllers\DuplicatePackingListController;
 use App\Http\Controllers\EmailChangeController;
 use App\Http\Controllers\EmailVerificationNotificationController;
@@ -41,7 +40,6 @@ use App\Http\Controllers\SavedItemController;
 use App\Http\Controllers\SharedPackingListController;
 use App\Http\Controllers\ShareLinkController;
 use App\Http\Controllers\TransferItemsController;
-use App\Http\Controllers\UndoGroupFromItemController;
 use App\Http\Controllers\UpdateEmptyGroupCheckController;
 use App\Http\Controllers\UpdateGroupController;
 use App\Http\Controllers\UserController;
@@ -159,10 +157,6 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/items/{item}', [PackingListItemController::class, 'destroy'])->middleware(NotifyListChange::class);
         // 削除済みの持ち物を読み込めるよう withTrashed を付ける。完全に削除されたものは404
         Route::post('/items/{item}/restore', RestorePackingListItemController::class)->withTrashed()->middleware(NotifyListChange::class);
-        // API-45・D-111：重ねられた持ち物（URL）をグループにし、重ねた持ち物を中へ移す
-        Route::post('/items/{item}/group', CreateGroupFromItemController::class)->middleware(NotifyListChange::class);
-        // API-64：URL の持ち物は見出しに変わって一時削除中なので、削除済みも読む（D-123）
-        Route::delete('/items/{item}/group', UndoGroupFromItemController::class)->withTrashed()->middleware(NotifyListChange::class);
         // API-75・D-166：項目の名前で空のグループを作り、項目は見出しに変わる
         Route::post('/items/{item}/convert-to-group', ConvertItemToGroupController::class)->middleware(NotifyListChange::class);
 

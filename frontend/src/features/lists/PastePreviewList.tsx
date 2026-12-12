@@ -32,7 +32,7 @@ import { LimitedInput } from "@/components/LimitedInput";
 import { RowMenu, type RowMenuItem } from "@/components/RowMenu";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { validateGroupName } from "@/features/grouping/validation";
-import { CombineTargetFrame, DragInsertionMark } from "./dragMarks";
+import { DragInsertionMark } from "./dragMarks";
 import {
   detectPreviewSortTarget,
   groupIdOfSection,
@@ -45,7 +45,6 @@ import {
 } from "./itemSorting";
 import {
   allItems,
-  combineItems,
   dropGroup,
   groupOfItem,
   makeGroup,
@@ -65,7 +64,6 @@ import {
   swipeActionsOf,
   useSwipeOpenRow,
 } from "./SwipeDeleteRow";
-import { useCombineDwell } from "./useCombineDwell";
 import {
   animateLayoutChangesAfterDrop,
   useSlideOnRegroup,
@@ -111,9 +109,8 @@ type Props = {
 /**
  * SC-07-26・D-165（利用者が案から選んだ）：まとめて追加のプレビュー。SC-07 と同じく、グループが上・未分類が下。
  * SC-07 と同じように、行を長押し（パソコンは押したまま動かす）で並べ替え・別のグループへ移し、見出しを動かすとグループごと動く。
- * 未分類の項目の真ん中に重ねて0.5秒待つと、重ねられた項目の名前のグループになる（D-111・D-152）。
  * D-168（利用者の指示）：SC-07 と同じ操作感にする。行の「…」は SC-07 と同じメニュー（components/RowMenu）、
- * スマホの左スワイプで削除（SwipeDeleteRow）、重ねる待ち時間（useCombineDwell）と印（dragMarks）も SC-07 と共通の部品を使う
+ * スマホの左スワイプで削除（SwipeDeleteRow）、ドラッグ中の印（dragMarks）も SC-07 と共通の部品を使う
  */
 export function PastePreviewList({
   draft,
@@ -136,13 +133,6 @@ export function PastePreviewList({
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
   // 動かし始めたときの構成。外へ離した・Esc でやめたときに戻す
   const beforeDrag = useRef<PasteDraft | null>(null);
-  // D-111・D-152：重ねている相手（0.5秒待った後）。SC-07 と共通（D-168）
-  const {
-    combineTargetId,
-    combineTargetRef,
-    handleDragMove,
-    resetCombineTarget,
-  } = useCombineDwell();
   // D-105：左スワイプで「削除」を出している行（1行だけ）
   const { swipeProps } = useSwipeOpenRow();
   // 動かしている行が別のグループ（未分類も）へ入ったとき、ずれた行・見出し・「未分類」の字を跳ばさずに滑らせる
@@ -216,26 +206,14 @@ export function PastePreviewList({
   }
 
   function clearDragState() {
-    resetCombineTarget();
     beforeDrag.current = null;
     onDraggingChange(false);
     setActiveId(null);
   }
 
   function handleDragEnd({ active, over }: DragEndEvent) {
-    const combineWith = isSectionId(active.id)
-      ? null
-      : combineTargetRef.current;
     const original = beforeDrag.current;
     clearDragState();
-    if (combineWith !== null) {
-      // 新しいグループは、重ねられた項目の番号を引き継ぐ
-      change(
-        (current) => combineItems(current, Number(active.id), combineWith),
-        groupKey(combineWith),
-      );
-      return;
-    }
     // 一覧の外で離したときは、動かす前に戻す
     if (!over) {
       if (original) onChange(() => original);
@@ -388,7 +366,6 @@ export function PastePreviewList({
         showSquare={showSquares}
         keep={keep}
         disabled={disabled}
-        combineTarget={combineTargetId === item.id}
         {...menuProps(key)}
         menuItems={menuItems}
         {...swipeProps(key)}
@@ -413,7 +390,6 @@ export function PastePreviewList({
       accessibility={{ announcements, screenReaderInstructions }}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
-      onDragMove={handleDragMove}
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
@@ -750,7 +726,6 @@ function PreviewItemRow({
   showSquare,
   keep,
   disabled,
-  combineTarget,
   menuOpen,
   onMenuOpenChange,
   menuItems,
@@ -767,7 +742,6 @@ function PreviewItemRow({
   showSquare: boolean;
   keep: boolean;
   disabled: boolean;
-  combineTarget: boolean;
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
   menuItems: readonly RowMenuItem[];
@@ -814,9 +788,8 @@ function PreviewItemRow({
       data-slide-key={itemKey(item.id)}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       // 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる
-      className={`relative flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${combineTarget ? "z-10" : ""}`}
+      className="relative flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
     >
-      {combineTarget && <CombineTargetFrame />}
       {/* 動かしている行の元の場所は、緑の点線の枠で収まる場所を示す（SC-07 と同じ）。
           置き場所の枠の上にあるときは、離すと枠へ入るので、元の場所の印は出さない */}
       {isDragging && over?.id !== sectionId(null) && <DragInsertionMark />}

@@ -84,7 +84,7 @@ class ConvertItemToGroupTest extends ListApiTestCase
         $this->assertFalse($created->is_checked);
         $this->assertSame(['スーパー', '薬局', '洗面用具'], $this->groupNames());
 
-        // 項目は見出しに変わるので、項目としては残さない（一時削除。API-45 と同じ）
+        // 項目は見出しに変わるので、項目としては残さない（一時削除）
         $this->assertSoftDeleted($this->ungrouped);
         $this->assertSame(0, PackingListItem::where('group_id', $created->id)->count());
 

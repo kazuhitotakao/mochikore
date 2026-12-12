@@ -44,10 +44,8 @@ import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
 import type {
   BulkAddResult,
   Category,
-  GroupFromItemResult,
   GroupToItemResult,
   ItemToGroupResult,
-  GroupFromItemUndoResult,
   GroupCheckMode,
   InviteLink,
   ItemDeleteResult,
@@ -76,14 +74,12 @@ import {
 import { lastSeenList, rememberList, snapshotKey } from "./listSnapshot";
 import { ItemRow, itemCheckboxId } from "./ItemRow";
 import {
-  ITEM_LIMIT_MESSAGE,
   bulkDeleteErrorMessage,
   isNotFound,
   itemAdditionLimitMessage,
   itemErrorMessage,
 } from "./itemErrors";
 import { enqueueItemSave } from "./itemSaveQueue";
-import { useCombineDwell } from "./useCombineDwell";
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
 import {
@@ -196,7 +192,7 @@ function restoreCheck(
 }
 
 // D-130：チェックした人は、API-07 とチェックを変える応答（API-11・37）だけが返す。
-// 返さない応答（API-45・64）はチェックを変えないので、持ち物を置き換えるときに前の値を残す
+// 返さない応答（API-76 など）はチェックを変えないので、持ち物を置き換えるときに前の値を残す
 function keepChecker(
   saved: PackingListItem,
   before: PackingListItem | undefined,
@@ -302,14 +298,6 @@ export function ListDetail({
   const [itemDropAllowed, setItemDropAllowed] = useState(false);
   const [itemPreview, setItemPreview] = useState<ItemDragPreview | null>(null);
   const itemPreviewRef = useRef<ItemDragPreview | null>(null);
-  // D-111：持ち物を重ねている未分類の持ち物。離すとこの持ち物の名前のグループになる。
-  // D-152：重ねてから0.5秒たつまでは相手にしない（まとめて追加のプレビューと共通の useCombineDwell、D-168）
-  const {
-    combineTargetId,
-    combineTargetRef,
-    handleDragMove,
-    resetCombineTarget,
-  } = useCombineDwell();
   // F-35：リスト名・説明・カテゴリーは、共同編集の所有者が変えるとメンバーの画面でも変わるので、状態として持つ
   const [meta, setMeta] = useState({
     title: initial.title,
@@ -343,13 +331,9 @@ export function ListDetail({
     isInviting: invite !== null,
   };
   const moderatedNoticeId = useId();
-  // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを（D-118）、
-  // 重ねてグループにした後は「元に戻す」を添える（D-123）
+  // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを添える（D-118）
   const [notice, setNotice] = useState<
-    | string
-    | { text: string; href: string }
-    | { text: string; undo: GroupFromItemUndo }
-    | null
+    string | { text: string; href: string } | null
   >(null);
   const [reordering, setReordering] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
@@ -1101,7 +1085,6 @@ export function ListDetail({
 
   function clearDragState() {
     setItemDropAllowed(false);
-    resetCombineTarget();
     itemPreviewRef.current = null;
     setItemPreview(null);
     setDraggingItemId(null);
@@ -1111,16 +1094,7 @@ export function ListDetail({
   // 仮表示は保存済みitemsと分け、Esc・対象外へのドロップでは通信せず元へ戻す。
   async function handleDragEnd({ active, over, activatorEvent }: DragEndEvent) {
     const current = applyItemDragPreview(items, itemPreviewRef.current);
-    // D-152：0.5秒待って相手にした持ち物だけ。待つ間に離したときは並べ替え
-    const combineWith = isSectionId(active.id)
-      ? null
-      : combineTargetRef.current;
     clearDragState();
-    // D-111：未分類の持ち物の真ん中で離したら、並べ替えずにその持ち物をグループにする
-    if (combineWith !== null) {
-      await saveGroupFromItem(Number(active.id), combineWith);
-      return;
-    }
     if (!over) return;
 
     if (isSectionId(active.id)) {
@@ -1292,103 +1266,6 @@ export function ListDetail({
       }
       setItems(before);
       setReorderError(reorderErrorMessage(failure));
-    } finally {
-      setReordering(false);
-    }
-  }
-
-  // D-111：重ねられた持ち物の名前でグループを作り、名前付きグループの最後に置く。重ねた持ち物はその中へ移り、
-  // 重ねられた持ち物は見出しに変わるので一覧から外す。保存できてから表示を変える（API-45）
-  async function saveGroupFromItem(itemId: number, baseId: number) {
-    const base = items.find((item) => item.id === baseId);
-    if (!base || base.group_id !== null || itemId === baseId) return;
-
-    setReordering(true);
-    setReorderError(null);
-    try {
-      const result = await clientApi<GroupFromItemResult>(
-        `/items/${baseId}/group`,
-        { method: "POST", body: { item_id: itemId } },
-      );
-      cancelHide(baseId);
-      // D-106：新しいグループのチェックは付いていない
-      setGroups((current) => [
-        ...current,
-        { ...result.group, is_checked: false },
-      ]);
-      setItems((current) =>
-        current
-          .filter((item) => item.id !== baseId)
-          .map((item) =>
-            item.id === result.item.id ? keepChecker(result.item, item) : item,
-          ),
-      );
-      // D-123（利用者の指示）：間違って重ねたときに戻せるよう、ほかの通知と同じ5秒だけ「元に戻す」を出す
-      setNotice({
-        text: `「${result.group.name}」をグループにしました。`,
-        undo: {
-          baseId,
-          groupId: result.group.id,
-          itemId,
-          previousGroupId:
-            items.find((item) => item.id === itemId)?.group_id ?? null,
-        },
-      });
-    } catch (failure) {
-      if (redirectIfAuthError(failure)) return;
-      if (isNotFound(failure)) {
-        router.refresh();
-        return;
-      }
-      setReorderError(groupFromItemErrorMessage(failure));
-    } finally {
-      setReordering(false);
-    }
-  }
-
-  // D-123：重ねてグループにしたのを元に戻す（API-64）。できたグループをなくし、見出しに変わった持ち物を戻し、
-  // 重ねた持ち物を元の所属へ戻す。保存できてから表示を変える
-  async function undoGroupFromItem(undo: GroupFromItemUndo) {
-    // 二度押せないよう、先に通知を消す
-    setNotice(null);
-    setReordering(true);
-    setReorderError(null);
-    try {
-      const result = await clientApi<GroupFromItemUndoResult>(
-        `/items/${undo.baseId}/group`,
-        {
-          method: "DELETE",
-          body: {
-            group_id: undo.groupId,
-            item_id: undo.itemId,
-            previous_group_id: undo.previousGroupId,
-          },
-        },
-      );
-      clearEmptyGroupCheck(undo.previousGroupId);
-      setGroups((current) =>
-        current.filter((group) => group.id !== undo.groupId),
-      );
-      setItems((current) =>
-        [
-          ...current
-            .filter((item) => item.id !== result.restored.id)
-            .map((item) =>
-              item.id === result.item.id
-                ? keepChecker(result.item, item)
-                : item,
-            ),
-          result.restored,
-        ].sort(byListOrder),
-      );
-      setNotice("元に戻しました。");
-    } catch (failure) {
-      if (redirectIfAuthError(failure)) return;
-      if (isNotFound(failure)) {
-        router.refresh();
-        return;
-      }
-      setReorderError(groupFromItemUndoErrorMessage(failure));
     } finally {
       setReordering(false);
     }
@@ -1605,9 +1482,7 @@ export function ListDetail({
                     : "top"
                   : undefined
               }
-              // D-111：重ねている間はすき間の枠を出さず、重ねられた行だけを枠で示す
-              dropAllowed={itemDropAllowed && combineTargetId === null}
-              combineTarget={item.id === combineTargetId}
+              dropAllowed={itemDropAllowed}
               {...swipeProps(`item-${item.id}`)}
             />
           ))}
@@ -2533,7 +2408,6 @@ export function ListDetail({
               }}
               onDragStart={handleDragStart}
               onDragOver={handleDragOver}
-              onDragMove={handleDragMove}
               onDragEnd={(event) => void handleDragEnd(event)}
               onDragCancel={clearDragState}
             >
@@ -2696,18 +2570,6 @@ export function ListDetail({
               >
                 {typeof notice === "string" ? (
                   notice
-                ) : "undo" in notice ? (
-                  <>
-                    {notice.text}
-                    {/* D-123：重ねてグループにしたのを戻す。通知と一緒に5秒で消える */}
-                    <button
-                      type="button"
-                      onClick={() => void undoGroupFromItem(notice.undo)}
-                      className="btn-outline btn-sm tap-target"
-                    >
-                      元に戻す
-                    </button>
-                  </>
                 ) : (
                   <>
                     {notice.text}
@@ -2872,27 +2734,6 @@ function reorderErrorMessage(error: unknown): string {
   return NETWORK_ERROR_MESSAGE;
 }
 
-// V-24・D-111：グループ名にできない名前（予約名・同名）とグループの数は、その理由を出す。ほかは読み直しを案内する
-// D-123：重ねてグループにした直後の「元に戻す」に使う。見出しに変わった持ち物・できたグループ・
-// 重ねた持ち物と、重ねる前の所属（グループの外なら null）
-type GroupFromItemUndo = {
-  baseId: number;
-  groupId: number;
-  itemId: number;
-  previousGroupId: number | null;
-};
-
-// V-30：その間にリストが変わっていたら、読み直しを案内する文が返る。安全上限は D-97 の文
-function groupFromItemUndoErrorMessage(error: unknown): string {
-  if (!(error instanceof ApiError)) return NETWORK_ERROR_MESSAGE;
-  if (error.code === "validation_error") {
-    return Object.values(error.errors)[0]?.[0] ?? error.message;
-  }
-  return error.code === "item_limit_reached"
-    ? ITEM_LIMIT_MESSAGE
-    : NETWORK_ERROR_MESSAGE;
-}
-
 // D-194：グループの種類を切り替えたときの画面下の知らせ。誤って押してチェック済みが隠れた・出てきたときに理由が分かるようにする。
 // D-195：繰り返し利用のグループを隠している間に繰り返し利用にすると、そのグループも見出しごと隠れるので、理由を添える
 function checkModeChangedNotice(
@@ -2915,19 +2756,19 @@ function checkModeErrorMessage(error: unknown): string {
   return NETWORK_ERROR_MESSAGE;
 }
 
-// D-166：項目をグループにする（V-35、名前・20個は API-45 と同じ文）・グループを項目にする（V-36、安全上限と1時間の回数、D-97）
+// D-166：項目をグループにする（V-35）・グループを項目にする（V-36、安全上限と1時間の回数、D-97）
 function convertErrorMessage(error: unknown): string {
   const limit =
     error instanceof ApiError ? itemAdditionLimitMessage(error) : null;
   return limit ?? groupFromItemErrorMessage(error);
 }
 
+// V-35：グループ名にできない名前（予約名・同名）とグループの数は、その理由を出す。ほかは読み直しを案内する
 function groupFromItemErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
     return (
       error.errors.name?.[0] ??
       error.errors._form?.[0] ??
-      error.errors.item_id?.[0] ??
       "リストの情報を読み直してください。"
     );
   }
