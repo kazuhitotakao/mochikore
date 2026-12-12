@@ -24,7 +24,6 @@ import type { LastChecked } from "./lastChecked";
 import { ItemNameField } from "./ItemNameField";
 import { MemoField } from "./MemoField";
 import { SaveFailedNotice } from "./SaveFailedNotice";
-import { DragInsertionMark } from "./dragMarks";
 import { SwipeDeleteRow, swipeActionsOf } from "./SwipeDeleteRow";
 import {
   withUnsavedEdit,
@@ -77,8 +76,6 @@ type Props = {
   // 区切りの境目で移す位置の判定に使う（itemSorting の detectItemTarget）
   sinks?: boolean;
   repeatSide?: "top" | "bottom";
-  // ドラッグ中のすき間は、実際に置けるときだけ示す。
-  dropAllowed?: boolean;
   // D-105：左スワイプで「削除」などのボタンを出している行か（D-190）。開けるのは1行だけなので、親が持つ
   swipeOpen: boolean;
   onSwipeOpenChange: (open: boolean) => void;
@@ -105,7 +102,6 @@ export function ItemRow({
   sortDisabled,
   sinks = false,
   repeatSide,
-  dropAllowed = false,
   swipeOpen,
   onSwipeOpenChange,
 }: Props) {
@@ -327,11 +323,10 @@ export function ItemRow({
       {...attributes}
       {...listeners}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      // 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる
-      className={`flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${isDragging ? (dropAllowed ? "relative" : "opacity-0") : ""}`}
+      // 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる。
+      // D-216：動かしている行の元の場所（収まる場所）は点線の枠を出さず、空のすき間だけにする（SC-05 のカードとそろえる、利用者の指示）
+      className={`flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${isDragging ? "opacity-0" : ""}`}
     >
-      {/* D-98：すき間の寸法と移動先の判定を変えず、収まる場所を枠の形でも示す */}
-      {isDragging && dropAllowed && <DragInsertionMark />}
       {/* D-105：「…」の「削除」と同じく、確認なしで削除する（押した時点で確定し、戻す操作はない、D-140）。
           D-190：指の端末では「…」の項目を全部ボタンにして並べる（長く引いて離したときは削除）。
           名前の入力中・メニューを開いている間・並べ替えの保存中・ドラッグ中は横に引かない */}

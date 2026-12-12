@@ -86,7 +86,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 
 ## 共通の部品（同じ機能を別々に作らない）
 
-- 行の「…」は `components/RowMenu`、指の端末の左スワイプは `features/lists/SwipeDeleteRow`（ボタンは `swipeActionsOf` で「…」と同じ項目から作る）、ドラッグの印は `dragMarks`。SC-07・SC-20 とまとめて追加のプレビューで共有し、片方だけ作り直さない（D-168・D-190、画面の作り 7・13）。
+- 行の「…」は `components/RowMenu`、指の端末の左スワイプは `features/lists/SwipeDeleteRow`（ボタンは `swipeActionsOf` で「…」と同じ項目から作る）。SC-07・SC-20 とまとめて追加のプレビューで共有し、片方だけ作り直さない（D-168・D-190、画面の作り 7・13）。
 - 項目を動かす先の判定は `itemSorting.ts` の `detectItemTarget`（SC-07 とプレビューで共通、画面の作り 12）。グループは「…」・左スワイプの「グループにする」で作り、項目を重ねてグループにする動きは作らない（D-215）。
 - 項目の名前の欄は `ItemNameField`（1行の `input` にしない）、メモの欄は `MemoField`（D-141・D-142、画面の作り 8）。
 - チェック・名前とメモの編集・1件の削除・グループの種類の保存は、`features/lists/itemSaveQueue.ts` の `enqueueItemSave` で押した順に1つずつ送る（D-146・D-150・D-194、画面の作り 8）。
@@ -99,7 +99,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 
 - キーボードが出ている間の画面の位置は、iPhone とほかの端末で座標の決まりが違う。入力中の欄を動かすのは `lib/keepAboveKeyboard.ts` の1回だけにし、ほかの `scrollIntoView` と続けて動かさない。`visualViewport.offsetTop` を足すかどうかは `lib/screenKeyboard.ts` の決まり（`rectsFollowVisibleAreaHere`）に合わせる（画面の作り 9）。
 - 項目を動かしている間の一覧は Chrome の scroll anchoring を切る（`[overflow-anchor:none]`）。切らないと移す・戻すが止まらず、描き直しの上限を超えてエラー画面になる（画面の作り 7・12・14）。
-- SC-07のドラッグ中は、並び順・所属の仮表示を保存済みデータと分ける。移動先はすき間と周りの行の動きで示し、黒枠で囲わない。離して変更が確定したときだけAPI-19へ1回送る。Esc・対象外・変更なしでは送らず、通信で届いた追加や更新を失わない（D-95・D-98）。グループの見出しを動かす間はDragOverlayを外す（置いたままだと離したときに一度消える）。
+- SC-07のドラッグ中は、並び順・所属の仮表示を保存済みデータと分ける。移動先は周りの行がずれてできるすき間だけで示し、黒枠・点線の枠で囲わない（D-216）。離して変更が確定したときだけAPI-19へ1回送る。Esc・対象外・変更なしでは送らず、通信で届いた追加や更新を失わない（D-95・D-98）。グループの見出しを動かす間はDragOverlayを外す（置いたままだと離したときに一度消える）。
 
 ## 機能ごとの作り（docs/画面の作り.md）
 
