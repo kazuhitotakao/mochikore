@@ -1,7 +1,14 @@
 "use client";
 
-import { writeStored } from "./deviceMemory";
-import { LAST_SCREEN_KEY, RESTORE_KEY, STANDALONE_MEDIA } from "./lastScreen";
+import { readStored, writeStored } from "./deviceMemory";
+import {
+  LAST_SCREEN_KEY,
+  NOT_REMEMBERED,
+  RESTORE_KEY,
+  RESUME_COOKIE,
+  STANDALONE_MEDIA,
+  resumePath,
+} from "./lastScreen";
 
 // D-182：ホーム画面から開き直したときに戻す、最後の画面とスクロールの位置。開き直した直後の移動は
 // lib/lastScreen.ts の <head> の文、覚える・位置を戻すのは components/LastScreenSync.tsx。
@@ -24,15 +31,6 @@ const KEPT_PARAMS = new Set([
   "sort",
   "page",
 ]);
-
-// 覚えない画面。ここにいるときは前に覚えた画面のままにする。トップ（SC-01）・ログインまわりは開き直しても使わず、
-// 招待（SC-19）・限定公開（SC-18）・メールアドレスの変更の確認（SC-13）はリンクの印（token・署名）を URL に持つため
-const NOT_REMEMBERED = [
-  /^\/$/,
-  /^\/(login|register|forgot-password|reset-password|verify-email)(\/|$)/,
-  /^\/(invite|shared)\//,
-  /^\/account\/email$/,
-];
 
 export function isStandalone(): boolean {
   return (
@@ -80,6 +78,33 @@ export function rememberLastScreen(): void {
 export function forgetLastScreen(): void {
   forgotten = true;
   writeStored(LAST_SCREEN_KEY, null);
+  clearResumeCookie();
+}
+
+// D-220：Cookie を残す長さ。閉じたまま何日もたってから開いても、覚えた画面から始めるため（localStorage と同じく期限で忘れない）
+const RESUME_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
+
+/**
+ * D-220：覚えた画面を、閉じて開き直したときにサーバーが移す先として Cookie に書く。画面が見えなくなったときに呼ぶ。
+ * 覚えた画面が一覧（開き先）や覚えない画面なら書かない（サーバーは移さず、今までどおり一覧から始まる）
+ */
+export function writeResumeCookie(): void {
+  let url: unknown = null;
+  try {
+    const raw = readStored(LAST_SCREEN_KEY);
+    url = raw === null ? null : (JSON.parse(raw) as { url?: unknown }).url;
+  } catch {
+    url = null;
+  }
+  const path = typeof url === "string" ? resumePath(url) : null;
+  if (!path) return clearResumeCookie();
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${RESUME_COOKIE}=${encodeURIComponent(path)}; Path=/; Max-Age=${RESUME_COOKIE_MAX_AGE}; SameSite=Lax${secure}`;
+}
+
+/** D-220：移す先を消す。アプリへ戻った（閉じなかった）とき・ページを離れるとき・忘れるときに呼ぶ */
+export function clearResumeCookie(): void {
+  document.cookie = `${RESUME_COOKIE}=; Path=/; Max-Age=0`;
 }
 
 // 開き直した直後に <head> の文が渡した分。最初に読んだときに sessionStorage から消し、このページを開いている間だけ持つ
