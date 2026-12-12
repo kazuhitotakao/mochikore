@@ -6,6 +6,7 @@ use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
 use App\Models\PackingListMember;
+use App\Models\PackingListPin;
 use App\Models\PackingListSortOrder;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -114,6 +115,10 @@ class CollaborationService
             $member->delete();
             $this->combinedViews->forgetList($member->user_id, $member->packing_list_id);
             PackingListSortOrder::where('user_id', $member->user_id)
+                ->where('packing_list_id', $member->packing_list_id)
+                ->delete();
+            // D-218：見られなくなったリストのピン留めも消す（もう一度参加したときに、前のピン留めを戻さない）
+            PackingListPin::where('user_id', $member->user_id)
                 ->where('packing_list_id', $member->packing_list_id)
                 ->delete();
         });

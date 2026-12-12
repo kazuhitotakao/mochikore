@@ -6,6 +6,7 @@ import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { CombinedViewDialog } from "@/features/combined-views/CombinedViewDialog";
@@ -35,6 +36,8 @@ type Props = {
   onSwipeOpenChange: (open: boolean) => void;
   onRemoved: (reason: RemovedReason) => void;
   onDuplicated: () => void;
+  // D-218：ピン留めする（true）・外す（false）。一覧の並べ直しと保存は親が行う
+  onPinChange: (pinned: boolean) => void;
   // D-124：「まとめ表示を作る」で選べるリスト（自分が見られるリスト）。2件未満のときは null で、項目を出さない
   combineChoices: PackingListSummary[] | null;
   // まとめ表示がすでに10件あるか。ダイアログを開いた時点で案内する
@@ -62,6 +65,7 @@ export function OwnListCard({
   onSwipeOpenChange,
   onRemoved,
   onDuplicated,
+  onPinChange,
   combineChoices,
   combinedLimitReached,
   sortable,
@@ -125,7 +129,25 @@ export function OwnListCard({
     [setNodeRef, setActivatorNodeRef],
   );
   // D-190（利用者の指示）：指の端末で左スワイプの右端に並べるボタン。「…」と同じ操作で、右端は削除（メンバーは抜ける）
+  // D-218：ピン留めは左端に置く（右端は削除・抜ける）
   const swipeActions: SwipeAction[] = [
+    list.is_pinned
+      ? {
+          key: "unpin",
+          label: "外す",
+          ariaLabel: `${list.title}のピン留めを外す`,
+          icon: "pin-off",
+          tone: "muted",
+          onSelect: () => onPinChange(false),
+        }
+      : {
+          key: "pin",
+          label: "ピン留め",
+          ariaLabel: `${list.title}をピン留め`,
+          icon: "pin",
+          tone: "muted",
+          onSelect: () => onPinChange(true),
+        },
     ...(list.is_owner
       ? [
           {
@@ -211,6 +233,13 @@ export function OwnListCard({
   function reopenMenu(item: MenuItemKey) {
     focusAfterReopen.current = item;
     setMenuOpen(true);
+  }
+
+  // D-218：「…」から選んだら、メニューを閉じて「…」のボタンへカーソルを戻す（カードは先頭・元の位置へ動く）
+  function pinFromMenu(pinned: boolean) {
+    setMenuOpen(false);
+    menuContainer.current?.querySelector("button")?.focus();
+    onPinChange(pinned);
   }
 
   function openConfirm(from: "menu" | "swipe") {
@@ -338,6 +367,16 @@ export function OwnListCard({
             {/* 右上の「…」の分を右に空ける。D-190：指の端末では「…」を出さないので空けない */}
             <span className="flex items-start gap-3 pr-8 pointer-coarse:pr-0">
               <span className="min-w-0 flex-1 font-medium wrap-break-word">
+                {/* D-218：ピン留めしたリストは、名前の前にピンの印を出す */}
+                {list.is_pinned && (
+                  <span
+                    title="ピン留め中"
+                    className="mr-1 inline-block align-[-0.125em] text-brand"
+                  >
+                    <Icon name="pin" className="size-4" />
+                    <span className="sr-only">ピン留め中</span>
+                  </span>
+                )}
                 {list.title}
               </span>
               {list.unchecked_items_count > 0 && (
@@ -393,6 +432,21 @@ export function OwnListCard({
                 {/* SC-07-4 と同じ形。編集・複製｜削除の2つに分け、削除は赤で示す。
                     リストを増やす・消す操作は、リストの中（SC-07）ではなくここで行う（D-120） */}
                 <MenuSection>
+                  {/* D-218：自分の一覧でだけ先頭に並べる（共同編集のほかのメンバーの一覧は変えない） */}
+                  <li>
+                    <button
+                      type="button"
+                      data-menu-item="pin"
+                      onClick={() => pinFromMenu(!list.is_pinned)}
+                      className={MENU_ITEM}
+                    >
+                      {list.is_pinned ? (
+                        <MenuLabel icon="pin-off">ピン留めを外す</MenuLabel>
+                      ) : (
+                        <MenuLabel icon="pin">ピン留め</MenuLabel>
+                      )}
+                    </button>
+                  </li>
                   {/* D-119：リストそのものの編集は所有者だけ */}
                   {list.is_owner && (
                     <li>

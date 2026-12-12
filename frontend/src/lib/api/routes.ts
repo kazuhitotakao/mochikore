@@ -75,6 +75,9 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "POST", path: /^\/invites\/[A-Za-z0-9]{32}\/join$/ },
   // API-50：自分のリストを複製する（D-116）
   { method: "POST", path: /^\/lists\/\d+\/duplicate$/ },
+  // API-86・87・D-218：自分の一覧でリストをピン留めする・外す
+  { method: "PUT", path: /^\/lists\/\d+\/pin$/ },
+  { method: "DELETE", path: /^\/lists\/\d+\/pin$/ },
   // API-48・49：限定公開のリンクのリストを読む・自分用にコピーする。SC-18 を開くときは Server Component から読み、
   // 使い回した SC-18 を読み直すときだけ API-48 をここに通す（D-148）
   { method: "GET", path: /^\/shared\/lists\/[A-Za-z0-9]{32}$/ },

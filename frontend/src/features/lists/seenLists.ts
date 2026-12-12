@@ -82,6 +82,8 @@ function newCard(
     updated_at: newestOf(list.updated_at, changedAt),
     created_at: list.created_at,
     sort_order: null,
+    // D-218：作った・参加したばかりのリストはピン留めしていない
+    is_pinned: false,
   };
 }
 

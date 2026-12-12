@@ -15,6 +15,8 @@ export type SortableCard = {
   updated_at: string;
   created_at: string;
   sort_order: number | null;
+  // D-218：ピン留めしたリスト。まとめ表示のカードにはない（ピン留めできない）
+  is_pinned?: boolean;
 };
 
 // 日時はどれも API の同じ形の UTC の文字列（D-55）なので、文字のまま比べられる
@@ -50,12 +52,18 @@ const COMPARE: Record<ListSort, (a: SortableCard, b: SortableCard) => number> =
 /**
  * D-170・D-171：API-05・65（Laravel の PackingList::inIndexOrder・CombinedView::inIndexOrder）と同じ決まりで並べる。
  * 並び順を切り替えた瞬間に、保存を待たずに画面だけで並べ直すために使う。
+ * D-218：ピン留めしたリストは、並び順にかかわらず先頭にまとめる（ピン留めどうし・ほかどうしは並び順のまま）。
  */
 export function sortLists<T extends SortableCard>(
   lists: T[],
   sort: ListSort,
 ): T[] {
-  return [...lists].sort(COMPARE[sort]);
+  const compare = COMPARE[sort];
+  return [...lists].sort(
+    (a, b) =>
+      Number(b.is_pinned ?? false) - Number(a.is_pinned ?? false) ||
+      compare(a, b),
+  );
 }
 
 /**

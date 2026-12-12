@@ -49,6 +49,8 @@ class PackingListIndexTest extends ListApiTestCase
             // D-170：作成日と、自分で並べた順の位置（まだ並べていない）
             'created_at' => $new->created_at->toJSON(),
             'sort_order' => null,
+            // D-218：ピン留めしていない
+            'is_pinned' => false,
         ], $response->json('data.0'));
         // D-170：初めの並び順を一緒に返す
         $response->assertJsonPath('meta.list_sort', 'updated_newest');
