@@ -32,7 +32,7 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
       <div className="flex flex-col gap-1">
         {/* 行の高さは保存できた行と同じ（「…」の高さ。指の端末では「…」を出さないので行が持つ、D-190） */}
         <div
-          className={`flex min-h-11 gap-2 large:min-h-13 xlarge:min-h-15 ${memo ? "items-start" : "items-center"}`}
+          className={`flex min-h-12 gap-2 py-0.5 large:min-h-14 xlarge:min-h-16 ${memo ? "items-start" : "items-center"}`}
         >
           <span className={memo ? FIRST_LINE : "contents"}>
             <input

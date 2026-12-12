@@ -26,7 +26,7 @@ export function LoadingRows({
       {Array.from({ length: rows }, (_, index) => (
         <div
           key={index}
-          className={`flex items-center border-b border-line-soft ${listItems ? "box-content h-11 gap-2 large:h-13 xlarge:h-15" : "h-11 gap-3"}`}
+          className={`flex items-center border-b border-line-soft ${listItems ? "box-content h-12 gap-2 large:h-14 xlarge:h-16" : "h-11 gap-3"}`}
         >
           {withSelection && (
             <span className="size-6 shrink-0 rounded-full border-2 border-line-soft" />

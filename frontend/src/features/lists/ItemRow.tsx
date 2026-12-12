@@ -337,10 +337,10 @@ export function ItemRow({
         actions={swipeActionsOf(rowActions(() => {}))}
         contentClassName="flex flex-col gap-1 bg-background"
       >
-        {/* 行の高さは「…」と同じ（文字の大きさが小は44px、中は52px、大は60px、D-135・D-153）。
-            D-190：指の端末では「…」を出さないので、行そのものにその高さを持たせる */}
+        {/* 行の高さは「…」の高さ（文字の大きさが小は44px、中は52px、大は60px、D-135・D-153）に、上下2pxずつの余白を
+            足したもの（48・56・64px、D-219）。D-190：指の端末では「…」を出さないので、行そのものにその高さを持たせる */}
         <div
-          className={`flex min-h-11 gap-2 large:min-h-13 xlarge:min-h-15 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
+          className={`flex min-h-12 gap-2 py-0.5 large:min-h-14 xlarge:min-h-16 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
         >
           <span className={firstLine}>
             <input
@@ -435,7 +435,7 @@ export function ItemRow({
               <button
                 type="button"
                 onClick={() => startEditing("name")}
-                // D-135・D-153：文字の大きさ（アカウント設定で選ぶ）。小は16px・行44px、中（初め）は18px・52px、大は20px・60px。
+                // D-135・D-153：文字の大きさ（アカウント設定で選ぶ）。小は16px・行48px、中（初め）は18px・56px、大は20px・64px（D-219）。
                 // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く
                 className={`block w-full cursor-grab text-left wrap-break-word large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
               >
