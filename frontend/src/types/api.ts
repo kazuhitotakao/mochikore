@@ -244,19 +244,6 @@ export type PasteItemsResult = {
   items: PackingListItem[];
 };
 
-// API-45 持ち物を重ねてグループにした結果（D-111）。重ねた持ち物は group に入り、重ねられた持ち物は見出しに変わった
-export type GroupFromItemResult = {
-  group: PackingListGroup;
-  item: PackingListItem;
-};
-
-// API-64 重ねてグループにしたのを元に戻した結果（D-123）。restored は見出しに変わっていた持ち物、
-// item は重ねた持ち物（元の所属に戻った）
-export type GroupFromItemUndoResult = {
-  restored: PackingListItem;
-  item: PackingListItem;
-};
-
 // API-75 項目をグループにした結果（D-166）。項目は見出しに変わり、group は中が空
 export type ItemToGroupResult = {
   group: PackingListGroup;

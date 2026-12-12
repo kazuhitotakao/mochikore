@@ -86,8 +86,8 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 
 ## 共通の部品（同じ機能を別々に作らない）
 
-- 行の「…」は `components/RowMenu`、指の端末の左スワイプは `features/lists/SwipeDeleteRow`（ボタンは `swipeActionsOf` で「…」と同じ項目から作る）、重ねてグループにする待ち時間は `useCombineDwell`、ドラッグの印は `dragMarks`。SC-07・SC-20 とまとめて追加のプレビューで共有し、片方だけ作り直さない（D-168・D-190、画面の作り 7・13）。
-- 項目を動かす先の判定は `itemSorting.ts` の `detectItemTarget`（SC-07 とプレビューで共通）、重ねる相手は `detectUngroupedTarget`（画面の作り 12）。
+- 行の「…」は `components/RowMenu`、指の端末の左スワイプは `features/lists/SwipeDeleteRow`（ボタンは `swipeActionsOf` で「…」と同じ項目から作る）、ドラッグの印は `dragMarks`。SC-07・SC-20 とまとめて追加のプレビューで共有し、片方だけ作り直さない（D-168・D-190、画面の作り 7・13）。
+- 項目を動かす先の判定は `itemSorting.ts` の `detectItemTarget`（SC-07 とプレビューで共通、画面の作り 12）。グループは「…」・左スワイプの「グループにする」で作り、項目を重ねてグループにする動きは作らない（D-215）。
 - 項目の名前の欄は `ItemNameField`（1行の `input` にしない）、メモの欄は `MemoField`（D-141・D-142、画面の作り 8）。
 - チェック・名前とメモの編集・1件の削除・グループの種類の保存は、`features/lists/itemSaveQueue.ts` の `enqueueItemSave` で押した順に1つずつ送る（D-146・D-150・D-194、画面の作り 8）。
 - 「←」の行は `components/PinnedTopRow.tsx`、「←」と見出しだけの画面は `components/PageTopRow.tsx` で作る（D-154・D-193、画面の作り 10）。
@@ -114,7 +114,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 9. SC-07 の追加欄とキーボード
 10. 上に残す「←」の行と「＋」
 11. SC-07 のグループ（種類・チェック済みを表示・隠す・よく使うグループ）
-12. SC-07 のドラッグ（区切りの境目・重ねる・元に戻す）
+12. SC-07 のドラッグ（区切りの境目）
 13. SC-07 の「…」・左スワイプ・「項目を整理」の入口
 14. 項目を整理（SC-09）
 15. 自分のリスト一覧（SC-05）の並び順・招待中の印・検索・公開リストの帯

@@ -2,10 +2,8 @@
 
 import type {
   Announcements,
-  ClientRect,
   Collision,
   CollisionDetection,
-  DroppableContainer,
   Modifier,
   ScreenReaderInstructions,
   UniqueIdentifier,
@@ -49,70 +47,6 @@ export function isSectionId(id: UniqueIdentifier): id is string {
 export function groupIdOfSection(id: string): number | null {
   const rest = id.slice(SECTION_PREFIX.length);
   return rest === UNGROUPED ? null : Number(rest);
-}
-
-// D-111：行の高さのうち、上下それぞれこの割合の端に入ったら並べ替え、残りの真ん中なら重ねてグループにする
-const COMBINE_EDGE_RATIO = 0.25;
-
-type CombineData = { combineWith: number };
-
-/**
- * D-111：持ち物を重ねている相手（未分類の持ち物のID）。重ねていなければ null。
- * 相手の判定（detectUngroupedTarget）が、並べ替えの相手と一緒に返す。
- */
-export function combineTargetOf(collisions: Collision[] | null): number | null {
-  const data = collisions?.[0]?.data as Partial<CombineData> | undefined;
-  return typeof data?.combineWith === "number" ? data.combineWith : null;
-}
-
-/**
- * D-111・D-98：未分類の欄で持ち物を動かしているときの相手。位置は、周りの行をずらす前の元の位置で比べる。
- * 動かしている行の中心が、ほかの持ち物の行の真ん中にあれば、その持ち物に重ねる（周りの行は動かさない）。
- * 並べ替えの相手は、行の端（下へ動かすときは下の端、上へは上の端）まで入ったときに変える。
- * 境目で入れ替えると、真ん中へ届く前に相手の行がずれて逃げるため。重ねる相手はまだずれていないので、見た目の位置と同じになる。
- */
-export function detectUngroupedTarget(
-  args: Parameters<CollisionDetection>[0],
-  targets: DroppableContainer[],
-): Collision[] {
-  const { active, collisionRect, droppableRects } = args;
-  const y = collisionRect.top + collisionRect.height / 2;
-  const rows = targets.flatMap((container) => {
-    const rect = droppableRects.get(container.id);
-    return container.id !== active.id && rect
-      ? [{ id: container.id, rect }]
-      : [];
-  });
-  const edge = (rect: ClientRect) => rect.height * COMBINE_EDGE_RATIO;
-  const combine = rows.find(
-    ({ rect }) => y >= rect.top + edge(rect) && y <= rect.bottom - edge(rect),
-  );
-  const data = combine ? { combineWith: Number(combine.id) } : undefined;
-
-  const activeRect = targets.some((container) => container.id === active.id)
-    ? droppableRects.get(active.id)
-    : undefined;
-  if (!activeRect) {
-    // 別のグループから入ってきた直後。重ねているときは元の場所のまま待ち、未分類の行をずらさない
-    if (combine) return [{ id: active.id, data }];
-    return closestCenter({ ...args, droppableContainers: targets });
-  }
-
-  // 下の行は上から、上の行は近い順に見て、端まで入った最も遠い行を相手にする。どこにも入っていなければ元の場所
-  let overId: UniqueIdentifier = active.id;
-  const below = rows
-    .filter(({ rect }) => rect.top > activeRect.top)
-    .sort((a, b) => a.rect.top - b.rect.top);
-  for (const { id, rect } of below) {
-    if (y > rect.bottom - edge(rect)) overId = id;
-  }
-  const above = rows
-    .filter(({ rect }) => rect.top < activeRect.top)
-    .sort((a, b) => b.rect.top - a.rect.top);
-  for (const { id, rect } of above) {
-    if (y < rect.top + edge(rect)) overId = id;
-  }
-  return [{ id: overId, data }];
 }
 
 // 区切り（グループ・未分類）の境目で、となりの区切りへ移す位置（detectItemTarget）。
@@ -210,7 +144,7 @@ function detectItemTarget(
     ) {
       const between = (firstTop + above.rect.bottom) / 2 + height / 2;
       const margin = boundaryHysteresis(firstTop - above.rect.bottom);
-      // 先頭でない行は、先頭の行の上端を越えてから移す（未分類の先頭に置ける幅を残す。未分類は行の端まで入ってから入れ替える）
+      // 先頭でない行は、先頭の行の上端を越えてから移す（区切りの先頭に置ける幅を残す）
       const enter =
         activeRect.top <= firstTop
           ? between - margin
@@ -250,10 +184,7 @@ function detectItemTarget(
       (container.data.current as ItemSortData | undefined)?.groupId === groupId,
   );
   if (inSection.length === 0) return [{ id: section.id }];
-  // 未分類では行の端まで入ってから入れ替えるので、元のグループが縮んでも先頭を狙った位置を2番目として扱わない
-  return groupId === null
-    ? detectUngroupedTarget(args, inSection)
-    : closestCenter({ ...args, droppableContainers: inSection });
+  return closestCenter({ ...args, droppableContainers: inSection });
 }
 
 // グループの見出しを動かしているとき・キーボードで動かしているときの相手。それ以外（指やマウスで項目）は undefined
@@ -281,8 +212,7 @@ function detectWithoutPointer(
 /**
  * D-98：グループの見出しを動かしているときは、ほかのグループの区切りと入れ替える（未分類は最後のまま）。
  * 持ち物を動かしているときは、指やマウスがあるグループの中でいちばん近い持ち物を相手にする（detectItemTarget）。
- * 未分類の欄では、持ち物の行の真ん中に重ねるとグループにする相手にもなる（D-111、detectUngroupedTarget）。
- * キーボードは指の位置がないので、いちばん近い持ち物を相手にする（重ねる操作はしない）。
+ * キーボードは指の位置がないので、いちばん近い持ち物を相手にする。
  */
 export const detectSortTarget: CollisionDetection = (args) =>
   detectWithoutPointer(args) ??

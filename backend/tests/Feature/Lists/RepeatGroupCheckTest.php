@@ -317,19 +317,6 @@ class RepeatGroupCheckTest extends ListApiTestCase
         $this->assertTrue($milk->is_checked);
     }
 
-    public function test_重ねてグループにしても、前の日のチェックを保つ(): void
-    {
-        $this->at('2026-11-24 10:00:00');
-        $this->check($this->milk)->assertOk();
-
-        $this->at('2026-11-25 10:00:00');
-        $this->actingAsUser($this->user)
-            ->postJson("/api/items/{$this->tissue->id}/group", ['item_id' => $this->milk->id])
-            ->assertCreated()
-            ->assertJsonPath('data.group.check_mode', 'normal')
-            ->assertJsonPath('data.item.is_checked', true);
-    }
-
     public function test_別のリストへ移動しても、前の日のチェックと日付を保つ(): void
     {
         $destination = PackingList::factory()->for($this->user)->create();

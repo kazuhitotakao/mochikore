@@ -7,7 +7,7 @@ import {
 
 // D-165（利用者が案から選んだ）：まとめて追加のプレビュー（SC-07-26）は、SC-07 と同じ形で持つ。
 // グループが上、グループに入れない項目は下にまとめる（追加した後の SC-07 と同じ並び）。
-// 貼った文の位置ではなく、どのグループに入っているかで所属を決めるので、長押しで動かす・重ねてグループにする操作が使える。
+// 貼った文の位置ではなく、どのグループに入っているかで所属を決めるので、長押しで動かす操作が使える。
 
 export type PasteItem = {
   // 行を見分ける番号（読み取った行の順番。1から）。並べ替え（dnd-kit）の ID にも使う
@@ -20,7 +20,7 @@ export type PasteItem = {
 };
 
 export type PasteGroup = {
-  // 見出しの行の番号。項目の番号と重ならない（重ねてグループにしたときは、重ねられた項目の番号を引き継ぐ）
+  // 見出しの行の番号。項目の番号と重ならない（「グループにする」で作ったときは、その項目の番号を引き継ぐ）
   id: number;
   name: string;
   truncated: boolean;
@@ -100,27 +100,6 @@ export function groupOfItem(
   return draft.groups.find((group) =>
     group.items.some((item) => item.id === itemId),
   )?.id;
-}
-
-// 重ねてグループにしたときに、送れる形へ直す。
-// 「未分類」の名前のグループは作れない（V-14）ので、中の項目を未分類へ移す。同じ名前のグループは1つにまとめる
-function normalized(draft: PasteDraft): PasteDraft {
-  const groups: PasteGroup[] = [];
-  const ungrouped = [...draft.ungrouped];
-  for (const group of draft.groups) {
-    if (group.name === UNGROUPED_NAME) {
-      ungrouped.push(...group.items);
-      continue;
-    }
-    const index = groups.findIndex((kept) => kept.name === group.name);
-    if (index < 0) groups.push(group);
-    else
-      groups[index] = {
-        ...groups[index],
-        items: [...groups[index].items, ...group.items],
-      };
-  }
-  return { groups, ungrouped };
 }
 
 function withoutItem(draft: PasteDraft, itemId: number): PasteDraft {
@@ -230,35 +209,6 @@ export function dropGroup(
     groups: draft.groups.filter((candidate) => candidate.id !== groupId),
     ungrouped: [...draft.ungrouped, ...moved],
   };
-}
-
-/**
- * D-165：未分類の項目に重ねて離したら、重ねられた項目の名前のグループにし、重ねた項目を中に入れる。
- * 新しいグループはグループの最後（未分類のすぐ上）に置く（SC-07 の D-111 と同じ）
- */
-export function combineItems(
-  draft: PasteDraft,
-  draggedId: number,
-  targetId: number,
-): PasteDraft {
-  const dragged = findItem(draft, draggedId);
-  const target = draft.ungrouped.find((item) => item.id === targetId);
-  // 「未分類」の名前のグループは作れない（V-14）ので、その項目には重ねない
-  if (!dragged || !target || draggedId === targetId) return draft;
-  if (target.name === UNGROUPED_NAME) return draft;
-  const rest = withoutItem(withoutItem(draft, draggedId), targetId);
-  return normalized({
-    groups: [
-      ...rest.groups,
-      {
-        id: target.id,
-        name: target.name,
-        truncated: target.truncated,
-        items: [dragged],
-      },
-    ],
-    ungrouped: rest.ungrouped,
-  });
 }
 
 /** 項目を、指定したグループ（null は未分類）の index の位置へ動かす */

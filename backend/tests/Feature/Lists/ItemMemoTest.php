@@ -299,23 +299,4 @@ class ItemMemoTest extends ListApiTestCase
         ])->assertCreated();
         $this->assertSame(['低脂肪'], $this->list->items()->where('name', '牛乳')->pluck('memo')->all());
     }
-
-    public function test_重ねてグループにして元に戻すと、見出しに変わった持ち物のメモも戻る(): void
-    {
-        // D-141：見出しにはメモを引き継がない。D-123 の「元に戻す」は同じ行を戻すので、メモも残る
-        $base = $this->item();
-        $moved = PackingListItem::factory()->for($this->list)->create(['name' => 'ケーブル', 'memo' => '予備', 'sort_order' => 2]);
-
-        $groupId = $this->actingAsUser($this->user)
-            ->postJson("/api/items/{$base->id}/group", ['item_id' => $moved->id])
-            ->assertCreated()
-            ->assertJsonPath('data.item.memo', '予備')
-            ->json('data.group.id');
-
-        $this->actingAsUser($this->user)->deleteJson("/api/items/{$base->id}/group", [
-            'group_id' => $groupId, 'item_id' => $moved->id, 'previous_group_id' => null,
-        ])->assertOk()
-            ->assertJsonPath('data.restored.memo', 'タイプC・1m')
-            ->assertJsonPath('data.item.memo', '予備');
-    }
 }

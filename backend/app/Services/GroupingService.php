@@ -345,119 +345,8 @@ class GroupingService
     }
 
     /**
-     * API-45 持ち物を重ねてグループにする（D-111）。重ねられた未分類の持ち物の名前でグループを作って名前付きグループの最後に置き、
-     * 重ねた持ち物をその中へ移す。重ねられた持ち物は見出しに変わるので一時削除し（D-35）、戻す候補にはしない。
-     *
-     * @return array{group: PackingListGroup, item: PackingListItem}
-     */
-    public function createFromItem(PackingListItem $base, int $itemId): array
-    {
-        return DB::transaction(function () use ($base, $itemId) {
-            $locked = PackingList::whereKey($base->packing_list_id)->lockForUpdate()->firstOrFail();
-
-            // 同時に削除・グループにされていたら存在しない持ち物と同じ404にし、グループを二重に作らない
-            $target = $locked->items()->whereKey($base->id)->first()
-                ?? throw (new ModelNotFoundException)->setModel(PackingListItem::class);
-
-            // V-24：重ねた持ち物は、同じリストの削除していない別の持ち物だけ
-            $moved = $itemId === $target->id ? null : $locked->items()->whereKey($itemId)->first();
-            if ($moved === null) {
-                throw ValidationException::withMessages([
-                    'item_id' => [__('validation.group_from_item.item')],
-                ]);
-            }
-
-            // D-111：グループの中にグループは作れないので、重ねられるのは未分類の持ち物だけ。
-            // 画面は未分類の持ち物にだけ重ねさせるので、ここに来るのは別の端末で移した後。読み直しを案内する
-            if ($target->group_id !== null) {
-                throw ValidationException::withMessages([
-                    '_form' => [__('validation.grouping.reload')],
-                ]);
-            }
-
-            $this->ensureGroupCanBeNamed($locked, $target->name);
-
-            // 未分類のすぐ上（名前付きグループの最後）に置く。sort_order は0から（API-30・36 と同じ）
-            $group = $locked->groups()->create([
-                'name' => $target->name,
-                'sort_order' => (int) ($locked->groups()->max('sort_order') ?? -1) + 1,
-            ]);
-
-            // group_id は Fillable に入れていないので、クエリで直接変える。全体の順番とチェックは変えない（D-60）
-            $locked->items()->whereKey($moved->id)->update(['group_id' => $group->id]);
-            $target->delete();
-
-            // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
-            $locked->increment('grouping_revision');
-
-            return ['group' => $group->refresh(), 'item' => $moved->refresh()];
-        });
-    }
-
-    /**
-     * API-64 重ねてグループにしたのを元に戻す（D-123）。できたグループをなくし、見出しに変わった持ち物を戻し、
-     * 重ねた持ち物を元の所属へ戻す。重ねたときに全体の順番は変えていないので、2つとも元の場所に並ぶ。
-     * 戻すのは、重ねた直後のままのときだけ。その間にリストが変わっていたら、何も変えずに読み直しを案内する。
-     *
-     * @return array{restored: PackingListItem, item: PackingListItem}
-     */
-    public function undoCreateFromItem(PackingListItem $base, int $groupId, int $itemId, ?int $previousGroupId): array
-    {
-        return DB::transaction(function () use ($base, $groupId, $itemId, $previousGroupId) {
-            $locked = PackingList::whereKey($base->packing_list_id)->lockForUpdate()->firstOrFail();
-
-            // ロックした後で読み直す。この間に完全に削除されていたら404
-            $target = $locked->items()->withTrashed()->whereKey($base->id)->first()
-                ?? throw (new ModelNotFoundException)->setModel(PackingListItem::class);
-            $group = $locked->groups()->whereKey($groupId)->first();
-            $moved = $locked->items()->whereKey($itemId)->first();
-
-            // V-30：見出しに変わった持ち物が削除済みのまま・その名前のグループがある・中は重ねた持ち物だけ・
-            // 元のグループが今もある、のすべてがそろうときだけ戻す。応答が届かずに送り直したとき（すでに戻っている）もここで止まる
-            $previousExists = $previousGroupId === null
-                || ($previousGroupId !== $groupId && $locked->groups()->whereKey($previousGroupId)->exists());
-            $untouched = $target->trashed()
-                && $group !== null
-                && $group->name === $target->name
-                && $moved !== null
-                && $moved->group_id === $group->id
-                && $previousExists
-                && ! $locked->items()->where('group_id', $group->id)->whereKeyNot($moved->id)->exists();
-            if (! $untouched) {
-                throw ValidationException::withMessages([
-                    '_form' => [__('validation.group_from_item.undo')],
-                ]);
-            }
-
-            // D-97：持ち物が1件戻るので安全上限を確かめる。重ねる前の件数に戻るだけなので、1時間の回数には数えない
-            if ($locked->items()->count() + 1 > PackingListItem::MAX_PER_LIST) {
-                throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');
-            }
-
-            // group_id は Fillable に入れていないので、クエリで直接変える。全体の順番とチェックは変えない（D-60）
-            $locked->items()->whereKey($moved->id)->update(['group_id' => $previousGroupId]);
-            if ($previousGroupId !== null) {
-                // D-106：持ち物が戻ったグループに、空だったときのチェックを残さない
-                $locked->groups()->whereKey($previousGroupId)->update(['is_checked' => false]);
-            }
-            $group->delete();
-
-            // D-31：番号が残っていれば元の位置。重ねた後に並べ替えて番号が空になっていれば一番下
-            if ($target->sort_order === null) {
-                $target->sort_order = (int) $locked->items()->max('sort_order') + 1;
-            }
-            $target->restore();
-
-            // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
-            $locked->increment('grouping_revision');
-
-            return ['restored' => $target->refresh(), 'item' => $moved->refresh()];
-        });
-    }
-
-    /**
      * API-75 項目をグループにする（D-166）。SC-07 の項目の「…」の「グループにする」から呼ぶ。
-     * その項目の名前で空のグループを作り、項目は見出しに変わるので一時削除する（API-45 と同じく、戻す候補にはしない）。
+     * その項目の名前で空のグループを作り、項目は見出しに変わるので一時削除する（戻す候補にはしない）。
      * グループの中の項目ならそのグループのすぐ下、グループに入っていない項目なら名前付きグループの最後に置く。
      * ほかの項目の所属・順番は変えない（中へ入れるのは利用者が長押しで行う）。
      */
@@ -543,7 +432,7 @@ class GroupingService
     }
 
     /**
-     * 項目の名前でグループを作れるか（API-45・75）。持ち物名とグループ名は同じ1〜100文字・改行なしなので（D-57）、
+     * 項目の名前でグループを作れるか（API-75）。持ち物名とグループ名は同じ1〜100文字・改行なしなので（D-57）、
      * 予約名・同名・件数だけを確かめる。同名は照合順序に頼らず、PHP で完全一致を比べる（API-44 と同じ）
      */
     private function ensureGroupCanBeNamed(PackingList $locked, string $name): void
