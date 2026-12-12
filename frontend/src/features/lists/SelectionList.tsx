@@ -46,7 +46,7 @@ export function SelectionList({
                 disabled={disabled || byGroup}
                 onClick={() => onToggleItem(item.id)}
                 // D-126：コンパクト表示では、選ぶ前の行（ItemRow）と同じ高さ・文字に詰める
-                className="flex min-h-11 w-full items-center gap-2 text-left disabled:cursor-default large:min-h-13 xlarge:min-h-15"
+                className="flex min-h-12 w-full items-center gap-2 py-0.5 text-left disabled:cursor-default large:min-h-14 xlarge:min-h-16"
               >
                 <SelectMark selected={selected} />
                 <span className="min-w-0 flex-1 wrap-break-word large:text-lg xlarge:text-xl">

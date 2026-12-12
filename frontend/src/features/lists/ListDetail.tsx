@@ -2422,7 +2422,7 @@ export function ListDetail({
                     // 縁取りは ring にして、元の行と高さを変えない（D-98）
                     <div
                       aria-hidden="true"
-                      className="flex min-h-11 items-center gap-2 rounded-lg bg-background pl-1.5 shadow-md ring-1 ring-line large:min-h-13 xlarge:min-h-15"
+                      className="flex min-h-12 items-center gap-2 rounded-lg bg-background py-0.5 pl-1.5 shadow-md ring-1 ring-line large:min-h-14 xlarge:min-h-16"
                     >
                       <input
                         type="checkbox"

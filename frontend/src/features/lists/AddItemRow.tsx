@@ -467,7 +467,7 @@ export function AddItemRow({
           type="button"
           onClick={openFromTap}
           aria-label="項目を追加"
-          className="block min-h-11 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand large:min-h-13 xlarge:min-h-15"
+          className="block min-h-12 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand large:min-h-14 xlarge:min-h-16"
         />
         {bottomRow}
       </div>
@@ -492,10 +492,10 @@ export function AddItemRow({
           Enter、または入力欄の外を押すと保存します。空のままEnterかEscで閉じます。メモは任意で、名前と一緒に保存します。
         </p>
         {/* SC-07-13（利用者の指示）：入力前も、ほかの持ち物の行と同じ高さ（「…」ボタンと同じ高さ）にする */}
-        {/* D-135・D-153：文字の大きさに合わせ、持ち物の行と同じ高さ・文字にする（小は44px・16px、中は52px・18px、
-          大は60px・20px） */}
+        {/* D-135・D-153：文字の大きさに合わせ、持ち物の行と同じ高さ・文字にする（小は48px・16px、中は56px・18px、
+          大は64px・20px。行は「…」の高さに上下2pxずつ足す、D-219） */}
         {/* D-142：名前の欄は長い名前も折り返して縦に伸びるので、チェック欄は名前の1行目の高さにそろえる */}
-        <div className="flex items-start gap-2">
+        <div className="flex items-start gap-2 pt-0.5">
           <span className={FIRST_LINE}>
             <input
               type="checkbox"
@@ -576,7 +576,7 @@ export function AddItemRow({
         )}
         {/* D-141：名前の下に「メモを追加」。名前と左端をそろえ、入力している間だけ枠を出す（名前の欄と同じ）。
             Enter は改行で、登録は名前の欄の Enter か、2つの欄の外を押したとき */}
-        <div className="pb-1.5 pl-7 large:pl-8 xlarge:pl-9">
+        <div className="pb-2 pl-7 large:pl-8 xlarge:pl-9">
           <label htmlFor={memoId} className="sr-only">
             メモ
           </label>
