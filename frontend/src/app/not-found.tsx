@@ -1,13 +1,15 @@
 import { AppLink } from "@/components/AppLink";
 import { Icon } from "@/components/Icon";
 import { LastScreenFallback } from "@/components/LastScreenFallback";
-import { optionalUser } from "@/features/auth/optionalUser";
+import { getAuthToken } from "@/lib/api/authCookie";
 
 // 02_画面配置 共通9：存在しないURLと、読み込みで404になったときの表示。
 // 止めたリンク（D-114）や削除・非公開のリストから来た人も、次に行ける所へ進めるようにする
 export default async function NotFound() {
-  // D-80：ログイン前の人は本人情報を読まない。ログイン中なら自分のリストへ戻れるようにする
-  const user = await optionalUser();
+  // D-214：ログイン中かは Cookie があるかだけで見分け、本人の情報（API-04）を読まない。
+  // この画面はどのページを描くときにも一緒に作られ、読むとページを開くたびに Laravel へ1回余分に送るため。
+  // 期限切れの Cookie でも「自分のリストへ」が出て、押すとログイン（SC-02）へ移る
+  const loggedIn = Boolean(await getAuthToken());
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 py-12 text-center">
@@ -26,7 +28,7 @@ export default async function NotFound() {
         </p>
       </div>
       <div className="flex w-full max-w-xs flex-col gap-3">
-        {user ? (
+        {loggedIn ? (
           <AppLink href="/lists" prefetch={false} className="btn-primary">
             自分のリストへ
           </AppLink>
