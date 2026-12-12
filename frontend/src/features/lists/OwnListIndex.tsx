@@ -4,6 +4,7 @@ import {
   closestCenter,
   DndContext,
   type Announcements,
+  type CollisionDetection,
   type DragEndEvent,
 } from "@dnd-kit/core";
 import {
@@ -164,6 +165,30 @@ function arrange<T extends SortableCard>(
   );
 }
 
+// D-218：ピン留め・外すの操作。gen は操作の番号（arrangeCount）で、これより前に読んだ一覧にだけ重ねる
+type PinChange = { pinned: boolean; gen: number };
+
+/**
+ * D-218：保存を待たずに、ピン留めの操作をまだ反映していない一覧（その操作より前に読んだもの）に重ね、先頭へ並べ直す。
+ */
+function withPinChanges(
+  lists: PackingListSummary[],
+  changes: ReadonlyMap<number, PinChange>,
+  sourceGen: number,
+  sort: ListSort,
+): PackingListSummary[] {
+  if (changes.size === 0) return lists;
+  let changed = false;
+  const result = lists.map((list) => {
+    const change = changes.get(list.id);
+    if (!change || change.gen <= sourceGen || list.is_pinned === change.pinned)
+      return list;
+    changed = true;
+    return { ...list, is_pinned: change.pinned };
+  });
+  return changed ? sortLists(result, sort) : lists;
+}
+
 type Props = {
   lists: PackingListSummary[];
   // D-170：本人が選んでいる並び順（API-05 の meta）。lists はこの順で届く
@@ -269,7 +294,16 @@ export function OwnListIndex({
     const ordered = arranged ? arrange(sourceLists, arranged) : sourceLists;
     return reused ? withSeenLists(ordered, listSort, sourceRevision) : ordered;
   }, [arranged, sourceLists, reused, listSort, sourceRevision]);
-  const lists = reused ? seenLists.map(withRememberedPublication) : seenLists;
+  // D-218：ピン留め・外すを押した後、保存が終わる前に読んだ一覧にも、押した状態を重ねる
+  const [pinChanges, setPinChanges] = useState<ReadonlyMap<number, PinChange>>(
+    () => new Map(),
+  );
+  const lists = withPinChanges(
+    reused ? seenLists.map(withRememberedPublication) : seenLists,
+    pinChanges,
+    sourceGen,
+    listSort,
+  );
   const arrangedViews =
     viewArrangement && viewArrangement.gen > sourceGen ? viewArrangement : null;
   const combinedViews = arrangedViews
@@ -514,6 +548,42 @@ export function OwnListIndex({
     });
   }
 
+  // D-218：ピン留め・外すを押したら、すぐ先頭（外したら選んだ並び順の位置）へ動かし、裏で保存する（API-86・87）。
+  // 並び順の保存と同じ列で順に送る。保存できなかったら押す前の状態に戻して理由を出す（自動では送り直さない、D-146 と同じ）
+  function handlePinChange(list: PackingListSummary, pinned: boolean) {
+    setSwipeOpenId(null);
+    setSortError(null);
+    const gen = ++arrangeCount.current;
+    const before = pinChanges.get(list.id);
+    setPinChanges((current) => new Map(current).set(list.id, { pinned, gen }));
+    saveQueue.current = saveQueue.current.then(async () => {
+      try {
+        await clientApi<void>(`/lists/${list.id}/pin`, {
+          method: pinned ? "PUT" : "DELETE",
+        });
+        // 共通4：保存できてから知らせる
+        setNotice(pinned ? "ピン留めしました。" : "ピン留めを外しました。");
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        // 後に同じリストをもう一度押していれば、そちらを残す
+        setPinChanges((current) => {
+          if (current.get(list.id)?.gen !== gen) return current;
+          const next = new Map(current);
+          if (before) next.set(list.id, before);
+          else next.delete(list.id);
+          return next;
+        });
+        // 共通9：ほかの画面で削除された・メンバーから外されていたら、一覧から外して読み直す（D-43）
+        if (failure instanceof ApiError && failure.status === 404) {
+          setRemovedIds((current) => new Set(current).add(list.id));
+          refreshAfterSaves();
+          return;
+        }
+        setSortError(NETWORK_ERROR_MESSAGE);
+      }
+    });
+  }
+
   // SC-05-11・D-170：並び順を選んだら、すぐ並べ直す（API-77）
   function handleSortChange(next: ListSort) {
     setSwipeOpenId(null);
@@ -534,6 +604,8 @@ export function OwnListIndex({
     const from = results.findIndex((list) => list.id === active.id);
     const to = results.findIndex((list) => list.id === over.id);
     if (from < 0 || to < 0) return;
+    // D-218：ピン留めしたリストとほかのリストの境はまたがない（下の collisionDetection で起きないようにしてある）
+    if (results[from].is_pinned !== results[to].is_pinned) return;
     const ordered = withPositions(
       placeReordered(shownLists, arrayMove(results, from, to)),
     );
@@ -571,6 +643,20 @@ export function OwnListIndex({
 
   // D-170：並べ替えられるのは手動で並べ替えのときだけ。絞り込んで1件だけのときは、動かす先がない
   const sortable = listSort === "custom" && results.length >= 2;
+  // D-218：手動で並べ替えでは、ピン留めしたリストの中・ほかのリストの中でそれぞれ並べ替え、境をまたいで動かさない。
+  // 動かしているカードと同じ側のカードだけを入る先の候補にし、反対側のカードはずらさない
+  const pinnedIds = new Set(
+    results.filter((list) => list.is_pinned).map((list) => list.id),
+  );
+  const collisionDetection: CollisionDetection = (args) =>
+    closestCenter({
+      ...args,
+      droppableContainers: args.droppableContainers.filter(
+        (container) =>
+          pinnedIds.has(Number(container.id)) ===
+          pinnedIds.has(Number(args.active.id)),
+      ),
+    });
   // D-171：まとめ表示のカードも同じ決まり
   const viewSortable = combinedViewSort === "custom" && shownViews.length >= 2;
   const viewSortMenu =
@@ -615,7 +701,7 @@ export function OwnListIndex({
       <DndContext
         id={dndId}
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={collisionDetection}
         modifiers={DRAG_MODIFIERS}
         accessibility={{
           announcements: sortAnnouncements(
@@ -644,6 +730,7 @@ export function OwnListIndex({
                 }
                 onRemoved={(reason) => handleRemoved(list.id, index, reason)}
                 onDuplicated={handleDuplicated}
+                onPinChange={(pinned) => handlePinChange(list, pinned)}
                 combineChoices={combineChoices}
                 combinedLimitReached={combinedLimitReached}
                 sortable={sortable}

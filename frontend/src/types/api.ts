@@ -58,6 +58,8 @@ export type PackingListSummary = {
   created_at: string;
   // D-170：「手動で並べ替え」での本人の位置（上から0〜）。まだ並べていなければ null（一覧の一番上に出す）
   sort_order: number | null;
+  // D-218：本人がピン留めしているか（人ごと）。ピン留めしたリストは、並び順にかかわらず一覧の先頭にまとめる
+  is_pinned: boolean;
 };
 
 // D-170：自分のリスト一覧の並び順（users.list_sort）。初めは更新が新しい順（D-24）

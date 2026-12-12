@@ -7,7 +7,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * API-05 自分のリスト一覧の1行（D-63）。category と items_count・unchecked_items_count（D-187）・members_count と、
- * 自分で並べた順の位置（inIndexOrder の sort_order、D-170）を読み込んでから使う。
+ * 自分で並べた順の位置（inIndexOrder の sort_order、D-170）・ピン留め（is_pinned、D-218）を読み込んでから使う。
  */
 class PackingListSummaryResource extends JsonResource
 {
@@ -45,6 +45,8 @@ class PackingListSummaryResource extends JsonResource
             // D-170：「自分で並べた順」での本人の位置（上から0〜）。まだ並べていなければ null。
             // 並び順を切り替えた瞬間に、画面だけで並べ直せるように返す
             'sort_order' => $this->sort_order,
+            // D-218：本人がピン留めしているか（人ごと。ほかのメンバーのピン留めは返さない）。一覧の先頭にまとめ、印を出す
+            'is_pinned' => (bool) $this->is_pinned,
         ];
     }
 }

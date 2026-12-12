@@ -100,6 +100,16 @@ class PackingList extends Model
     }
 
     /**
+     * D-218：このリストをピン留めした人（人ごと）。一覧では本人の行だけを見る。
+     *
+     * @return HasMany<PackingListPin, $this>
+     */
+    public function pins(): HasMany
+    {
+        return $this->hasMany(PackingListPin::class);
+    }
+
+    /**
      * D-136：公開用の写し。公開中のリストだけにある。
      *
      * @return HasOne<PublicList, $this>
@@ -143,6 +153,8 @@ class PackingList extends Model
     /**
      * D-170：自分のリスト一覧（API-05）の並び順にする。「自分で並べた順」の位置（sort_order）も一緒に読み、
      * まだ並べていないリストは null にする。
+     * D-218：本人がピン留めしたリスト（is_pinned）は、並び順にかかわらず先頭にまとめる。
+     * ピン留めしたリストどうし・ほかのリストどうしは、選んだ並び順のまま。
      *
      * @param  Builder<$this>  $query
      */
@@ -150,7 +162,9 @@ class PackingList extends Model
     {
         $query->addSelect(['sort_order' => PackingListSortOrder::select('sort_order')
             ->whereColumn('packing_list_id', 'packing_lists.id')
-            ->where('user_id', $user->id)]);
+            ->where('user_id', $user->id)])
+            ->withExists(['pins as is_pinned' => fn (Builder $pins) => $pins->where('user_id', $user->id)])
+            ->orderByDesc('is_pinned');
 
         match ($sort) {
             // D-24：同じ日時なら新しく作った順。古い順はその逆
