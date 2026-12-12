@@ -171,13 +171,10 @@ export function PastePreviewList({
     setActiveId(active.id);
   }
 
-  // 別のグループ（未分類も）へ入った時点で、その中へ移す。同じグループの中は、周りの行をずらして見せる
+  // 別のグループ（未分類も）へ入った時点で、その中へ移す。同じグループの中は、周りの行をずらして見せる。
+  // D-217：項目のない未分類も、入った時点で移す（SC-07 と同じ）。置き場所の文は消え、その場所が行のすき間になる
   function handleDragOver({ active, over }: DragOverEvent) {
     if (isSectionId(active.id) || !over || over.id === active.id) return;
-    // 項目のない未分類（置き場所の枠）の上では、まだ移さない。枠に色を付けるだけにして、離したときに移す。
-    // 入った時点で移すと、枠の上に行が入って「枠に入れたいのに、その上に追加される」ように見えた（利用者の報告）。
-    // 枠を消して入れ替えると、境目で枠が消えたり出たりしてガタガタに見えた（同じく利用者の報告）
-    if (over.id === sectionId(null)) return;
     const itemId = Number(active.id);
     const dragged = active.rect.current.translated;
     onChange((current) => {
@@ -226,7 +223,7 @@ export function PastePreviewList({
       }
       return;
     }
-    // 置き場所の枠の上で離した。ここで未分類へ移し、上へ詰まる「未分類」の字は滑らせる
+    // 入った時点の移しより先に、項目のない未分類の上で離した。ここで未分類へ移し、上へ詰まる「未分類」の字は滑らせる
     if (over.id === sectionId(null)) {
       const itemId = Number(active.id);
       slideNextChange(itemKey(itemId));
@@ -461,15 +458,11 @@ export function PastePreviewList({
         </SortableContext>
         <UngroupedArea
           ids={draft.ungrouped.map((item) => item.id)}
-          // グループがあるときだけ「未分類」と出す。空でも置き場所をいつも出す
+          // グループがあるときだけ「未分類」と出す。空なら置き場所の文を出す
           // （動かし始めてから出すと、ダイアログが伸びて真ん中に置き直され、行がずれて見えるため。利用者の報告）。
-          // 動かしている間は、未分類にほかの項目がなければ出したままにする（境目で消えたり出たりすると、
-          // ガタガタに見える。利用者の報告）。未分類のただ1つの項目を動かし始めたときも、その下に出す
+          // D-217：動かしている項目が入ったら文を消し、その場所を行のすき間にする（文と行は同じ高さ）
           label={hasGroups}
-          placeholder={
-            hasGroups && draft.ungrouped.every((item) => item.id === activeId)
-          }
-          dragging={draggingItem !== null}
+          placeholder={hasGroups && draft.ungrouped.length === 0}
         >
           {draft.ungrouped.map((item) => renderItem(item, null))}
         </UngroupedArea>
@@ -643,8 +636,7 @@ function PreviewGroupSection({
 
 // 項目を動かしている間に並びが変わったら（別の区切りへ移った）、全部の行と区切りの位置を測り直す。
 // dnd-kit が測り直すのは、項目が出入りした区切りの行と、大きさが変わった区切りだけ。間にあって位置だけがずれた
-// グループは古い位置のまま判定される。動かし始めにも測る（未分類のただ1つの項目を動かし始めると、置き場所が出て
-// 未分類の欄が伸びる。動かし始める前に測った大きさのままでは、伸びた所に置けない）
+// グループは古い位置のまま判定される。動かし始めにも測る。
 function MeasureOnRegroup({
   draft,
   dragging,
@@ -670,26 +662,22 @@ function UngroupedArea({
   ids,
   label,
   placeholder,
-  dragging,
   children,
 }: {
   ids: number[];
   label: boolean;
   placeholder: boolean;
-  dragging: boolean;
   children: ReactNode;
 }) {
-  // isOver になるのは、項目のない未分類の上へ項目を動かしているときだけ（detectPreviewSortTarget）
-  const { setNodeRef, isOver } = useDroppable({
+  const { setNodeRef } = useDroppable({
     id: sectionId(null),
     data: { groupId: null },
   });
-  const dropHint = placeholder && dragging;
   return (
     <section
       ref={setNodeRef}
       aria-label="未分類の項目"
-      // 一覧の残りの高さまで広げ、置き場所の枠より下の空いた所で離しても未分類に入るようにする
+      // 一覧の残りの高さまで広げ、置き場所の文より下の空いた所へ動かしても未分類に入るようにする
       className="flex grow flex-col pt-1"
     >
       {label && (
@@ -706,11 +694,10 @@ function UngroupedArea({
       </SortableContext>
       {placeholder && (
         // 項目の行（44px＋下の線1px）と同じ高さにし、項目と入れ替わっても一覧の高さを変えない。
-        // 動かしている間は緑の点線にし、ここへ置ける所まで動かしたら薄い緑で塗る（離すとここへ入る）。文と大きさは変えない
+        // D-217：枠や色は付けない（入る場所は、ほかと同じく行のすき間で示す、D-216）
         <p
           data-slide-key="ungrouped-placeholder"
-          data-drop-ready={isOver || undefined}
-          className={`mx-1 flex min-h-11.25 items-center rounded-lg border-2 border-dashed px-3 text-sm ${isOver ? "border-brand bg-brand-soft/70 text-foreground" : dropHint ? "border-brand/60 text-muted" : "border-line text-faint"}`}
+          className="flex min-h-11.25 items-center px-3 text-sm text-faint"
         >
           ここに置くと未分類になります
         </p>
