@@ -295,7 +295,6 @@ export function ListDetail({
   // グループの見出しを動かしている間は DragOverlay を置かない（SC-09 と同じ）。置いたままだと、
   // 離したときの動きの間だけ元のグループが透明になり、一度消えてから移動先に出る（利用者の指示）
   const [draggingGroup, setDraggingGroup] = useState(false);
-  const [itemDropAllowed, setItemDropAllowed] = useState(false);
   const [itemPreview, setItemPreview] = useState<ItemDragPreview | null>(null);
   const itemPreviewRef = useRef<ItemDragPreview | null>(null);
   // F-35：リスト名・説明・カテゴリーは、共同編集の所有者が変えるとメンバーの画面でも変わるので、状態として持つ
@@ -1041,7 +1040,6 @@ export function ListDetail({
       return;
     }
     setDraggingItemId(Number(active.id));
-    setItemDropAllowed(true);
   }
 
   // F-24・D-98：別グループへ入った時点で空行を移し、その中では通常の並べ替えで周りをずらす。
@@ -1056,8 +1054,6 @@ export function ListDetail({
           ? activeItem.group_id
           : targetGroupOf(over)
         : undefined;
-    // 保存に使う移動先の判定を、そのまま点線枠の表示にも使う。
-    setItemDropAllowed(to !== undefined);
     if (!over || !activeItem) return;
     if (to === undefined || to === activeItem.group_id) return;
 
@@ -1084,7 +1080,6 @@ export function ListDetail({
   }
 
   function clearDragState() {
-    setItemDropAllowed(false);
     itemPreviewRef.current = null;
     setItemPreview(null);
     setDraggingItemId(null);
@@ -1482,7 +1477,6 @@ export function ListDetail({
                     : "top"
                   : undefined
               }
-              dropAllowed={itemDropAllowed}
               {...swipeProps(`item-${item.id}`)}
             />
           ))}

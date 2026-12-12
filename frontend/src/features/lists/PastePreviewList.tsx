@@ -32,7 +32,6 @@ import { LimitedInput } from "@/components/LimitedInput";
 import { RowMenu, type RowMenuItem } from "@/components/RowMenu";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { validateGroupName } from "@/features/grouping/validation";
-import { DragInsertionMark } from "./dragMarks";
 import {
   detectPreviewSortTarget,
   groupIdOfSection,
@@ -110,7 +109,7 @@ type Props = {
  * SC-07-26・D-165（利用者が案から選んだ）：まとめて追加のプレビュー。SC-07 と同じく、グループが上・未分類が下。
  * SC-07 と同じように、行を長押し（パソコンは押したまま動かす）で並べ替え・別のグループへ移し、見出しを動かすとグループごと動く。
  * D-168（利用者の指示）：SC-07 と同じ操作感にする。行の「…」は SC-07 と同じメニュー（components/RowMenu）、
- * スマホの左スワイプで削除（SwipeDeleteRow）、ドラッグ中の印（dragMarks）も SC-07 と共通の部品を使う
+ * スマホの左スワイプで削除（SwipeDeleteRow）も SC-07 と共通の部品を使う。動かしている行の元の場所は、SC-07 と同じく空のすき間だけにする（D-216）
  */
 export function PastePreviewList({
   draft,
@@ -761,7 +760,6 @@ function PreviewItemRow({
     transform,
     transition,
     isDragging,
-    over,
   } = useSortable({
     id: item.id,
     data: { groupId },
@@ -788,11 +786,8 @@ function PreviewItemRow({
       data-slide-key={itemKey(item.id)}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       // 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる
-      className="relative flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      className={`relative flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${isDragging ? "opacity-0" : ""}`}
     >
-      {/* 動かしている行の元の場所は、緑の点線の枠で収まる場所を示す（SC-07 と同じ）。
-          置き場所の枠の上にあるときは、離すと枠へ入るので、元の場所の印は出さない */}
-      {isDragging && over?.id !== sectionId(null) && <DragInsertionMark />}
       {/* D-168：SC-07 と同じく、左にスワイプすると赤い「削除」。名前の入力中・メニューを開いている間・ドラッグ中は横に引かない。
           D-190：指の端末では「…」を出さず、「…」の操作も同じスワイプに並べる */}
       <SwipeDeleteRow
