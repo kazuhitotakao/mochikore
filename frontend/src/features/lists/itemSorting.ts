@@ -75,7 +75,7 @@ const BOUNDARY_MARGIN = 12;
  * - 区切りに見えている項目がなければ（空のグループ・全部チェック済みで隠している未分類）、区切りそのものを相手にする。
  * stayInList（まとめて追加のプレビュー）：浮かせた行を一覧の枠の中に留めている（restrictToScrollArea）ので、
  * 指が一覧の上下の外まで出ている間は、留まっている行の真ん中を指の位置として扱い、上下の端の余白も端の区切りとして扱う
- * （いちばん下の置き場所の枠より少し下で離しても、枠に入る）。
+ * （いちばん下の未分類より少し下へ動かしても、未分類に入る）。
  */
 function detectItemTarget(
   args: Parameters<CollisionDetection>[0],
@@ -222,8 +222,7 @@ export const detectSortTarget: CollisionDetection = (args) =>
 
 /**
  * まとめて追加のプレビュー（SC-07-26、D-165・D-168）の相手。SC-07 と同じ判定で、浮かせた行を一覧の枠の中に留めている分だけ違う
- * （detectItemTarget の stayInList）。項目のない未分類（置き場所の枠）は、未分類の区切りそのものが相手になる。
- * 呼ぶ側は、その上では移さず、離したときに移す。
+ * （detectItemTarget の stayInList）。項目のない未分類は、未分類の区切りそのものが相手になり、呼ぶ側は入った時点で移す（D-217）。
  */
 export const detectPreviewSortTarget: CollisionDetection = (args) =>
   detectWithoutPointer(args) ??
