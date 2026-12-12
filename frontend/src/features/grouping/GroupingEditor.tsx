@@ -1363,9 +1363,12 @@ export function GroupingEditor({
           {!draggingGroup && (
             <DragOverlay>
               {draggingItem ? (
-                // 件数を添えても名前が折り返さないよう、元の持ち物の幅より広がってよい（画面の幅まで）
-                <span className="flex w-max max-w-[calc(100vw-2.5rem)] cursor-grabbing items-center gap-2 rounded-full border border-brand bg-background px-4 py-2 shadow-md">
-                  {draggingItem.name}
+                // 件数を添えても名前が折り返さないよう、元の持ち物の幅より広がってよい（画面の幅まで）。
+                // 角の丸みは持ち物と同じく一定にし、画面の幅で折り返す長い名前も枠の中に収める
+                <span className="flex w-max max-w-[calc(100vw-2.5rem)] cursor-grabbing items-center gap-2 rounded-3xl border border-brand bg-background px-4 py-2 shadow-md">
+                  <span className="min-w-0 wrap-break-word">
+                    {draggingItem.name}
+                  </span>
                   {/* D-112：選んだ持ち物をまとめて動かすときは、何件動くかを添える */}
                   {draggingSelection && selectedIds.size > 1 && (
                     <span className="shrink-0 rounded-full bg-brand px-2 text-sm text-white">
@@ -1986,7 +1989,7 @@ function ChipGapMark({ label }: { label: string }) {
       {...{ [CHIP_GAP_ATTR]: "" }}
       className="min-w-0 max-w-full"
     >
-      <span className="block max-w-full rounded-full border-2 border-dashed border-brand/60 bg-brand-soft/70 px-[15px] py-[7px] wrap-break-word text-transparent select-none">
+      <span className="block max-w-full rounded-3xl border-2 border-dashed border-brand/60 bg-brand-soft/70 px-[15px] py-[7px] wrap-break-word text-transparent select-none">
         {label}
       </span>
     </li>
@@ -2037,7 +2040,8 @@ function ItemChip({
         onClick={onSelect}
         data-item-chip={item.id}
         disabled={disabled}
-        className={`relative max-w-full cursor-grab touch-manipulation rounded-full border px-4 py-2 text-left wrap-break-word hover:border-brand select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${
+        // 角の丸みは一定（1行なら両端が丸い形のまま）。完全な丸（rounded-full）だと、名前が2行以上のときに楕円になり、角から文字がはみ出す
+        className={`relative max-w-full cursor-grab touch-manipulation rounded-3xl border px-4 py-2 text-left wrap-break-word hover:border-brand select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${
           selected
             ? "border-brand bg-brand-soft"
             : "border-line-strong bg-background"
