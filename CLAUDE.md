@@ -51,6 +51,7 @@ Codex用のルートの `AGENTS.md` も同じ内容。片方を直したら、�
 | 公開内容 | `public_lists` / `PublicList`（グループは `public_list_groups`、項目は `public_list_items`）。公開した時点の写しと公開専用のIDを持つ。元のリストを編集・削除しても残り、公開した本人が別に削除できる。退会時は残すか削除するかを選ぶ（D-196）。限定公開のリンクは元のリストを見せる |
 | いいね・コピーした人 | `public_list_likes` / `PublicListLike`、`public_list_copies` / `PublicListCopy`。公開内容ごとに1人1行。コピーした人は一度でもコピーした人で、コピーを消しても減らない。誰がしたかは見せない（D-203） |
 | 一覧の並び順 | `users.list_sort`（値は `App\Enums\ListSort`）。自分のリスト一覧（SC-05）の並び順で、アカウントに覚える。「手動で並べ替え」（`custom`）の位置は `packing_list_sort_orders` / `PackingListSortOrder` に人ごとに持つ。参加しているリストを並べても、ほかのメンバーの一覧は変えない（D-170）。まとめ表示のカードの並び順は `users.combined_view_sort`（値は同じ）で別に選び、手動の位置は `combined_views.sort_order` に持つ（本人だけのものなので別の表にしない、D-171） |
+| ピン留め | `packing_list_pins` / `PackingListPin`。自分のリスト一覧（SC-05）で先頭に並べるリスト。人ごとに持ち、参加しているリストをピン留めしても、ほかのメンバーの一覧は変えない。まとめ表示のカードにはない（D-218） |
 
 カテゴリーとグループは別物。混同しない。テーブル・カラム名は設計書のとおりにする。
 
