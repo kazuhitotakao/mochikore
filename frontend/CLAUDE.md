@@ -48,6 +48,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - データを変える通信は `clientApi` が数えている（送信中は読み直しを待たせ、`X-Socket-ID` を添えて自分を配信先から外す）。データを変えない POST だけ `mutates: false` を付ける。画面から `fetch` を直接呼ぶと数えられないので、必ず `clientApi` を通す。
 - Cookie がないときは API-04 を呼ばず、ログイン前として表示する（D-80）。
 - Cookie は `mochikore_token`。HttpOnly・SameSite=Lax・Path=/・期限はログインから1年。Secure は本番だけ有効にする（08_認証と構成、D-78）。
+- ほかに置く Cookie は、ホーム画面から閉じて開き直したときにサーバーが移す先の `mochikore_resume`（最後の画面の URL だけ。`lib/lastScreen.ts`、D-220）だけ。名前などの中身は入れない（画面の作り 4）。
 - 窓口が自分で返すエラー：Origin 不一致は 403 `origin_not_allowed`、許可していないAPIは 404 `not_found`、Laravel へつながらないときは 502 `server_error`（D-76）。
 
 ## 型と項目名

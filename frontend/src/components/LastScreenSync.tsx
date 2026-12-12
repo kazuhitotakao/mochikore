@@ -2,10 +2,12 @@
 
 import { useEffect } from "react";
 import {
+  clearResumeCookie,
   isRestoredScreen,
   isStandalone,
   rememberLastScreen,
   restoredScreen,
+  writeResumeCookie,
 } from "@/lib/lastScreenMemory";
 
 // 中身が届いてから位置を合わせ続ける長さ。届いた後に、たたんだグループ（D-110）などで高さが変わっても追いつくため
@@ -19,20 +21,40 @@ const USER_SCROLL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"];
 /**
  * D-182：ホーム画面から開いているときに、画面を離れる（アプリを閉じる・ほかのアプリへ移る）たびに今の画面と
  * スクロールの位置を覚え、開き直した直後は覚えた位置まで下げる。画面には何も出さない。
- * 開き直した画面へ移るのは <head> の文（lib/lastScreen.ts）。iPhone はアプリを閉じるときに pagehide が来ないことが
- * あるので、見えなくなったとき（visibilitychange）にも覚える。
+ * 開き直した画面へ移るのは、サーバー（D-220、app/lists/(index)/layout.tsx）か <head> の文（lib/lastScreen.ts）。
+ * iPhone はアプリを閉じるときに pagehide が来ないことがあるので、見えなくなったとき（visibilitychange）にも覚える。
  */
 export function LastScreenSync() {
   useEffect(() => {
     if (!isStandalone()) return;
+    // D-220：ページを離れる（アプリの中で読み込み直して移る）ときは、移す先の Cookie を書かない。
+    // 書くと、移った先が一覧のときにサーバーが離れた画面へ戻してしまう。ブラウザによって pagehide と
+    // visibilitychange の順が違うので、pagehide で印を付けて消し、印があれば書かない
+    let leaving = false;
     const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") rememberLastScreen();
+      if (document.visibilityState === "hidden") {
+        rememberLastScreen();
+        if (!leaving) writeResumeCookie();
+      } else {
+        // 閉じずにアプリへ戻ったので、次に一覧を読み込んでも移さない
+        clearResumeCookie();
+      }
+    };
+    const onPageHide = () => {
+      leaving = true;
+      rememberLastScreen();
+      clearResumeCookie();
+    };
+    const onPageShow = () => {
+      leaving = false;
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("pagehide", rememberLastScreen);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("pagehide", rememberLastScreen);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, []);
 
