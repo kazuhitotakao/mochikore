@@ -9,7 +9,7 @@ import { ListCreatedNotice } from "@/features/lists/ListCreatedNotice";
 import { serverApi } from "@/lib/api/server";
 import { realtimeConfig } from "@/lib/realtime/config";
 import { ListDetail } from "@/features/lists/ListDetail";
-import { isShowChecked } from "@/features/lists/showChecked";
+import { isShowChecked, shownGroupIdsFrom } from "@/features/lists/showChecked";
 import type { Category, PackingListDetail } from "@/types/api";
 
 // SC-07 自分のリストの内容（通常画面）
@@ -49,6 +49,8 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
         renderId={renderId}
         categories={categories}
         initialShowChecked={isShowChecked(searchParams.show_checked)}
+        // D-232：見出しの「チェック済みを表示」で出していた繰り返し利用のグループ（SC-06・SC-09 から戻ったときだけ）
+        initialShownGroupIds={shownGroupIdsFrom(searchParams.shown_groups)}
         // SC-07-4・D-73：「…」を「←」と同じ行に置くので、「←」と通知も ListDetail の中に並べる
         backLink={
           <BackLink

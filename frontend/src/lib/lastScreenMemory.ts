@@ -27,6 +27,8 @@ export type LastScreen = {
 const KEPT_PARAMS = new Set([
   "from",
   "show_checked",
+  // D-232：繰り返し利用のグループごとのチェック済みの表示（グループのIDだけ）
+  "shown_groups",
   "category",
   "sort",
   "page",
