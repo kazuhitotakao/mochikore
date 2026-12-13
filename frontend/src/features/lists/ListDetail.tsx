@@ -108,6 +108,10 @@ import { OrganizeItemsLink } from "./OrganizeItemsLink";
 import { SelectionList } from "./SelectionList";
 import { SHOW_CHECKED_PARAM, SHOWN_GROUPS_PARAM } from "./showChecked";
 import { RepeatGroupsToggle } from "./RepeatGroupsToggle";
+import {
+  SAVED_ITEMS_BUTTON_CLASS,
+  SavedItemsButtonLabel,
+} from "./savedItemsButton";
 import { ShowCheckedToggle } from "./ShowCheckedToggle";
 import { TransferItemsDialog, type TransferMode } from "./TransferItemsDialog";
 import {
@@ -239,7 +243,13 @@ export type CombinedFrame = {
   // D-125：分割表示で上下の一方に出しているとき。持ち上げた行を、そのリストのスクロールする範囲の中に留める。
   // 上下の形（見出しの固定・中身のスクロール）は CSS（split:）で決めるので、開いたときから分割表示で描ける
   split: boolean;
+  // D-233：分割表示では「よく使う項目から追加」を画面の下の帯に1つだけ置き、押してから追加するリストを選ぶ。
+  // 帯からこのリストのパネル（SC-08）を開けるよう、リスト名と開く関数を渡す。画面から外れるときは null
+  registerSavedPanel: (listId: number, entry: SavedPanelEntry | null) => void;
 };
+
+// D-233：分割表示の下の帯のメニューに出すリスト名と、そのリストの「よく使う項目から追加」を開く関数
+export type SavedPanelEntry = { title: string; open: () => void };
 
 type Props = {
   list: PackingListDetail;
@@ -429,6 +439,17 @@ export function ListDetail({
   // D-134：スマホで入力している間（キーボードが出ている間）は、画面の下の帯を隠す（SC-07 だけ）。
   // 固定した帯がキーボードの上に浮いて、入力欄や持ち物に重なるのを防ぐ
   const typingOnTouch = useTypingOnTouch(!combined);
+  // D-233：まとめ表示の分割表示の下の帯から、このリストの「よく使う項目から追加」（SC-08）を開けるようにする。
+  // 帯のメニューにはリスト名を出すので、名前が変わったら渡し直す
+  const registerSavedPanel = combined?.registerSavedPanel;
+  useEffect(() => {
+    if (!registerSavedPanel) return;
+    registerSavedPanel(list.id, {
+      title: meta.title,
+      open: () => setPanelOpen(true),
+    });
+    return () => registerSavedPanel(list.id, null);
+  }, [registerSavedPanel, list.id, meta.title]);
   // D-105：左スワイプで「削除」を出している行（持ち物は item-ID、グループは group-ID）。開けるのは1行だけ
   const { setSwipeOpenKey, swipeProps } = useSwipeOpenRow();
   // D-105：見出しを左スワイプして削除しようとしているグループ。確認してから中の持ち物ごと消す
@@ -2102,21 +2123,16 @@ export function ListDetail({
 
   const footerVisible = selecting || notice || reorderError || groupCheckError;
 
-  // SC-07-5・D-134（利用者の指示）：補助の操作なので、ボタンと分かる程度に控えめにする。少し沈んだ地と
-  // 薄い枠の丸い形にし、文字は控えめな色、しおりだけ緑にする。見た目は32pxで、押せる範囲は tap-target で44px。
-  // SC-07 では画面の下の帯の右端、まとめ表示（SC-20）では各リストの下の右端に置く。空のリスト・全部チェック済みでも使える
+  // SC-07-5・D-134：「よく使う項目から追加」（形は savedItemsButton.tsx）。SC-07 では画面の下の帯の右端、
+  // まとめ表示（SC-20）では各リストの下の右端に置く。空のリスト・全部チェック済みでも使える。
+  // D-233：まとめ表示の分割表示では各リストの下に出さず（AddItemRow の split:hidden）、画面の下の帯（CombinedViewDetail）に1つだけ置く
   const savedItemsButton = (
     <button
       type="button"
       onClick={() => setPanelOpen(true)}
-      className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted press hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      className={SAVED_ITEMS_BUTTON_CLASS}
     >
-      {/* Noto Sans JP の文字は行の中央より少し下に描かれるので、アイコンを0.5px下げて文字と中心をそろえる（利用者の指示） */}
-      <Icon
-        name="saved-add"
-        className="size-4 translate-y-[0.5px] text-brand"
-      />
-      よく使う項目から追加
+      <SavedItemsButtonLabel />
     </button>
   );
   // D-134：「選んで削除」などの選ぶ表示の間（SC-07-18）と、スマホで入力している間は出さない
