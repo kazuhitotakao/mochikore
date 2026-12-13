@@ -1,0 +1,194 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { AppLink } from "@/components/AppLink";
+import { openModal } from "@/components/openModal";
+import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
+import { clientApi } from "@/lib/api/client";
+import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { rememberOpeningTitle, type ListStatus } from "@/lib/openingTitle";
+import type { PackingListDetail, PackingListItem } from "@/types/api";
+import { lastSeenList, snapshotKey } from "./listSnapshot";
+
+type Props = {
+  listId: number;
+  title: string;
+  // 押してリストを開くときに、骨組みの見出しへ渡すカードの印（OwnListCard と同じ）
+  listBadges: ListStatus & { category: string };
+  onClose: () => void;
+};
+
+type Section = {
+  key: string;
+  // 未分類は見出しを出さない（SC-07-6 と同じ）
+  name: string | null;
+  items: PackingListItem[];
+};
+
+const bySortOrder = (a: { sort_order: number }, b: { sort_order: number }) =>
+  a.sort_order - b.sort_order;
+
+// SC-07 と同じく、名前付きグループの順に並べ、未分類を最後に置く。チェックしていない項目だけを出す（カードの「n件」と同じ、D-187）
+function uncheckedSections(list: PackingListDetail): Section[] {
+  const unchecked = list.items
+    .filter((item) => !item.is_checked)
+    .sort(bySortOrder);
+  const groups = [...list.groups].sort(bySortOrder);
+  const groupIds = new Set(groups.map((group) => group.id));
+  const sections: Section[] = groups.map((group) => ({
+    key: `group-${group.id}`,
+    name: group.name,
+    items: unchecked.filter((item) => item.group_id === group.id),
+  }));
+  sections.push({
+    key: "loose",
+    name: null,
+    items: unchecked.filter(
+      (item) => item.group_id === null || !groupIds.has(item.group_id),
+    ),
+  });
+  return sections.filter((section) => section.items.length > 0);
+}
+
+/**
+ * SC-05-14・D-222（利用者が案から選んだ）：リストのカードを指で長押ししたときに出す、中身ののぞき見。
+ * チェックしていない項目をグループごとに見るだけで、チェックはできない。押すとリストを開き、外を押すと閉じる。
+ * 中身は API-07 で読む。前に開いたリストなら、覚えている内容（D-148）をすぐ出してから読み直した内容に替える。
+ */
+export function ListPreviewDialog({
+  listId,
+  title,
+  listBadges,
+  onClose,
+}: Props) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const redirectIfAuthError = useAuthErrorRedirect();
+  const [list, setList] = useState<PackingListDetail | null>(
+    () => lastSeenList(snapshotKey(listId)) ?? null,
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    openModal(ref.current);
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    clientApi<PackingListDetail>(`/lists/${listId}`)
+      .then((fresh) => {
+        if (current) setList(fresh);
+      })
+      .catch((failure: unknown) => {
+        if (!current || redirectIfAuthError(failure)) return;
+        // 共通9：ほかの画面で削除された・メンバーから外されたリスト（D-43）
+        setError(
+          failure instanceof ApiError && failure.status === 404
+            ? "このリストは見つかりません。"
+            : NETWORK_ERROR_MESSAGE,
+        );
+      });
+    return () => {
+      current = false;
+    };
+  }, [listId, redirectIfAuthError]);
+
+  const sections = list ? uncheckedSections(list) : [];
+  const href = `/lists/${listId}`;
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      // 外（後ろの暗い所）を押したら閉じる。中のリンクを押したときは、リンクが受ける
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-hidden rounded-2xl bg-background p-0 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
+    >
+      {/* 中身ごと1つのリンクにする（押した所にかかわらずリストを開く）。開いた後に一覧へ戻ったときに残さないよう、先に閉じる */}
+      <AppLink
+        href={href}
+        onClick={() => {
+          rememberOpeningTitle(href, { title, listBadges });
+          onClose();
+        }}
+        data-list-link
+        className="flex min-h-0 flex-col rounded-2xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+      >
+        <h2
+          id={titleId}
+          className="shrink-0 border-b border-line px-5 pt-4 pb-3 text-lg font-bold wrap-break-word"
+        >
+          {title}
+        </h2>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-1 pb-4">
+          {error ? (
+            <p role="alert" className="pt-3 text-danger">
+              {error}
+            </p>
+          ) : !list ? (
+            // D-173：ほかの画面の待ちの線と同じく、待ちが0.3秒を超えたときだけ出す（すぐ届いたときに点滅させない）
+            <div role="status" className="pt-2">
+              <span className="sr-only">読み込み中</span>
+              <div aria-hidden="true" className="loading-rows-late">
+                {[0, 1, 2].map((index) => (
+                  <div key={index} className="flex h-9 items-center gap-2.5">
+                    <span className="size-4 shrink-0 rounded-full border-2 border-line-soft" />
+                    <span
+                      className={`h-3 rounded bg-sunken ${index % 2 === 0 ? "w-3/5" : "w-2/5"}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : sections.length === 0 ? (
+            <p className="pt-3 text-muted">
+              {list.items.length === 0
+                ? "項目はまだありません。"
+                : "すべてチェック済みです。"}
+            </p>
+          ) : (
+            sections.map((section) => (
+              <section
+                key={section.key}
+                className={
+                  section.name === null && sections.length > 1
+                    ? "mt-2 border-t border-line pt-1"
+                    : undefined
+                }
+              >
+                {section.name !== null && (
+                  <h3 className="pt-3 pb-1 text-sm font-bold text-muted wrap-break-word">
+                    {section.name}
+                  </h3>
+                )}
+                <ul>
+                  {section.items.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-start gap-2.5 py-1.5"
+                    >
+                      {/* チェック欄の形（D-192）。押せないので、見た目だけ */}
+                      <span
+                        aria-hidden="true"
+                        className="mt-[0.3em] size-4 shrink-0 rounded-full border-2 border-line-strong"
+                      />
+                      <span className="min-w-0 wrap-break-word">
+                        {item.name}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          )}
+        </div>
+      </AppLink>
+    </dialog>
+  );
+}
