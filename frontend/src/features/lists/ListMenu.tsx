@@ -14,7 +14,11 @@ import {
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon, type IconName } from "@/components/Icon";
 import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
-import { focusReopenedMenu, useInputModality } from "@/components/menuFocus";
+import {
+  focusMenuButton,
+  focusReopenedMenu,
+  useInputModality,
+} from "@/components/menuFocus";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
@@ -212,8 +216,8 @@ export function ListMenu({
     if (confirming !== null || sending || !focusAfterCheckedDelete.current)
       return;
     focusAfterCheckedDelete.current = false;
-    // 子の確認が閉じ、送信中の無効化も外れた後で「…」へ戻す（D-73）。
-    menuContainer.current?.querySelector("button")?.focus();
+    // 子の確認が閉じ、送信中の無効化も外れた後で「…」へ戻す（D-73）。キーボードで操作していたときだけ（D-189）
+    focusMenuButton(menuContainer.current?.querySelector("button"));
   }, [confirming, sending]);
 
   // SC-07-4（利用者の指示）：「…」から開いた確認で「キャンセル」を押したら（Esc・外枠も同じ）、

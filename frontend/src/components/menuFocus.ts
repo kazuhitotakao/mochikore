@@ -46,3 +46,12 @@ export function focusReopenedMenu(
   if (keyboardInput && item) item.focus();
   else menu?.focus({ preventScroll: true });
 }
+
+/**
+ * D-189：「…」から選んだ操作を終えた後（確認で削除した後など）に、「…」のボタンへカーソルを戻すのは、
+ * キーボードで操作していたときだけ。指・マウスでは移さない。Safari ではコードで移すと、指で押しただけでも
+ * 「…」に四角い枠が出て、カーソルが当たったように見えた（利用者の報告。項目を全部削除した後）
+ */
+export function focusMenuButton(button: HTMLElement | null | undefined) {
+  if (keyboardInput) button?.focus();
+}
