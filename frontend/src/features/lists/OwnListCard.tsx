@@ -22,12 +22,13 @@ import { combinedViewPath } from "@/features/combined-views/returnPath";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
-import type { PackingListSummary } from "@/types/api";
+import type { PackingListDetail, PackingListSummary } from "@/types/api";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { DuplicateListDialog } from "./DuplicateListDialog";
 import { editHrefFromIndex } from "./editReturn";
 import { ListBadges } from "./ListBadges";
 import { ListPreviewDialog } from "./ListPreviewDialog";
+import { loadListPreview } from "./listPreviewLoad";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
 import { SwipeDeleteLayer, type SwipeAction } from "./SwipeDeleteLayer";
 import { SWIPE_ACTION_WIDTH, useSwipeToDelete } from "./useSwipeToDelete";
@@ -61,8 +62,12 @@ type Props = {
 const CARD_RADIUS = "rounded-[0.875rem]";
 
 // D-222（利用者が案から選んだ）：指で押したまま動かさずにこれだけたつと、中身のプレビューを出す。
-// 手動で並べ替えでは0.3秒（D-179）で持ち上がるので、その後に指を動かせば今までどおり並べ替えになる
-const PREVIEW_HOLD_MS = 500;
+// 手動で並べ替えでは0.3秒（D-179）で持ち上がるので、その後に指を動かせば今までどおり並べ替えになる。
+// D-226（利用者の指示）：0.5秒では早いので遅くした
+const PREVIEW_HOLD_MS = 700;
+// D-226：押したまま動かさずにこれだけたったら、中身を読み始める（指の長押しの0.3秒、D-179）。
+// スクロール・押すだけでは読まず、プレビューを出すまでに届くようにする
+const PREVIEW_LOAD_MS = 300;
 // プレビューを出した後に、指をこれだけ動かしたら閉じて並べ替えを続ける（手動で並べ替えのとき。iPhone のホーム画面と同じ）
 const PREVIEW_MOVE_PX = 10;
 // 指を離した後に届くクリックを、プレビューの外・中を押した操作として受け取らない時間
@@ -74,6 +79,9 @@ type HoldGesture = {
   x: number;
   y: number;
   timer: number;
+  // D-226：中身を読み始める時計と、読み始めた読み込み
+  loadTimer: number;
+  load: Promise<PackingListDetail> | null;
   opened: boolean;
 };
 
@@ -143,8 +151,9 @@ export function OwnListCard({
   const [combining, setCombining] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // D-222：指の長押しで出す中身のプレビュー
-  const [previewOpen, setPreviewOpen] = useState(false);
+  // D-222：指の長押しで出す中身のプレビュー。出している間は、その中身の読み込み（D-226）
+  const [previewLoad, setPreviewLoad] =
+    useState<Promise<PackingListDetail> | null>(null);
   const hold = useRef<HoldGesture | null>(null);
   // 最後にカードを押したのが指か。指の長押しで出る端末のメニュー（Android のリンクのメニュー）を止めるのに使う
   const lastPointerTouch = useRef(false);
@@ -260,7 +269,7 @@ export function OwnListCard({
   const swipe = useSwipeToDelete({
     container: swipeContainer,
     // D-222：プレビューを出している間は横に引かない
-    disabled: busy || previewOpen,
+    disabled: busy || previewLoad !== null,
     actionsWidth: swipeActions.length * SWIPE_ACTION_WIDTH,
     // D-170：自分で並べた順では、SC-07 と同じく0.3秒押してから（D-179）動かすと並べ替えにする。
     // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
@@ -286,7 +295,10 @@ export function OwnListCard({
   // 長押しの途中ならやめる。出したプレビューはそのまま残す
   function releaseHold() {
     const current = hold.current;
-    if (current && !current.opened) window.clearTimeout(current.timer);
+    if (current && !current.opened) {
+      window.clearTimeout(current.timer);
+      window.clearTimeout(current.loadTimer);
+    }
     hold.current = null;
   }
 
@@ -301,13 +313,18 @@ export function OwnListCard({
       x: event.clientX,
       y: event.clientY,
       timer: 0,
+      loadTimer: 0,
+      load: null,
       opened: false,
     };
+    gesture.loadTimer = window.setTimeout(() => {
+      if (hold.current === gesture) gesture.load = loadListPreview(list.id);
+    }, PREVIEW_LOAD_MS);
     gesture.timer = window.setTimeout(() => {
       if (hold.current !== gesture) return;
       gesture.opened = true;
       blockClicksUntilRelease();
-      setPreviewOpen(true);
+      setPreviewLoad(gesture.load ?? loadListPreview(list.id));
     }, PREVIEW_HOLD_MS);
     hold.current = gesture;
   }
@@ -326,7 +343,7 @@ export function OwnListCard({
       return false;
     }
     // 手動で並べ替えでは、出した後に指を動かしたら閉じて、持ち上げたカードをそのまま動かす
-    if (sortable && distance > PREVIEW_MOVE_PX) setPreviewOpen(false);
+    if (sortable && distance > PREVIEW_MOVE_PX) setPreviewLoad(null);
     return true;
   }
 
@@ -727,12 +744,13 @@ export function OwnListCard({
       )}
 
       {/* SC-05-14・D-222：指の長押しで出す中身のプレビュー */}
-      {previewOpen && (
+      {previewLoad && (
         <ListPreviewDialog
           listId={list.id}
+          load={previewLoad}
           title={list.title}
           listBadges={listBadges}
-          onClose={() => setPreviewOpen(false)}
+          onClose={() => setPreviewLoad(null)}
         />
       )}
 

@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AppLink } from "@/components/AppLink";
 import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
-import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { rememberOpeningTitle, type ListStatus } from "@/lib/openingTitle";
 import type { PackingListDetail, PackingListItem } from "@/types/api";
@@ -12,6 +11,8 @@ import { lastSeenList, snapshotKey } from "./listSnapshot";
 
 type Props = {
   listId: number;
+  // D-226：中身の読み込み（API-07）。長押しの途中から読み始めたもの（listPreviewLoad）
+  load: Promise<PackingListDetail>;
   title: string;
   // 押してリストを開くときに、骨組みの見出しへ渡すカードの印（OwnListCard と同じ）
   listBadges: ListStatus & { category: string };
@@ -53,10 +54,11 @@ function uncheckedSections(list: PackingListDetail): Section[] {
 /**
  * SC-05-14・D-222（利用者が案から選んだ）：リストのカードを指で長押ししたときに出す、中身ののぞき見。
  * チェックしていない項目をグループごとに見るだけで、チェックはできない。押すとリストを開き、外を押すと閉じる。
- * 中身は API-07 で読む。前に開いたリストなら、覚えている内容（D-148）をすぐ出してから読み直した内容に替える。
+ * 中身は API-07 で読む。前に開いた・のぞいたリストなら、覚えている内容（D-148・D-226）をすぐ出してから読み直した内容に替える。
  */
 export function ListPreviewDialog({
   listId,
+  load,
   title,
   listBadges,
   onClose,
@@ -75,7 +77,7 @@ export function ListPreviewDialog({
 
   useEffect(() => {
     let current = true;
-    clientApi<PackingListDetail>(`/lists/${listId}`)
+    load
       .then((fresh) => {
         if (current) setList(fresh);
       })
@@ -91,7 +93,7 @@ export function ListPreviewDialog({
     return () => {
       current = false;
     };
-  }, [listId, redirectIfAuthError]);
+  }, [load, redirectIfAuthError]);
 
   const sections = list ? uncheckedSections(list) : [];
   const href = `/lists/${listId}`;
