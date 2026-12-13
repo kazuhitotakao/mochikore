@@ -100,6 +100,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 
 - キーボードが出ている間の画面の位置は、iPhone とほかの端末で座標の決まりが違う。入力中の欄を動かすのは `lib/keepAboveKeyboard.ts` の1回だけにし、ほかの `scrollIntoView` と続けて動かさない。`visualViewport.offsetTop` を足すかどうかは `lib/screenKeyboard.ts` の決まり（`rectsFollowVisibleAreaHere`）に合わせる（画面の作り 9）。
 - 項目を動かしている間の一覧は Chrome の scroll anchoring を切る（`[overflow-anchor:none]`）。切らないと移す・戻すが止まらず、描き直しの上限を超えてエラー画面になる（画面の作り 7・12・14）。
+- SC-09 で項目を動かす間は、位置の変わった欄・項目を `useDragMotion` でなめらかに動かす（D-227）。置く位置の判定やつかんだ項目の位置は、`getBoundingClientRect` をそのまま使わず、動きの途中のずれを除いて測る（`chipPlacement.ts` の `settledRect`・`motionShift`、`GroupingEditor.tsx` の `DRAG_MEASURING`）。除かないと、動いている間にすき間が行き来し、離したときに浮かぶ名前が前の位置へ降りる（画面の作り 14）。
 - SC-07のドラッグ中は、並び順・所属の仮表示を保存済みデータと分ける。移動先は周りの行がずれてできるすき間だけで示し、黒枠・点線の枠で囲わない（D-216）。離して変更が確定したときだけAPI-19へ1回送る。Esc・対象外・変更なしでは送らず、通信で届いた追加や更新を失わない（D-95・D-98）。グループの見出しを動かす間はDragOverlayを外す（置いたままだと離したときに一度消える）。
 
 ## 機能ごとの作り（docs/画面の作り.md）
