@@ -30,6 +30,8 @@ type Props = {
   emailVerified: boolean;
   // 本文の上の「←」（SC-11）。SC-18 には置かない（D-114）
   before?: ReactNode;
+  // D-230：SC-11 の「←」の行き先。公開した本人が「…」から削除した後に戻る
+  backHref?: string;
   // 右上の「…」。SC-11-5 は「←」の行の右端に（このページを送る・リンクをコピー・テキストでコピー・通報する）。
   // SC-18 はリスト名の行の右端に「テキストでコピー」だけ（限定公開のリンクは所有者が渡す相手を決めるため、D-114・D-160）
   menu: "public" | "shared";
@@ -48,6 +50,7 @@ export function PublicListView({
   loggedIn,
   emailVerified,
   before,
+  backHref,
   menu,
   onLikeSaved,
 }: Props) {
@@ -89,6 +92,8 @@ export function PublicListView({
       onNotice={(text) => setNotice({ text })}
       textSource={textSource}
       textOnly={menu === "shared"}
+      isOwner={menu === "public" && list.is_owner === true}
+      backHref={backHref}
     />
   );
 

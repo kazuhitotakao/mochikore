@@ -64,6 +64,7 @@ import { useTypingOnTouch } from "@/lib/useTypingOnTouch";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
+import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
 import {
   rememberInvitation,
@@ -307,11 +308,20 @@ export function ListDetail({
     description: initial.description,
     category: initial.category,
   });
-  const [isPublic, setIsPublic] = useState(initial.is_public);
-  const [publicListId, setPublicListId] = useState(initial.public_list_id);
+  // D-230：公開リスト詳細（SC-11）でこのリストの公開リストを削除して戻ったときは、結果を画面下に出し、
+  // 読み直し（API-07）を待たずに公開中の印・「公開ページを見る」を外す
+  const [carried] = useState(peekCarriedNotice);
+  const removedPublication =
+    carried !== null && carried.removedPublicId === initial.public_list_id;
+  const [isPublic, setIsPublic] = useState(
+    initial.is_public && !removedPublication,
+  );
+  const [publicListId, setPublicListId] = useState(
+    removedPublication ? null : initial.public_list_id,
+  );
   // D-136：公開内容を保存した日時（「11/29の内容」）。公開していなければ null
   const [publicUpdatedAt, setPublicUpdatedAt] = useState(
-    initial.public_updated_at,
+    removedPublication ? null : initial.public_updated_at,
   );
   const [moderated, setModerated] = useState(Boolean(initial.moderated_at));
   // D-114：限定公開のリンク。作る・止めるの結果をこの画面の中で持ち、開き直したときは API-07 の値から始める
@@ -334,10 +344,11 @@ export function ListDetail({
     isInviting: invite !== null,
   };
   const moderatedNoticeId = useId();
-  // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを添える（D-118）
+  // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを添える（D-118）。
+  // D-230：公開リスト詳細（SC-11）で公開リストを削除して戻ったときは、その結果から始める
   const [notice, setNotice] = useState<
     string | { text: string; href: string } | null
-  >(null);
+  >(carried?.text ?? null);
   const [reordering, setReordering] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
   // D-99：見出しのチェックで送信中のグループ（未分類は null、送信中でなければ undefined）
@@ -629,6 +640,8 @@ export function ListDetail({
     const timer = setTimeout(() => setNotice(null), NOTICE_DURATION_MS);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  useEffect(clearCarriedNotice, []);
 
   // 指・マウスとキーボードのどちらで操作しているかを覚える。押した直後に判定できるよう、先に受け取る
   useEffect(() => {

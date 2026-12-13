@@ -13,6 +13,7 @@ export default async function PublicListPage(
   const { listId } = await props.params;
   if (!/^[1-9][0-9]*$/.test(listId)) notFound();
   const params = await props.searchParams;
+  const backHref = publicListBackHref(params.from);
   const [list, user] = await Promise.all([
     readPublicList(listId),
     optionalUser(),
@@ -28,7 +29,9 @@ export default async function PublicListPage(
       importPath={`/public/lists/${list.id}/items/import`}
       loggedIn={user !== null}
       emailVerified={Boolean(user?.email_verified_at)}
-      before={<BackLink href={publicListBackHref(params.from)} />}
+      before={<BackLink href={backHref} />}
+      // D-230：公開した本人が「…」から削除したら、「←」と同じ開いた元の画面へ戻る
+      backHref={backHref}
       menu="public"
     />
   );
