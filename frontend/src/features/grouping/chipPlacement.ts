@@ -2,13 +2,16 @@ import type { Draft } from "./draft";
 
 // D-180：グループ整理（SC-09）で、項目を置く位置を決める。
 // 丸・未分類の欄は折り返して並ぶ項目（チップ）なので、指の位置から「どの欄の何番目の前か」を画面の位置で決める。
-// 動かしている項目は元の場所に薄く残し（離すまで欄の高さを減らさない）、置く位置にすき間（data-chip-gap）を出す。
-// 欄の高さが増えるのは置く欄だけで、その上端は動かないので、指の下の欄が入れ替わり続けない
+// 動かしている項目は元の場所から詰め（D-225）、置く位置（今と同じなら元の場所）にすき間（data-chip-gap）を出す。
+// 詰めた欄も離すまで高さを減らさない（chipListHeights）。欄の高さが増えるのは置く欄だけで、その上端は動かないので、
+// 指の下の欄が入れ替わり続けない
 
 // 欄（丸・未分類）に付ける印。値はグループの key、未分類は空文字
 export const DROP_KEY_ATTR = "data-drop-key";
 // 項目（チップ）に付ける印。値は、その欄に出している項目の中の番号
 export const CHIP_SEQ_ATTR = "data-chip-seq";
+// D-225：欄の中の、項目の並びに付ける印
+export const CHIP_LIST_ATTR = "data-chip-list";
 // すき間（置く位置）に付ける印
 export const CHIP_GAP_ATTR = "data-chip-gap";
 // D-185：「＋ グループを追加」に付ける印。項目をここで離すと、新しいグループを作ってそこへ入れる
@@ -29,6 +32,21 @@ function dropTargets(): NodeListOf<HTMLElement> {
 }
 
 type Point = { x: number; y: number };
+
+// D-225：欄ごとの、項目の並びの高さ（key はグループの key、未分類は空文字）。元の場所を詰める前に測り、離すまでこの高さを保つ
+export function chipListHeights(): Record<string, number> {
+  const heights: Record<string, number> = {};
+  for (const area of document.querySelectorAll<HTMLElement>(
+    `[${DROP_KEY_ATTR}]`,
+  )) {
+    const list = area.querySelector<HTMLElement>(`[${CHIP_LIST_ATTR}]`);
+    if (list) {
+      heights[area.getAttribute(DROP_KEY_ATTR) ?? ""] =
+        list.getBoundingClientRect().height;
+    }
+  }
+  return heights;
+}
 
 // 同じ行とみなす上端のずれ。折り返した行は上端がそろう
 const ROW_TOLERANCE_PX = 2;
@@ -246,7 +264,7 @@ export function placeItems(
     movingIds.some((id) => (draft.assignment[id] ?? null) !== groupKey);
   if (!changed) return null;
 
-  // すき間は、動かさない項目のすぐ前（後ろ）に出す。間にある動かしている項目（薄く残した元の場所）はまたがない
+  // すき間は、動かさない項目のすぐ前（後ろ）に出す。間にある動かしている項目（詰めた元の場所）はまたがない
   const gapIndex =
     after !== undefined
       ? shown.indexOf(after)

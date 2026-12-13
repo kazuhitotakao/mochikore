@@ -77,7 +77,9 @@ import {
 } from "./AddItemField";
 import {
   CHIP_GAP_ATTR,
+  CHIP_LIST_ATTR,
   CHIP_SEQ_ATTR,
+  chipListHeights,
   DROP_KEY_ATTR,
   dropHitAt,
   NEW_GROUP_DROP_ATTR,
@@ -331,6 +333,13 @@ export function GroupingEditor({
   const placementRef = useRef<Placement | null>(null);
   // 動かしている持ち物のID、または丸のID
   const [draggingId, setDraggingId] = useState<UniqueIdentifier | null>(null);
+  // D-225（利用者の指示）：動かしている項目の元の場所を詰めた後に保つ、欄ごとの項目の並びの高さ（詰めていなければ null）。
+  // dnd-kit は動かし始めに元の項目の位置を測り、浮かぶ名前をそこから出すので、測った後（最初に動かしたとき）に詰める。
+  // 詰めて欄が低くなると下の欄が上へずれ、指の下の欄が変わってすき間が行き来するので、離すまで高さを減らさない
+  const [heldHeights, setHeldHeights] = useState<Record<string, number> | null>(
+    null,
+  );
+  const originCollapsed = heldHeights !== null;
   // D-112（利用者の指示）：選んだ持ち物。押すだけで選べ、下書きと同じく画面の中だけに持つ
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(
     new Set(),
@@ -744,12 +753,14 @@ export function GroupingEditor({
   // D-180：動かしている間は、置く位置にすき間を出す（下書きは離すまで変えない）
   function handleDragMove({ active, collisions }: DragMoveEvent) {
     if (isCircleId(active.id)) return;
+    if (!originCollapsed) setHeldHeights(chipListHeights());
     const next = placementFor(Number(active.id), collisions);
     if (next !== "keep") showPlacement(next);
   }
 
   function endDrag() {
     setDraggingId(null);
+    setHeldHeights(null);
     showPlacement(null);
   }
 
@@ -1165,11 +1176,20 @@ export function GroupingEditor({
       ? draft.groups.find((group) => group.key === nameDialog.key)
       : undefined;
   const unclassified = itemsIn(null);
-  // D-180：この欄に出すすき間（置く位置と、大きさを合わせる名前）
-  const gapIn = (key: string | null): ChipGap | null =>
-    placement && placement.groupKey === key && draggingItem
-      ? { index: placement.index, label: draggingItem.name }
-      : null;
+  // D-180：この欄に出すすき間（置く位置と、大きさを合わせる名前）。
+  // D-225：元の場所を詰めた後、置く位置が今と同じ・欄の外のときは、元の場所にすき間を出す（離せば戻る所。SC-07 と同じ）
+  const gapIn = (key: string | null): ChipGap | null => {
+    if (!draggingItem) return null;
+    if (placement) {
+      return placement.groupKey === key
+        ? { index: placement.index, label: draggingItem.name }
+        : null;
+    }
+    const origin = originCollapsed
+      ? shownIdsIn(key).indexOf(draggingItem.id)
+      : -1;
+    return origin >= 0 ? { index: origin, label: draggingItem.name } : null;
+  };
   // D-113：一度でも下書きを変えたら「元に戻す」「やり直す」を出す。持ち物を選んでいる間は選んだ操作を出す
   const showHistory =
     !hasSelection && (history.past.length > 0 || history.future.length > 0);
@@ -1318,6 +1338,7 @@ export function GroupingEditor({
                   selection={selectedIds}
                   onSelectItem={toggleSelected}
                   gap={gapIn(group.key)}
+                  heldHeight={heldHeights?.[group.key] ?? null}
                   onAddItem={() => openAddField(group.key)}
                   adder={
                     addingTo === group.key && (
@@ -1346,6 +1367,7 @@ export function GroupingEditor({
             selection={selectedIds}
             onSelectItem={toggleSelected}
             gap={gapIn(null)}
+            heldHeight={heldHeights?.[""] ?? null}
             adding={addingTo !== undefined}
             onAddItem={() => openAddField(null)}
             adder={
@@ -1579,6 +1601,8 @@ type GroupCircleProps = {
   onSelectItem: (itemId: number) => void;
   // D-180：項目を動かしている間の、置く位置のすき間
   gap: ChipGap | null;
+  // D-225：動かしている項目の元の場所を詰めた後に保つ、項目の並びの高さ（詰めていなければ null）
+  heldHeight: number | null;
   // D-183：「…」の「項目を追加」を押したとき（中の項目の最後に入力欄を開く）
   onAddItem: () => void;
   // D-183：開いた入力欄（開いていなければ出さない）
@@ -1602,6 +1626,7 @@ function GroupCircle({
   selection,
   onSelectItem,
   gap,
+  heldHeight,
   onAddItem,
   adder,
 }: GroupCircleProps) {
@@ -1774,6 +1799,7 @@ function GroupCircle({
             selection={selection}
             onSelect={onSelectItem}
             gap={gap}
+            heldHeight={heldHeight}
             adder={adder}
           />
         )}
@@ -1841,6 +1867,7 @@ function UnclassifiedArea({
   selection,
   onSelectItem,
   gap,
+  heldHeight,
   adding,
   onAddItem,
   adder,
@@ -1850,6 +1877,8 @@ function UnclassifiedArea({
   selection: ReadonlySet<number>;
   onSelectItem: (itemId: number) => void;
   gap: ChipGap | null;
+  // D-225：動かしている項目の元の場所を詰めた後に保つ、項目の並びの高さ（詰めていなければ null）
+  heldHeight: number | null;
   // どこかの欄に入力欄を開いているか
   adding: boolean;
   // 項目の最後に入力欄を開く
@@ -1906,6 +1935,7 @@ function UnclassifiedArea({
         selection={selection}
         onSelect={onSelectItem}
         gap={gap}
+        heldHeight={heldHeight}
         adder={
           adder ||
           (items.length > 0 && (
@@ -1938,6 +1968,7 @@ function ItemChips({
   selection,
   onSelect,
   gap,
+  heldHeight,
   adder,
 }: {
   items: PackingListItem[];
@@ -1945,14 +1976,14 @@ function ItemChips({
   selection: ReadonlySet<number>;
   onSelect: (itemId: number) => void;
   gap: ChipGap | null;
+  heldHeight: number | null;
   adder?: ReactNode;
 }) {
-  // D-112：選んだ持ち物をつかんで動かしている間は、一緒に移るほかの選んだ持ち物も薄くする
+  // 動かしている項目。D-112：選んだ持ち物をつかんだときは、一緒に移るほかの選んだ持ち物も動かしている項目にする
   const { active } = useDndContext();
-  const movingSelection =
-    active !== null &&
-    !isCircleId(active.id) &&
-    selection.has(Number(active.id));
+  const activeItemId =
+    active !== null && !isCircleId(active.id) ? Number(active.id) : null;
+  const movingSelection = activeItemId !== null && selection.has(activeItemId);
 
   if (items.length === 0 && gap === null && !adder) return null;
 
@@ -1963,7 +1994,10 @@ function ItemChips({
       seq={index}
       disabled={disabled}
       selected={selection.has(item.id)}
-      moving={movingSelection && selection.has(item.id)}
+      moving={
+        item.id === activeItemId || (movingSelection && selection.has(item.id))
+      }
+      collapse={heldHeight !== null}
       onSelect={() => onSelect(item.id)}
     />
   ));
@@ -1975,14 +2009,18 @@ function ItemChips({
   // D-183：開いた入力欄（未分類は「＋ 項目を追加」も）は、最後に1行を使って置く。置く位置の判定（chipPlacement）には入れない。
   // 未分類の欄を押すボタン（UnclassifiedArea）より前に出す（relative）
   return (
-    <ul className="relative flex flex-wrap gap-x-3 gap-y-2">
+    <ul
+      {...{ [CHIP_LIST_ATTR]: "" }}
+      className="relative flex flex-wrap gap-x-3 gap-y-2"
+      style={heldHeight === null ? undefined : { minHeight: heldHeight }}
+    >
       {chips}
       {adder && <li className="w-full">{adder}</li>}
     </ul>
   );
 }
 
-// D-180：元の場所を詰めないので、置く位置にすき間を出す。D-224（利用者が案から選んだ）：SC-07（D-216）と同じく、
+// D-180：置く位置にすき間を出す（D-225：置く位置が今と同じなら元の場所に）。D-224（利用者が案から選んだ）：SC-07（D-216）と同じく、
 // 点線の枠や色は付けず、ほかの項目がずれてできる空きだけで示す。動かしている項目と同じ名前・枠の太さで大きさをそろえる（名前は見せない）
 function ChipGapMark({ label }: { label: string }) {
   return (
@@ -2004,6 +2042,7 @@ function ItemChip({
   disabled,
   selected,
   moving,
+  collapse,
   onSelect,
 }: {
   item: PackingListItem;
@@ -2012,22 +2051,30 @@ function ItemChip({
   disabled: boolean;
   // D-112：選んでいるか
   selected: boolean;
-  // 選んだ持ち物と一緒に動かしているところか
+  // 動かしているところか（つかんだ項目と、一緒に移る選んだ項目、D-112）
   moving: boolean;
+  // D-225：動かしている項目の元の場所を詰めるか
+  collapse: boolean;
   onSelect: () => void;
 }) {
   // 選んだ持ち物をつかむと、選んだ持ち物をまとめて移す（D-112）
-  const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
+  const { setNodeRef, attributes, listeners } = useDraggable({
     id: item.id,
     disabled,
     attributes: { roleDescription: "並べ替え・グループへ移動できる項目" },
   });
 
   return (
-    // D-180：動かしている項目は、離すまで元の場所に薄く残す（置く位置にはすき間を出す）
+    // D-225（利用者の指示）：動かしている項目は元の場所に残さない（SC-07 と同じ）。最初に動かすまでは見えないまま場所を空け、
+    // 動かしたら詰める（置く位置にすき間を出す）。キーボードで動かしているときにカーソルを失わないよう、消さずに画面の外へ出し（sr-only）、
+    // 置く位置の判定（chipPlacement）に入れないよう番号の印を外す
     <li
-      {...{ [CHIP_SEQ_ATTR]: seq }}
-      className={`min-w-0 max-w-full ${isDragging || moving ? "opacity-40" : ""}`}
+      {...(moving && collapse ? {} : { [CHIP_SEQ_ATTR]: seq })}
+      className={
+        moving && collapse
+          ? "sr-only"
+          : `min-w-0 max-w-full ${moving ? "opacity-0" : ""}`
+      }
     >
       {/* D-58（利用者の指示で変更）：持ち手を出さず、名前のどこからでも動かせる。
           キーボードでも、このボタンから持ち上げて移動できる。
