@@ -137,13 +137,25 @@ export function ItemRow({
   );
   const errorId = useId();
   const lastCheckedId = useId();
-  const checkerId = useId();
+  const personId = useId();
   // D-130：共同編集のリストで、チェックした人の表示名を出す（自分の分も出す）。
-  // 外した持ち物には出さないが、繰り返し利用のグループでは「前回」の日付と一緒に、前回チェックした人を残す
-  const checker =
-    item.checked_by && (item.is_checked || lastChecked)
-      ? item.checked_by.display_name
-      : null;
+  // 外した持ち物には出さないが、繰り返し利用のグループでは「前回」の日付と一緒に、前回チェックした人を残す。
+  // D-223（利用者が案から選んだ）：チェックしていない持ち物には、最後に追加した人・名前かメモを変えた人を出す（自分の分も出す）。
+  // 「前回」の日付を出す持ち物は、日付と組の前回チェックした人だけにする（追加・変えた人と取り違えないため）
+  const person = item.is_checked
+    ? item.checked_by && {
+        name: item.checked_by.display_name,
+        label: "チェックした人：",
+      }
+    : lastChecked
+      ? item.checked_by && {
+          name: item.checked_by.display_name,
+          label: "前回チェックした人：",
+        }
+      : item.edited_by && {
+          name: item.edited_by.display_name,
+          label: "追加・変えた人：",
+        };
   const [draft, setDraft] = useState(shown.name);
   // D-141：名前を押したときも、メモを押したときも、名前とメモの2つの欄を出してまとめて保存する
   const [memoDraft, setMemoDraft] = useState(shown.memo ?? "");
@@ -352,7 +364,7 @@ export function ItemRow({
               aria-describedby={[
                 hasMemo && memoId,
                 lastChecked && lastCheckedId,
-                checker && checkerId,
+                person && personId,
                 errorId,
               ]
                 .filter(Boolean)
@@ -478,21 +490,17 @@ export function ItemRow({
             </span>
           )}
 
-          {/* D-130：チェックした人の表示名。持ち物名の幅を優先し、長い名前は「…」で省く（全体は title で見られる）。
+          {/* D-130・D-223：チェックした人・追加・変えた人の表示名。持ち物名の幅を優先し、長い名前は「…」で省く（全体は title で見られる）。
                 スマホ・PC で同じ出し方。名前を入力している間は出さない */}
-          {checker && !editing && (
+          {person && !editing && (
             <span className={`${firstLine} min-w-0`}>
               <span
-                id={checkerId}
-                title={checker}
+                id={personId}
+                title={person.name}
                 className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm xlarge:max-w-28 xlarge:text-base"
               >
-                <span className="sr-only">
-                  {item.is_checked
-                    ? "チェックした人："
-                    : "前回チェックした人："}
-                </span>
-                {checker}
+                <span className="sr-only">{person.label}</span>
+                {person.name}
               </span>
             </span>
           )}

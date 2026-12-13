@@ -82,7 +82,7 @@ class PackingListController extends Controller
             'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
             // D-136：公開中か・公開内容の日付
             'publicList',
-        ])->loadCheckers();
+        ])->loadMemberNames();
 
         return new PackingListDetailResource($list);
     }

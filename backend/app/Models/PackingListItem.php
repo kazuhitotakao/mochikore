@@ -53,6 +53,8 @@ class PackingListItem extends Model
             // D-130：最後にチェックを付けた人と、その1つ前（日時と組で持つ）。Fillable には入れず、チェックの処理だけが変える
             'checked_by' => 'integer',
             'previous_checked_by' => 'integer',
+            // D-223：最後に追加した人・名前かメモを変えた人。Fillable には入れず、追加と名前・メモの変更の処理だけが変える
+            'edited_by' => 'integer',
             'sort_order' => 'integer',
         ];
     }

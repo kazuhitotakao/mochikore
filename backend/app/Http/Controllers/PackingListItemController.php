@@ -21,8 +21,9 @@ class PackingListItemController extends Controller
     {
         Gate::authorize('editContents', $list);
 
-        // 新しく作ったデータを返すと、Laravelが201にする
-        return new PackingListItemResource($service->add($request->user(), $list, $request->validated('name'), $request->validated('memo')));
+        // 新しく作ったデータを返すと、Laravelが201にする。D-223：足した人も返し、足した直後から表示名を出せるようにする
+        return (new PackingListItemResource($service->add($request->user(), $list, $request->validated('name'), $request->validated('memo'))))
+            ->withMemberNames($list->loadMemberNames());
     }
 
     /**
@@ -33,9 +34,9 @@ class PackingListItemController extends Controller
         // D-43・D-119：持ち物が入っているリストの所有者・メンバーでなければ、存在しない持ち物と同じ404
         Gate::authorize('editContents', $item->packingList);
 
-        // D-130：チェックした人も返し、自分が付けた直後から表示名を出せるようにする
+        // D-130・D-223：チェックした人・変えた人も返し、自分が付けた・変えた直後から表示名を出せるようにする
         return (new PackingListItemResource($service->update($request->user(), $item, $request->validated())))
-            ->withCheckers($item->packingList->loadCheckers());
+            ->withMemberNames($item->packingList->loadMemberNames());
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Http\Requests\StoreBulkItemsRequest;
 use App\Http\Resources\PackingListGroupResource;
 use App\Http\Resources\PackingListItemResource;
 use App\Models\PackingList;
+use App\Models\PackingListItem;
 use App\Services\PackingListItemService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
@@ -29,12 +30,17 @@ class BulkAddItemsController extends Controller
             $request->validated('base_revision'),
         );
 
+        // D-223：足した人も返し、足した直後から表示名を出せるようにする
+        $list->loadMemberNames();
+
         return response()->json([
             'data' => [
                 'grouping_revision' => $result['grouping_revision'],
                 // D-172：作ったグループだけ。同じ名前の今あるグループに足したときは入らない（API-74 と同じ）
                 'groups' => PackingListGroupResource::collection($result['groups'])->resolve($request),
-                'items' => PackingListItemResource::collection($result['items'])->resolve($request),
+                'items' => PackingListItemResource::collection(
+                    $result['items']->map(fn (PackingListItem $item) => (new PackingListItemResource($item))->withMemberNames($list)),
+                )->resolve($request),
             ],
         ], 201);
     }

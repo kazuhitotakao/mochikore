@@ -22,10 +22,10 @@ class BulkCheckItemsController extends Controller
 
         $items = $service->setChecks($request->user(), $list, $request->validated('item_ids'), $request->validated('is_checked'));
         // D-130：チェックした人も返す（今回付けた持ち物は自分、付いていた持ち物は前の人のまま）
-        $list->loadCheckers();
+        $list->loadMemberNames();
 
         return PackingListItemResource::collection(
-            $items->map(fn (PackingListItem $item) => (new PackingListItemResource($item))->withCheckers($list)),
+            $items->map(fn (PackingListItem $item) => (new PackingListItemResource($item))->withMemberNames($list)),
         );
     }
 }

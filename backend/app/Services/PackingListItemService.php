@@ -29,16 +29,19 @@ class PackingListItemService
     public function add(User $user, PackingList $list, string $name, ?string $memo = null): PackingListItem
     {
         // D-97・D-119：持ち物を増やすので、足した本人（所有者か共同編集のメンバー）の1時間の件数に数える
-        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($list, $name, $memo) {
+        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($user, $list, $name, $memo) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
             $this->ensureRoom($locked, 1);
 
             // API-10：削除していない持ち物の最大値＋1。削除済みの番号は詰めない（D-31）
-            $item = $locked->items()->create([
+            $item = $locked->items()->make([
                 'name' => $name,
                 'memo' => $memo,
                 'sort_order' => (int) $locked->items()->max('sort_order') + 1,
             ]);
+            // D-223：足した本人を、最後に追加・変えた人にする
+            $item->edited_by = $user->id;
+            $item->save();
 
             // increment は updated_at も新しくするので、追加したリストは一覧の上に戻る（D-24）
             $locked->increment('grouping_revision');
@@ -61,6 +64,10 @@ class PackingListItemService
             }
             $item->fill($attributes);
             $renamed = $item->isDirty(['name', 'memo']);
+            // D-223：名前・メモが変わったときだけ、変えた本人を最後に追加・変えた人にする（チェック・同じ値の送り直しでは変えない）
+            if ($renamed) {
+                $item->edited_by = $user->id;
+            }
             $item->save();
 
             // D-24・D-25：名前・メモ（D-141）を変えたリストは一覧の上に戻す。チェックだけでは親の日時を変えない
@@ -454,6 +461,8 @@ class PackingListItemService
                 // D-122・D-130：チェック済みで入れる項目は、今チェックしたものとして日時と人を記録する（前回の値はない）
                 'last_checked_at' => $checked ? $now : null,
                 'checked_by' => $checked ? $user->id : null,
+                // D-223：足した本人を、最後に追加・変えた人にする
+                'edited_by' => $user->id,
                 'created_at' => $now,
                 'updated_at' => $now,
             ];

@@ -175,6 +175,8 @@ class ItemTransferService
                     'packing_list_id' => $to->id,
                     'group_id' => $groupId,
                     'sort_order' => DB::raw("CASE id {$cases} END"),
+                    // D-223：移し先のリストには、移した本人が足したことになるので、最後に追加・変えた人にする
+                    'edited_by' => $user->id,
                 ]);
             } else {
                 // コピー・取り込みは新しい持ち物として、未チェックで入れる（元のチェックは写さない）
@@ -187,6 +189,8 @@ class ItemTransferService
                     'memo' => $item->memo,
                     'sort_order' => $next + $index,
                     'is_checked' => false,
+                    // D-223：写した本人を、最後に追加・変えた人にする（元の項目の人は写さない）
+                    'edited_by' => $user->id,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ])->all());

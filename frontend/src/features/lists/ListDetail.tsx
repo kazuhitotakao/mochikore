@@ -191,9 +191,9 @@ function restoreCheck(
   };
 }
 
-// D-130：チェックした人は、API-07 とチェックを変える応答（API-11・37）だけが返す。
-// 返さない応答（API-76 など）はチェックを変えないので、持ち物を置き換えるときに前の値を残す
-function keepChecker(
+// D-130・D-223：チェックした人・追加・変えた人は、API-07 と、チェック・名前・メモを変える応答や項目を足す応答だけが返す。
+// 返さない応答（API-25 など）はどちらも変えないので、持ち物を置き換えるときに前の値を残す
+function keepMemberNames(
   saved: PackingListItem,
   before: PackingListItem | undefined,
 ): PackingListItem {
@@ -203,6 +203,10 @@ function keepChecker(
       saved.checked_by !== undefined
         ? saved.checked_by
         : (before?.checked_by ?? null),
+    edited_by:
+      saved.edited_by !== undefined
+        ? saved.edited_by
+        : (before?.edited_by ?? null),
   };
 }
 
@@ -841,7 +845,7 @@ export function ListDetail({
 
     setItems((current) =>
       current.map((existing) =>
-        existing.id === item.id ? keepChecker(item, existing) : existing,
+        existing.id === item.id ? keepMemberNames(item, existing) : existing,
       ),
     );
   }
@@ -1023,7 +1027,13 @@ export function ListDetail({
     setItems((current) =>
       current.map((item) =>
         item.id === saved.id
-          ? { ...item, name: saved.name, memo: saved.memo }
+          ? {
+              ...item,
+              name: saved.name,
+              memo: saved.memo,
+              // D-223：変えた人も、保存できてから自分の表示名に替える
+              edited_by: keepMemberNames(saved, item).edited_by,
+            }
           : item,
       ),
     );
@@ -1331,7 +1341,7 @@ export function ListDetail({
                 ? { ...item, group_id: null, sort_order: saved.sort_order }
                 : item;
             }),
-            keepChecker(result.item, undefined),
+            keepMemberNames(result.item, undefined),
           ].sort(byListOrder),
         );
         setNotice(`「${result.item.name}」を項目にしました。`);
@@ -1720,7 +1730,7 @@ export function ListDetail({
         return {
           ...item,
           last_checked_at: latest.last_checked_at,
-          checked_by: keepChecker(latest, item).checked_by,
+          checked_by: keepMemberNames(latest, item).checked_by,
         };
       }),
     );

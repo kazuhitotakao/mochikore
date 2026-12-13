@@ -153,6 +153,8 @@ class PackingListService
                 'sort_order' => $item->sort_order,
                 'is_checked' => false,
             ]);
+            // D-223：写した本人を、最後に追加・変えた人にする（元の項目の人は写さない）
+            $newItem->edited_by = $user->id;
             $newItem->group_id = $item->group_id === null ? null : $groupIds[$item->group_id];
             $newItem->save();
         }

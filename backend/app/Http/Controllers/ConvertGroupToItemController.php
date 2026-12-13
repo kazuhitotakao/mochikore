@@ -24,7 +24,10 @@ class ConvertGroupToItemController extends Controller
 
         return response()->json([
             'data' => [
-                'item' => (new PackingListItemResource($result['item']))->resolve($request),
+                // D-223：項目にした人も返し、項目にした直後から表示名を出せるようにする（中の項目は変えないので返さない）
+                'item' => (new PackingListItemResource($result['item']))
+                    ->withMemberNames($group->packingList->loadMemberNames())
+                    ->resolve($request),
                 'items' => PackingListItemResource::collection($result['items'])->resolve($request),
             ],
         ], 201);
