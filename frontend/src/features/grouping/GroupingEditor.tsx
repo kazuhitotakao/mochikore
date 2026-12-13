@@ -4,6 +4,7 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
+  getClientRect,
   useDndContext,
   useDraggable,
   useDroppable,
@@ -16,6 +17,7 @@ import {
   type DragStartEvent,
   type KeyboardCodes,
   type KeyboardCoordinateGetter,
+  type MeasuringConfiguration,
   type ScreenReaderInstructions,
   type UniqueIdentifier,
 } from "@dnd-kit/core";
@@ -84,12 +86,15 @@ import {
   dropHitAt,
   NEW_GROUP_DROP_ATTR,
   keyboardCandidates,
+  MOTION_ATTR,
+  motionShift,
   placeItems,
   samePlacement,
   type DropHit,
   type Placement,
 } from "./chipPlacement";
 import { GroupNameDialog } from "./GroupNameDialog";
+import { useDragMotion } from "./useDragMotion";
 import { rememberGrouping } from "./groupingSnapshot";
 import { MoveItemDialog } from "./MoveItemDialog";
 import {
@@ -235,6 +240,24 @@ const detectDropArea: CollisionDetection = (args) => {
         ? UNGROUPED_DROP_ID
         : circleId(hit.groupKey);
   return [{ id, data: { hit } }];
+};
+
+// D-227：つかんだもの（項目・丸）の位置は、欄がなめらかに動いている途中でも、動き終わった後の位置で測る。
+// 離したときに浮かぶ名前が向かう先（dnd-kit が測る）を、項目が最後に止まる位置にそろえるため
+const DRAG_MEASURING: MeasuringConfiguration = {
+  draggable: {
+    measure: (node) => {
+      const rect = getClientRect(node, { ignoreTransform: true });
+      const shift = motionShift(node.parentElement);
+      return {
+        ...rect,
+        top: rect.top - shift.y,
+        bottom: rect.bottom - shift.y,
+        left: rect.left - shift.x,
+        right: rect.right - shift.x,
+      };
+    },
+  },
 };
 
 function hitOf(collisions: Collision[] | null): DropHit | undefined {
@@ -425,6 +448,8 @@ export function GroupingEditor({
   const draggingGroup = draft.groups.find(
     (group) => circleId(group.key) === draggingId,
   );
+  // D-227：項目を動かしている間と離した直後は、位置の変わった欄・項目をなめらかに動かす
+  useDragMotion(draggingItem !== undefined);
 
   // D-113：最初に変更したときに、同じURLの履歴を1つ足す（Next.js の履歴の情報は引き継がれる）
   useEffect(() => {
@@ -1301,6 +1326,7 @@ export function GroupingEditor({
           id={dndId}
           sensors={sensors}
           collisionDetection={detectDropArea}
+          measuring={DRAG_MEASURING}
           accessibility={{ announcements, screenReaderInstructions }}
           onDragStart={handleDragStart}
           onDragMove={handleDragMove}
@@ -1680,7 +1706,7 @@ function GroupCircle({
       {...listeners}
       aria-label={name}
       data-group-key={dropKey}
-      {...{ [DROP_KEY_ATTR]: dropKey }}
+      {...{ [DROP_KEY_ATTR]: dropKey, [MOTION_ATTR]: `area:${dropKey}` }}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={`flex min-w-0 touch-manipulation flex-col gap-2 rounded-2xl border-2 bg-white px-4 py-3 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${dropAreaBorder(
         collapsed && isOver && isItemDrag(active),
@@ -1849,6 +1875,7 @@ function NewGroupButton({
       disabled={disabled}
       // 置ける間だけ印を付け、置く位置の判定（dropHitAt）の対象にする。20件のとき・保存中は置けない
       {...(disabled ? {} : { [NEW_GROUP_DROP_ATTR]: "" })}
+      {...{ [MOTION_ATTR]: "new-group" }}
       className={`min-h-12 rounded-2xl border-2 border-dashed px-4 py-2 text-brand press-soft hover:bg-brand-soft disabled:opacity-50 disabled:hover:bg-transparent ${dropAreaBorder(
         highlighted,
         "border-line-strong",
@@ -1901,7 +1928,7 @@ function UnclassifiedArea({
     <section
       ref={setNodeRef}
       aria-label="未分類"
-      {...{ [DROP_KEY_ATTR]: "" }}
+      {...{ [DROP_KEY_ATTR]: "", [MOTION_ATTR]: "area:" }}
       className="relative flex flex-col gap-2 rounded-2xl border-2 border-dashed border-line-strong bg-white px-4 py-3"
     >
       {/* 欄の見出し・余白を押すと開く。項目の間は、項目の押し間違いで開かないよう対象にしない（項目の並びが上に重なる）。
@@ -1984,6 +2011,8 @@ function ItemChips({
   const activeItemId =
     active !== null && !isCircleId(active.id) ? Number(active.id) : null;
   const movingSelection = activeItemId !== null && selection.has(activeItemId);
+  // D-227：最後の行（入力欄・「＋ 項目を追加」）も、項目の並びが変わったらなめらかに動かす
+  const adderMotionKey = useId();
 
   if (items.length === 0 && gap === null && !adder) return null;
 
@@ -2015,7 +2044,11 @@ function ItemChips({
       style={heldHeight === null ? undefined : { minHeight: heldHeight }}
     >
       {chips}
-      {adder && <li className="w-full">{adder}</li>}
+      {adder && (
+        <li {...{ [MOTION_ATTR]: adderMotionKey }} className="w-full">
+          {adder}
+        </li>
+      )}
     </ul>
   );
 }
@@ -2088,6 +2121,8 @@ function ItemChip({
         {...listeners}
         onClick={onSelect}
         data-item-chip={item.id}
+        // D-227：位置が変わったらなめらかに動かす。動かしている項目は浮かぶ名前で見せるので対象にしない
+        {...(moving ? {} : { [MOTION_ATTR]: `item:${item.id}` })}
         disabled={disabled}
         // 角の丸みは一定（1行なら両端が丸い形のまま）。完全な丸（rounded-full）だと、名前が2行以上のときに楕円になり、角から文字がはみ出す
         className={`relative max-w-full cursor-grab touch-manipulation rounded-3xl border px-4 py-2 text-left wrap-break-word hover:border-brand select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${

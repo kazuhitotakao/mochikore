@@ -4,7 +4,9 @@ import type { Draft } from "./draft";
 // 丸・未分類の欄は折り返して並ぶ項目（チップ）なので、指の位置から「どの欄の何番目の前か」を画面の位置で決める。
 // 動かしている項目は元の場所から詰め（D-225）、置く位置（今と同じなら元の場所）にすき間（data-chip-gap）を出す。
 // 詰めた欄も離すまで高さを減らさない（chipListHeights）。欄の高さが増えるのは置く欄だけで、その上端は動かないので、
-// 指の下の欄が入れ替わり続けない
+// 指の下の欄が入れ替わり続けない。
+// D-227：位置の変わった欄・項目は前の位置からなめらかに動かす（useDragMotion）。置く位置は、動きの途中の見た目ではなく
+// 動き終わった後の位置（settledRect）で決める。見た目で決めると、動いている間に指の下が変わり、すき間が行き来する
 
 // 欄（丸・未分類）に付ける印。値はグループの key、未分類は空文字
 export const DROP_KEY_ATTR = "data-drop-key";
@@ -16,6 +18,10 @@ export const CHIP_LIST_ATTR = "data-chip-list";
 export const CHIP_GAP_ATTR = "data-chip-gap";
 // D-185：「＋ グループを追加」に付ける印。項目をここで離すと、新しいグループを作ってそこへ入れる
 export const NEW_GROUP_DROP_ATTR = "data-new-group-drop";
+// D-227：位置が変わったらなめらかに動かす欄・項目に付ける印。値は欄・項目ごとの名前（描き直しの前後で同じもの）
+export const MOTION_ATTR = "data-motion";
+// D-227：なめらかに動かす動き（Web Animations）の名前。ほかの動き（丸の並べ替えなど）と見分ける
+export const MOTION_ANIMATION_ID = "sc09-motion";
 
 // 指の位置の判定。どの欄の、出している項目の何番目の前に置くか（end はその欄の最後）。keep は、すき間の上なので今のまま。
 // たたんだ丸は項目を描いていないので、最後は画面の項目の数ではなく end で表す。newGroup は「＋ グループを追加」の上（D-185）
@@ -31,7 +37,39 @@ function dropTargets(): NodeListOf<HTMLElement> {
   );
 }
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
+
+// D-227：なめらかに動かしている途中のずれ。element と、その上にある動かしている途中の欄の分を合わせる（なければ 0）
+export function motionShift(element: Element | null): Point {
+  let x = 0;
+  let y = 0;
+  for (
+    let node = element?.closest(`[${MOTION_ATTR}]`) ?? null;
+    node;
+    node = node.parentElement?.closest(`[${MOTION_ATTR}]`) ?? null
+  ) {
+    if (
+      !node
+        .getAnimations()
+        .some((animation) => animation.id === MOTION_ANIMATION_ID)
+    ) {
+      continue;
+    }
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+    x += matrix.m41;
+    y += matrix.m42;
+  }
+  return { x, y };
+}
+
+// D-227：動き終わった後の位置（なめらかに動かしている途中のずれを除く）
+function settledRect(element: Element): DOMRect {
+  const rect = element.getBoundingClientRect();
+  const shift = motionShift(element);
+  return shift.x === 0 && shift.y === 0
+    ? rect
+    : new DOMRect(rect.x - shift.x, rect.y - shift.y, rect.width, rect.height);
+}
 
 // D-225：欄ごとの、項目の並びの高さ（key はグループの key、未分類は空文字）。元の場所を詰める前に測り、離すまでこの高さを保つ
 export function chipListHeights(): Record<string, number> {
@@ -74,7 +112,7 @@ function chipBoxes(area: HTMLElement): ChipBox[] {
   ].map((element) => {
     const seq = element.getAttribute(CHIP_SEQ_ATTR);
     return {
-      rect: element.getBoundingClientRect(),
+      rect: settledRect(element),
       seq: seq === null ? null : Number(seq),
     };
   });
@@ -117,7 +155,7 @@ function groupKeyOf(area: HTMLElement): string | null {
  */
 export function dropHitAt(point: Point): DropHit | null {
   for (const area of dropTargets()) {
-    if (!contains(area.getBoundingClientRect(), point)) continue;
+    if (!contains(settledRect(area), point)) continue;
     if (area.hasAttribute(NEW_GROUP_DROP_ATTR)) return { newGroup: true };
     const groupKey = groupKeyOf(area);
     const rows = rowsOf(chipBoxes(area));
@@ -166,7 +204,7 @@ export function keyboardDropPoints(): Point[] {
       ? []
       : rowsOf(chipBoxes(area));
     if (rows.length === 0) {
-      const rect = area.getBoundingClientRect();
+      const rect = settledRect(area);
       points.push({
         x: rect.left + rect.width / 2,
         y: rect.top + rect.height / 2,
