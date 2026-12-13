@@ -1364,8 +1364,9 @@ export function GroupingEditor({
             <DragOverlay>
               {draggingItem ? (
                 // 件数を添えても名前が折り返さないよう、元の持ち物の幅より広がってよい（画面の幅まで）。
-                // 角の丸みは持ち物と同じく一定にし、画面の幅で折り返す長い名前も枠の中に収める
-                <span className="flex w-max max-w-[calc(100vw-2.5rem)] cursor-grabbing items-center gap-2 rounded-3xl border border-brand bg-background px-4 py-2 shadow-md">
+                // 角の丸みは持ち物と同じく一定にし、画面の幅で折り返す長い名前も枠の中に収める。
+                // D-224（利用者の指示）：枠は緑にせず、ふだんの項目と同じ色にして影だけで浮かせる（SC-07 の動かしている行と同じ）
+                <span className="flex w-max max-w-[calc(100vw-2.5rem)] cursor-grabbing items-center gap-2 rounded-3xl border border-line-strong bg-background px-4 py-2 shadow-md">
                   <span className="min-w-0 wrap-break-word">
                     {draggingItem.name}
                   </span>
