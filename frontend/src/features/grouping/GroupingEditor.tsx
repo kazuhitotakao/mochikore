@@ -1548,7 +1548,9 @@ export function GroupingEditor({
 }
 
 // 移し先の枠の見た目。ドラッグで上にいるときは、色だけでなく枠を太くして示す。
-// D-98（利用者の指示）：「ここに移します」の文は出さず、枠の強調だけにする
+// D-98（利用者の指示）：「ここに移します」の文は出さず、枠の強調だけにする。
+// D-224（利用者が案から選んだ）：中にすき間を出して入る場所が分かる欄（開いた丸・未分類）は強調しない。
+// 強調するのは、すき間を出せないたたんだ丸と「＋ グループを追加」（D-185）だけ
 function dropAreaBorder(isOver: boolean, idle: string): string {
   if (isOver)
     return "border-brand-deep outline-2 outline-offset-2 outline-brand-deep";
@@ -1655,7 +1657,7 @@ function GroupCircle({
       {...{ [DROP_KEY_ATTR]: dropKey }}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={`flex min-w-0 touch-manipulation flex-col gap-2 rounded-2xl border-2 bg-white px-4 py-3 select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${dropAreaBorder(
-        isOver && isItemDrag(active),
+        collapsed && isOver && isItemDrag(active),
         "border-brand",
       )} ${collapsed ? "self-start" : ""} ${isDragging ? "relative z-10 cursor-grabbing shadow-md" : selecting ? "" : "cursor-grab"}`}
     >
@@ -1855,7 +1857,8 @@ function UnclassifiedArea({
   adder: ReactNode;
 }) {
   const dropData: DropData = { groupKey: null, label: "未分類" };
-  const { active, setNodeRef, isOver } = useDroppable({
+  // D-224：置く位置はすき間で示すので、欄の枠は強調しない
+  const { setNodeRef } = useDroppable({
     id: UNGROUPED_DROP_ID,
     data: dropData,
     disabled,
@@ -1869,10 +1872,7 @@ function UnclassifiedArea({
       ref={setNodeRef}
       aria-label="未分類"
       {...{ [DROP_KEY_ATTR]: "" }}
-      className={`relative flex flex-col gap-2 rounded-2xl border-2 border-dashed bg-white px-4 py-3 ${dropAreaBorder(
-        isOver && isItemDrag(active),
-        "border-line-strong",
-      )}`}
+      className="relative flex flex-col gap-2 rounded-2xl border-2 border-dashed border-line-strong bg-white px-4 py-3"
     >
       {/* 欄の見出し・余白を押すと開く。項目の間は、項目の押し間違いで開かないよう対象にしない（項目の並びが上に重なる）。
           キーボード・読み上げでは、項目がないときだけこのボタンを使い、項目があるときは下の「＋ 項目を追加」を使う */}
@@ -1981,7 +1981,8 @@ function ItemChips({
   );
 }
 
-// D-180：置く位置を、緑の点線と薄い緑（D-98 の色）で示す。SC-07 は D-216 で点線をやめたが、ここは元の場所を詰めないので、置く位置を印で示す。動かしている項目と同じ名前で大きさをそろえる（名前は見せない）
+// D-180：元の場所を詰めないので、置く位置にすき間を出す。D-224（利用者が案から選んだ）：SC-07（D-216）と同じく、
+// 点線の枠や色は付けず、ほかの項目がずれてできる空きだけで示す。動かしている項目と同じ名前・枠の太さで大きさをそろえる（名前は見せない）
 function ChipGapMark({ label }: { label: string }) {
   return (
     <li
@@ -1989,7 +1990,7 @@ function ChipGapMark({ label }: { label: string }) {
       {...{ [CHIP_GAP_ATTR]: "" }}
       className="min-w-0 max-w-full"
     >
-      <span className="block max-w-full rounded-3xl border-2 border-dashed border-brand/60 bg-brand-soft/70 px-[15px] py-[7px] wrap-break-word text-transparent select-none">
+      <span className="block max-w-full border border-transparent px-4 py-2 wrap-break-word text-transparent select-none">
         {label}
       </span>
     </li>
