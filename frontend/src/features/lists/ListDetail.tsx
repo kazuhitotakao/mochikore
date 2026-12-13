@@ -106,7 +106,7 @@ import { ListBadges } from "./ListBadges";
 import { ListMenu } from "./ListMenu";
 import { OrganizeItemsLink } from "./OrganizeItemsLink";
 import { SelectionList } from "./SelectionList";
-import { SHOW_CHECKED_PARAM } from "./showChecked";
+import { SHOW_CHECKED_PARAM, SHOWN_GROUPS_PARAM } from "./showChecked";
 import { RepeatGroupsToggle } from "./RepeatGroupsToggle";
 import { ShowCheckedToggle } from "./ShowCheckedToggle";
 import { TransferItemsDialog, type TransferMode } from "./TransferItemsDialog";
@@ -249,6 +249,8 @@ type Props = {
   categories: Category[];
   // D-94：チェック済みを表示したまま SC-06・SC-09 へ行って戻ったときだけ true
   initialShowChecked: boolean;
+  // D-232：見出しの「チェック済みを表示」で出していた繰り返し利用のグループ。SC-06・SC-09 から戻ったときだけ渡す
+  initialShownGroupIds?: readonly number[];
   // 共通2の「←」。SC-07-4・D-73：同じ行の右端に「…」を置く（SC-07 だけ）
   backLink?: ReactNode;
   // 「←」の下、見出しの上に出す通知（公開リストをコピーした直後など、SC-07 だけ）
@@ -269,6 +271,7 @@ export function ListDetail({
   renderId,
   categories,
   initialShowChecked,
+  initialShownGroupIds = [],
   backLink,
   notice: topNotice,
   realtime,
@@ -281,6 +284,9 @@ export function ListDetail({
   const dndId = useId();
   // D-124：まとめ表示では同じ画面に複数のリストが並ぶので、カーソルの移り先のスイッチもリストごとに分ける
   const showCheckedSwitchId = `${SHOW_CHECKED_SWITCH_ID}-${list.id}`;
+  // D-232：繰り返し利用のグループの見出しの「チェック済みを表示」（グループのIDはリストをまたいでも重ならない）
+  const groupCheckedSwitchId = (groupId: number) =>
+    `${SHOW_CHECKED_SWITCH_ID}-group-${groupId}`;
   const combinedHeadingId = useId();
   // D-154：SC-07 のリスト名。上に残した「←」の行の下に隠れたら、行の中にリスト名を出す
   const pageHeadingId = useId();
@@ -383,6 +389,12 @@ export function ListDetail({
   // D-94：チェック済みは初めは隠す。画面の中だけの状態で、開き直すと隠した状態から始まる。
   // 表示したまま SC-06・SC-09 へ行って戻ったときだけ、表示を引き継ぐ（利用者の指示）
   const [showChecked, setShowChecked] = useState(initialShowChecked);
+  // D-232（利用者が案から選んだ）：繰り返し利用のグループの見出しの「チェック済みを表示」で出しているグループ。
+  // リスト名の行の切り替え（通常のグループと未分類だけ）とは別にグループごとに持つ。同じく画面の中だけの状態で、
+  // 開き直すと隠して始め、SC-06・SC-09 へ行って戻ったときだけ引き継ぐ
+  const [shownRepeatGroupIds, setShownRepeatGroupIds] = useState<
+    ReadonlySet<number>
+  >(() => new Set(initialShownGroupIds));
   // D-110：たたんだグループ。この端末のブラウザにリストごとに覚えるので、開き直しても保つ
   const collapsedGroups = useCollapsedGroups(
     list.id,
@@ -517,12 +529,23 @@ export function ListDetail({
   useEffect(() => {
     if (repeatHidden && repeatGroupCount === 0) setRepeatHidden(false);
   }, [repeatHidden, repeatGroupCount, setRepeatHidden]);
-  // チェック済みとして隠す持ち物か。「チェック済みを表示（n件）」「チェック済みを削除（n件）」もこの持ち物だけを数える
+  // リスト名の行の「チェック済みを表示」で隠す・出す持ち物か（通常のグループと未分類のチェック済み）。
+  // 「チェック済みを表示（n件）」「チェック済みを削除（n件）」もこの持ち物だけを数える（D-122）。
+  // D-232（利用者が案から選んだ）：繰り返し利用のグループのチェック済みは、見出しの「チェック済みを表示」で隠す・出す
   const hidesWhenChecked = (item: PackingListItem) =>
     item.is_checked && !isRepeatGroup(item.group_id);
-  // 繰り返し利用のグループで、下（チェック済みの側）に並べる持ち物か。付けた直後の1秒はまだ元の位置に残す
+  // D-232：そのグループ（null は未分類）のチェック済みを出しているか
+  const showsCheckedIn = (groupId: number | null) =>
+    groupId !== null && isRepeatGroup(groupId)
+      ? shownRepeatGroupIds.has(groupId)
+      : showChecked;
+  // チェック済みとして今は隠している持ち物か。D-232：繰り返し利用のグループも、通常と同じくチェックしたら隠れる
+  const isCheckedHidden = (item: PackingListItem) =>
+    item.is_checked && !showsCheckedIn(item.group_id);
+  // 繰り返し利用のグループで、下（チェック済みの側）に並べる持ち物か。付けた直後の1秒はまだ元の位置に残す。
+  // D-232：隠れるのを待っている間（delayedIds）も、通常と同じく元の位置に残す
   const sinksInRepeat = (item: PackingListItem) =>
-    item.is_checked && !settlingIds.has(item.id);
+    item.is_checked && !settlingIds.has(item.id) && !delayedIds.has(item.id);
   // 日付が変わったら、前回の日付（「前回 今日」→「前回 11/25・1日前」）を描き直す。チェックは自動では外れない
   const today = useTokyoDay();
 
@@ -572,18 +595,16 @@ export function ListDetail({
   const visibleItems = items.filter(
     (item) =>
       !isHiddenRepeatGroup(item.group_id) &&
-      (showChecked || !hidesWhenChecked(item) || delayedIds.has(item.id)),
+      (!isCheckedHidden(item) || delayedIds.has(item.id)),
   );
   const previewItems = applyItemDragPreview(items, itemPreview);
-  // D-122：繰り返し利用のグループからチェック済みの持ち物を通常のグループへ動かしている間も、その行は出したままにする
-  const sortableItems = showChecked
-    ? previewItems
-    : previewItems.filter(
-        (item) =>
-          !hidesWhenChecked(item) ||
-          delayedIds.has(item.id) ||
-          item.id === draggingItemId,
-      );
+  // D-122：チェック済みの持ち物を、隠しているグループへ動かしている間も、その行は出したままにする
+  const sortableItems = previewItems.filter(
+    (item) =>
+      !isCheckedHidden(item) ||
+      delayedIds.has(item.id) ||
+      item.id === draggingItemId,
+  );
   const draggingItem = items.find((item) => item.id === draggingItemId);
   // 「よく使うグループに保存」の対象。ほかのメンバーがグループを消したら、ダイアログも出さない
   const savingGroup = groups.find((group) => group.id === savingGroupId);
@@ -601,8 +622,31 @@ export function ListDetail({
         !items.some((item) => item.group_id === group.id),
     );
   if (showChecked && !hasHideable) setShowChecked(false);
+  // D-232：繰り返し利用のグループごとのチェック済みの件数（見出しの「チェック済みを表示（n件）」）。
+  // 出しているグループのチェックが全部外れた・通常に戻した・消えたら、リスト名の行の切り替え（D-139）と同じく、
+  // 出すのをやめる（次にチェックしたときは隠れる）
+  const repeatCheckedCounts = new Map<number, number>();
+  for (const item of items) {
+    if (
+      item.is_checked &&
+      item.group_id !== null &&
+      isRepeatGroup(item.group_id)
+    )
+      repeatCheckedCounts.set(
+        item.group_id,
+        (repeatCheckedCounts.get(item.group_id) ?? 0) + 1,
+      );
+  }
+  if ([...shownRepeatGroupIds].some((id) => !repeatCheckedCounts.has(id))) {
+    setShownRepeatGroupIds(
+      new Set(
+        [...shownRepeatGroupIds].filter((id) => repeatCheckedCounts.has(id)),
+      ),
+    );
+  }
   // D-101：チェック済みを隠しているときは、中の全有効持ち物がチェック済みのグループ（未分類を含む）を
   // 見出しごと隠す。D-106：0件のグループは保存したチェックを使い、同じ1秒の猶予を保つ。
+  // D-232（利用者が案から選んだ）：繰り返し利用のグループは、全部チェック済みで隠れても見出しを残す（見出しの「チェック済みを表示」で出せるように）。
   // D-195：隠している繰り返し利用のグループは、チェック済みの表示にかかわらず（空のグループも）見出しごと隠す。
   // 選ぶ表示（SelectionList）・グループの並べ替え（表示中のグループの位置だけを入れ替える）も同じ扱いになる
   const hiddenSectionIds = new Set<number | null>([
@@ -612,27 +656,34 @@ export function ListDetail({
     ...(showChecked
       ? []
       : [...groups.map((group) => group.id), null].filter((groupId) =>
-          items.some((item) => item.group_id === groupId)
-            ? !visibleItems.some((item) => item.group_id === groupId)
-            : groupId !== null &&
-              groups.some(
-                (group) =>
-                  group.id === groupId &&
-                  group.is_checked &&
-                  group.check_mode !== "repeat",
-              ) &&
-              !delayedGroupIds.has(groupId),
+          isRepeatGroup(groupId)
+            ? false
+            : items.some((item) => item.group_id === groupId)
+              ? !visibleItems.some((item) => item.group_id === groupId)
+              : groupId !== null &&
+                groups.some(
+                  (group) =>
+                    group.id === groupId &&
+                    group.is_checked &&
+                    group.check_mode !== "repeat",
+                ) &&
+                !delayedGroupIds.has(groupId),
         )),
   ]);
   const visibleGroups = groups.filter(
     (group) => !hiddenSectionIds.has(group.id),
   );
 
-  // D-94：引き継ぎの印はURLから取り除き、再読み込みでは隠した状態から始める
+  // D-94：引き継ぎの印はURLから取り除き、再読み込みでは隠した状態から始める（D-232：グループごとの印も）
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has(SHOW_CHECKED_PARAM)) return;
+    if (
+      !url.searchParams.has(SHOW_CHECKED_PARAM) &&
+      !url.searchParams.has(SHOWN_GROUPS_PARAM)
+    )
+      return;
     url.searchParams.delete(SHOW_CHECKED_PARAM);
+    url.searchParams.delete(SHOWN_GROUPS_PARAM);
     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }, []);
 
@@ -690,18 +741,20 @@ export function ListDetail({
 
   // 少し待った後、チェック済みの行が表示から外れる直前に呼ばれる
   function handleHideDelayEnd(itemId: number) {
-    // 待っている間に全部表示へ切り替えた・チェックを外した・削除したときは、何も隠れない
-    if (showChecked) return;
     const item = items.find((existing) => existing.id === itemId);
-    // 待っている間に繰り返し利用のグループへ移した・設定を変えたときも隠れない（D-122）
-    if (!item || !hidesWhenChecked(item)) return;
+    // 待っている間に表示へ切り替えた・チェックを外した・削除した・出しているグループへ移した・グループの種類を
+    // 変えたときは、何も隠れない（D-122・D-232）
+    if (!item || !isCheckedHidden(item)) return;
+    const repeat = item.group_id !== null && isRepeatGroup(item.group_id);
 
     // D-101：グループの持ち物が全部チェック済みなら、見出しごと隠れる。
-    // そのときは、見出しのチェック欄にカーソルがあっても移す
+    // そのときは、見出しのチェック欄にカーソルがあっても移す。
+    // D-232：繰り返し利用のグループは見出しを残すので、行だけが隠れる
     const sectionItems = items.filter(
       (existing) => existing.group_id === item.group_id,
     );
-    const sectionHides = sectionItems.every((existing) => existing.is_checked);
+    const sectionHides =
+      !repeat && sectionItems.every((existing) => existing.is_checked);
     const row = document.getElementById(itemCheckboxId(itemId))?.closest("li");
     // D-110：たたんだグループは行を出していないので、見出しのまとめてチェックの後は区切りそのものから探す
     const section =
@@ -718,6 +771,7 @@ export function ListDetail({
     if (!focusInArea && !focusLost) return;
 
     // 画面の並びで、隠れる所より後ろにある未チェックの持ち物へ移す。なければ表示のスイッチへ。
+    // D-232：繰り返し利用のグループの行なら、そのグループの見出しのスイッチへ。
     // たたんだグループ（D-110）の持ち物は画面に出ていないので飛ばす
     const displayed = displayOrder();
     const last = sectionHides ? sectionItems[sectionItems.length - 1] : item;
@@ -731,16 +785,25 @@ export function ListDetail({
       );
     pendingFocusId.current = next
       ? itemCheckboxId(next.id)
-      : showCheckedSwitchId;
+      : repeat && item.group_id !== null
+        ? groupCheckedSwitchId(item.group_id)
+        : showCheckedSwitchId;
   }
 
   // D-122：繰り返し利用のグループでチェックした行が、1秒たって下へ動く直前に呼ばれる。
+  // D-232：見出しの「チェック済みを表示」で出しているときだけ（隠しているときは、通常と同じく1秒で隠れる）。
   // その行にカーソルがあれば、続けてチェックできるよう、後ろにある未チェックの持ち物へ移す（隠すときと同じ、SC-07-7）。
   // 後ろになければ、動いた行のチェック欄に戻す（行を動かすと、ブラウザがカーソルを外すことがあるため）
   function handleSinkDelayEnd(itemId: number) {
     const item = items.find((existing) => existing.id === itemId);
-    // 待っている間に外した・通常のグループへ移した・設定を変えたときは動かない
-    if (!item || !item.is_checked || !isRepeatGroup(item.group_id)) return;
+    // 待っている間に外した・通常のグループへ移した・設定を変えた・隠したときは動かない
+    if (
+      !item ||
+      !item.is_checked ||
+      !isRepeatGroup(item.group_id) ||
+      isCheckedHidden(item)
+    )
+      return;
 
     const row = document.getElementById(itemCheckboxId(itemId))?.closest("li");
     const active = document.activeElement;
@@ -827,11 +890,20 @@ export function ListDetail({
     flushSync(() => setPastedText(null));
     const intoHiddenRepeat = countAddedIntoHiddenRepeat(result);
     applyAddedWithGroups(result);
-    // D-163：チェック済みで足した項目は、チェック済みを隠している間はすぐ隠れるので、足りなく見えないよう件数を添える
-    const hidden = showChecked
-      ? 0
-      : result.items.filter((item) => item.is_checked && hidesWhenChecked(item))
-          .length;
+    // D-163：チェック済みで足した項目は、チェック済みを隠している間はすぐ隠れるので、足りなく見えないよう件数を添える。
+    // D-232：繰り返し利用のグループに入った分も、見出しで出していなければ隠れる（グループごと隠している分は下の文で知らせる）
+    const createdRepeatIds = new Set(
+      result.groups
+        .filter((group) => group.check_mode === "repeat")
+        .map((group) => group.id),
+    );
+    const hidden = result.items.filter((item) => {
+      if (!item.is_checked) return false;
+      if (item.group_id === null) return !showChecked;
+      if (createdRepeatIds.has(item.group_id)) return !hidesRepeatGroups;
+      if (!isRepeatGroup(item.group_id)) return !showChecked;
+      return !hidesRepeatGroups && !shownRepeatGroupIds.has(item.group_id);
+    }).length;
     setNotice(
       result.items.length > 0
         ? `${result.items.length}件を追加しました。${hidden > 0 ? `チェック済みの${hidden}件は隠れています。` : ""}${intoHiddenRepeat > 0 ? `${intoHiddenRepeat}件は、隠している繰り返し利用のグループに入りました。` : ""}`
@@ -846,10 +918,11 @@ export function ListDetail({
     if (before && before.is_checked !== item.is_checked) {
       groupCheckUndo.current.delete(item.group_id);
     }
-    // D-122：繰り返し利用のグループの持ち物は、チェックしても隠さず、1秒たってから下へ動かす
+    // チェック済みを隠しているときは、1秒見せてから隠す（D-94。D-232：繰り返し利用のグループも同じ）。
+    // 繰り返し利用のグループで見出しの「チェック済みを表示」で出しているときは、1秒たってから下へ動かす（D-122）
     if (before && !before.is_checked && item.is_checked) {
-      if (isRepeatGroup(item.group_id)) sinkLater(item.id);
-      else if (!showChecked && hidesWhenChecked(item)) hideLater(item.id);
+      if (isCheckedHidden(item)) hideLater(item.id);
+      else if (isRepeatGroup(item.group_id)) sinkLater(item.id);
     }
     // 外したら待たずに戻す（繰り返し利用のグループでは、すぐ未チェックの側へ戻る）
     if (!item.is_checked) {
@@ -1153,7 +1226,7 @@ export function ListDetail({
         current.filter(
           (item) =>
             item.group_id === targetGroupId &&
-            (showChecked || !hidesWhenChecked(item) || delayedIds.has(item.id)),
+            (!isCheckedHidden(item) || delayedIds.has(item.id)),
         ),
         activeItem.id,
         overItem.id,
@@ -1195,7 +1268,7 @@ export function ListDetail({
       const previewGroup = moved.filter(
         (item) =>
           item.group_id === targetGroupId &&
-          (showChecked || !hidesWhenChecked(item) || delayedIds.has(item.id)),
+          (!isCheckedHidden(item) || delayedIds.has(item.id)),
       );
       const newIndex = previewGroup.findIndex(
         (item) => item.id === activeItem.id,
@@ -1265,10 +1338,10 @@ export function ListDetail({
     setItems(moved);
     setReordering(true);
     setReorderError(null);
-    // D-122：チェック済みの持ち物を繰り返し利用のグループから通常のグループへ出すと、チェック済みとして隠れる。
+    // D-122：チェック済みの持ち物を、チェック済みを隠しているグループへ出すと隠れる（D-232：繰り返し利用のグループも）。
     // 置いた直後に消えると分かりにくいので、チェックしたときと同じく少しだけ見せてから隠す（D-94）
     const movedItem = move && moved.find((item) => item.id === move.item_id);
-    if (movedItem && !showChecked && hidesWhenChecked(movedItem)) {
+    if (movedItem && isCheckedHidden(movedItem)) {
       hideLater(movedItem.id);
     }
     try {
@@ -1396,6 +1469,11 @@ export function ListDetail({
           : candidate,
       ),
     );
+    // D-232：チェック済みを表示している間に繰り返し利用にしたら、見出しの「チェック済みを表示」も出した状態で始め、
+    // 見えていたチェック済みを急に隠さない
+    if (next === "repeat" && showChecked) {
+      setShownRepeatGroupIds((current) => new Set(current).add(groupId));
+    }
     setNotice(checkModeChangedNotice(group.name, next, hidesRepeatGroups));
     const pending = pendingCheckModes.current.get(groupId);
     if (pending) {
@@ -1585,16 +1663,17 @@ export function ListDetail({
     }
 
     const allChecked = groupItems.every((item) => item.is_checked);
-    // D-122：繰り返し利用のグループは隠さないので、チェック済みを表示しているときと同じ動きにする
-    // （全部チェック済みなら全部外し、そうでなければ全部付ける。1秒の取り消しは使わない）
-    const shown = showChecked || isRepeatGroup(groupId);
+    const repeat = isRepeatGroup(groupId);
+    // D-232：繰り返し利用のグループは、見出しの「チェック済みを表示」で出しているかで決める
+    const shown = showsCheckedIn(groupId);
     const previousIds = groupCheckUndo.current.get(groupId);
     const undoItems = groupItems.filter(
       (item) => previousIds?.has(item.id) && isWaitingToHide(item.id),
     );
     const undoing = !shown && allChecked && undoItems.length > 0;
     // D-99：表示中は全件解除し、非表示中は猶予内の取り消しだけにする。
-    const uncheckingAll = allChecked && !undoing && shown;
+    // D-122・D-232：繰り返し利用のグループは、全部隠れても見出しが残るので、猶予の後に押したら全部外す
+    const uncheckingAll = allChecked && !undoing && (shown || repeat);
     if (allChecked && !undoing && !uncheckingAll) return;
 
     const targets = undoing ? undoItems : groupItems;
@@ -1605,7 +1684,7 @@ export function ListDetail({
     if (undoing) {
       groupCheckUndo.current.delete(groupId);
       for (const item of targets) cancelHide(item.id);
-    } else if (!shown) {
+    } else if (checked && !shown) {
       groupCheckUndo.current.set(
         groupId,
         new Set(changedItems.map((item) => item.id)),
@@ -1613,11 +1692,14 @@ export function ListDetail({
       for (const item of changedItems) hideLater(item.id);
     } else {
       groupCheckUndo.current.delete(groupId);
+      // 1件ずつ付けて隠れるのを待っている持ち物も、外したらすぐ戻す
+      if (!checked) for (const item of changedItems) cancelHide(item.id);
     }
-    // D-122：繰り返し利用のグループでまとめて付けた持ち物も、1秒たってから下へ動かす。外したらすぐ戻す
-    if (isRepeatGroup(groupId)) {
+    // D-122：繰り返し利用のグループでまとめて付けた持ち物も、1秒たってから下へ動かす（D-232：出しているときだけ）。
+    // 外したらすぐ戻す
+    if (repeat) {
       for (const item of changedItems) {
-        if (checked) sinkLater(item.id);
+        if (checked && shown) sinkLater(item.id);
         else cancelSink(item.id);
       }
     }
@@ -1719,10 +1801,10 @@ export function ListDetail({
         if (!previous.is_checked) {
           cancelHide(itemId);
           cancelSink(itemId);
+        } else if (isCheckedHidden(previous)) {
+          hideLater(itemId);
         } else if (isRepeatGroup(previous.group_id)) {
           sinkLater(itemId);
-        } else if (!showChecked && hidesWhenChecked(previous)) {
-          hideLater(itemId);
         }
         setItems((current) =>
           current.map((item) =>
@@ -1980,6 +2062,17 @@ export function ListDetail({
           if (groupId !== null)
             openFromRowMenu(() => setSavingGroupId(groupId), backToMenu);
         }}
+        // D-232（利用者の指示）：繰り返し利用のグループの見出しの「チェック済みを表示（n件）」。チェック済みがあるときだけ出す
+        checkedToggle={
+          groupId !== null && repeatCheckedCounts.has(groupId) && !selecting
+            ? {
+                id: groupCheckedSwitchId(groupId),
+                on: shownRepeatGroupIds.has(groupId),
+                count: repeatCheckedCounts.get(groupId) ?? 0,
+                onToggle: () => toggleShownRepeatGroup(groupId),
+              }
+            : undefined
+        }
         collapsed={collapsed}
         onToggleCollapsed={() => {
           if (groupId !== null) collapsedGroups.toggle(groupId);
@@ -2051,6 +2144,16 @@ export function ListDetail({
         onToggle={() => setShowChecked((shown) => !shown)}
       />
     );
+  }
+
+  // D-232（利用者の指示）：繰り返し利用のグループの見出しの「チェック済みを表示」。そのグループのチェック済みだけを出す・隠す。
+  // リスト名の行の切り替えと同じく画面の表示だけを変え、通信しない
+  function toggleShownRepeatGroup(groupId: number) {
+    setShownRepeatGroupIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(groupId)) next.add(groupId);
+      return next;
+    });
   }
 
   // D-195（利用者が案から選んだ）：繰り返し利用のグループの表示の切り替え。「チェック済みを表示」の左に同じ形で置き、
@@ -2249,6 +2352,7 @@ export function ListDetail({
                     <OrganizeItemsLink
                       href={listPagePath(`/lists/${list.id}/grouping`, {
                         showChecked,
+                        shownGroupIds: [...shownRepeatGroupIds],
                         combinedViewId,
                       })}
                       disabled={reordering || groupChecking !== undefined}
@@ -2257,6 +2361,7 @@ export function ListDetail({
                       listId={list.id}
                       listTitle={meta.title}
                       showChecked={showChecked}
+                      shownGroupIds={[...shownRepeatGroupIds]}
                       onChecksReset={handleChecksReset}
                       checkedItemIds={checkedItemIds}
                       onCheckedItemsDeleted={(itemIds, result) =>

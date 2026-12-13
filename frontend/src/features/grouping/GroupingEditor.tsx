@@ -288,6 +288,8 @@ type Props = {
   initialState: GroupingState;
   // D-95：SC-07 でチェック済みを表示中に開いたときは true。開いたときの表示で、画面の中でも切り替えられる
   includeChecked: boolean;
+  // D-232：SC-07 で見出しの「チェック済みを表示」で出していた繰り返し利用のグループ。ここでは使わず、戻った SC-07 へ渡す
+  shownGroupIds: number[];
   // F-35・D-119：共同編集の配信の接続先。設定がなければ null
   realtime: RealtimeConfig | null;
   // D-124：まとめ表示から開いた SC-07 から来たときの、そのまとめ表示のID。戻った SC-07 の「←」で使う
@@ -300,6 +302,7 @@ export function GroupingEditor({
   listId,
   initialState,
   includeChecked,
+  shownGroupIds,
   realtime,
   combinedViewId,
 }: Props) {
@@ -410,14 +413,11 @@ export function GroupingEditor({
   });
   // D-95：出さないチェック済みも下書きには残し、今の所属のまま保存する（API-30 は全有効持ち物の所属を受け取る）
   // 切り替えても下書き（所属・丸・名前）は変えないので、隠した後に戻しても動かした所属が残る
-  // D-122：繰り返し利用のグループ（下書きの設定・所属で判定）の持ち物は、SC-07 と同じくチェックしても隠さない
   const repeatKeys = new Set(
     draft.groups
       .filter((group) => group.checkMode === "repeat")
       .map((group) => group.key),
   );
-  const hidesWhenChecked = (item: PackingListItem) =>
-    item.is_checked && !repeatKeys.has(draft.assignment[item.id] ?? "");
   // D-231（利用者が案から選んだ）：SC-07 で繰り返し利用のグループを隠していたら、ここでも丸ごと（中の項目も）隠して始め、
   // 「←」の行の切り替えで変えられる。チェック済みの表示と同じく、切り替えた分は戻った SC-07 にも残る
   // （値は SC-07・SC-20 と同じくこの端末に覚える、D-195）。隠した丸も下書きには残し、所属・順番はそのまま保存する（D-95 と同じ）
@@ -448,9 +448,13 @@ export function GroupingEditor({
     ...liveItems.filter((item) => !inOrder.has(item.id)),
   ];
   const shownItems = orderedItems.filter(
-    (item) => (showChecked || !hidesWhenChecked(item)) && !inHiddenGroup(item),
+    (item) => (showChecked || !item.is_checked) && !inHiddenGroup(item),
   );
-  const checkedCount = liveItems.filter(hidesWhenChecked).length;
+  // D-232（利用者が案から選んだ）：繰り返し利用のグループの持ち物も、通常と同じく「チェック済みを表示」で隠す・出し、件数に数える
+  // （SC-07 の見出しごとの切り替えは、ここには置かない）。隠した繰り返し利用の丸（D-231）の分は押しても出ないので数えない
+  const checkedCount = liveItems.filter(
+    (item) => item.is_checked && !inHiddenGroup(item),
+  ).length;
   // SC-09-2・14：「←」の右の表示の切り替え。それぞれ、切り替えるものがあるときだけ出す
   const hasCollapseSwitch = shownGroups.length > 0;
   const hasCheckedSwitch = checkedCount > 0;
@@ -1087,7 +1091,11 @@ export function GroupingEditor({
     // D-146：来た SC-07 と同じ表示なら、ブラウザの戻ると同じく手元の画面をすぐ出して読み直す（保存した整理はそこで届く）
     goBackTo(
       router,
-      listPagePath(`/lists/${listId}`, { showChecked, combinedViewId }),
+      listPagePath(`/lists/${listId}`, {
+        showChecked,
+        shownGroupIds,
+        combinedViewId,
+      }),
       "replace",
     );
   }

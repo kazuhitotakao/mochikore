@@ -11,7 +11,7 @@ import {
   combinedViewIdOf,
   listPagePath,
 } from "@/features/combined-views/returnPath";
-import { isShowChecked } from "@/features/lists/showChecked";
+import { isShowChecked, shownGroupIdsFrom } from "@/features/lists/showChecked";
 import { serverApi } from "@/lib/api/server";
 import type { Category, PackingListDetail } from "@/types/api";
 
@@ -46,12 +46,13 @@ export default async function EditListPage(
   // D-119：リスト名・説明・カテゴリーを編集できるのは所有者だけ。共同編集のメンバーには画面を出さない
   if (!list.is_owner) notFound();
   // 「←」と保存の後の戻り先（SC-06-6）。一覧から開いたときは一覧へ（D-120）。
-  // D-94：SC-07 でチェック済みを表示したまま来たときは、戻ったときも表示したままにする
+  // D-94：SC-07 でチェック済みを表示したまま来たときは、戻ったときも表示したままにする（D-232：繰り返し利用のグループごとの表示も）
   // D-124：まとめ表示から開いた SC-07 から来たときは、戻った SC-07 の「←」でまとめ表示へ戻せるよう、開いた元も渡す
   const returnHref = fromIndex
     ? "/lists"
     : listPagePath(`/lists/${list.id}`, {
         showChecked: isShowChecked(searchParams.show_checked),
+        shownGroupIds: shownGroupIdsFrom(searchParams.shown_groups),
         combinedViewId: combinedViewIdOf(searchParams),
       });
 
