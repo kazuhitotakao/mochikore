@@ -948,7 +948,7 @@ export function GroupingEditor({
     }
   }
 
-  // D-183（利用者の指示）：丸の「…」の「項目を追加」・未分類の欄（項目があるときは項目の最後の「＋ 項目を追加」も）で、その欄の項目の最後に入力欄を開く。
+  // D-183・D-229（利用者の指示）：丸・未分類の項目の並びの最後の丸い「＋」と未分類の欄で、その欄の項目の最後に入力欄を開く。
   // たたんだ丸は開いてから出す。スマホでキーボードを出すため、押した操作の中で欄を描いてカーソルを置く（AddItemField）
   function openAddField(key: string | null) {
     if (busy || draggingId !== null) return;
@@ -1629,7 +1629,7 @@ type GroupCircleProps = {
   gap: ChipGap | null;
   // D-225：動かしている項目の元の場所を詰めた後に保つ、項目の並びの高さ（詰めていなければ null）
   heldHeight: number | null;
-  // D-183：「…」の「項目を追加」を押したとき（中の項目の最後に入力欄を開く）
+  // D-229：項目の並びの最後の丸い「＋」を押したとき（中の項目の最後に入力欄を開く）
   onAddItem: () => void;
   // D-183：開いた入力欄（開いていなければ出さない）
   adder: ReactNode;
@@ -1763,18 +1763,6 @@ function GroupCircle({
               // D-109：名前の変更は名前を押して行うので、ここには置かない
               <ul className="absolute right-0 z-10 mt-1 w-64 menu py-1">
                 <li>
-                  {/* D-183（利用者の指示）：中の項目の最後に入力欄を開く。たたんでいれば開いてから出す。
-                      よく使う操作なので一番上に置く */}
-                  <button
-                    type="button"
-                    onClick={() => choose(onAddItem)}
-                    className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press"
-                  >
-                    <Icon name="plus" className="size-5 text-muted" />
-                    <span>項目を追加</span>
-                  </button>
-                </li>
-                <li>
                   {/* SC-09-5・D-102：名前だけを、その場で保存する（下書きの保存は待たない） */}
                   <button
                     type="button"
@@ -1816,7 +1804,8 @@ function GroupCircle({
           </button>
         </div>
       </div>
-      {/* D-183：「…」の「項目を追加」で開いた入力欄は、中の項目の最後に出す（中が空でも） */}
+      {/* D-229（利用者の指示）：どのグループに足すかが分かるよう、中の項目の並びの最後にいつも丸い「＋」を出す（中が空でも）。
+          押すと、その下が入力欄になる。「…」の「項目を追加」（D-183）はやめた */}
       <div id={contentId} hidden={collapsed}>
         {!collapsed && (
           <ItemChips
@@ -1827,6 +1816,15 @@ function GroupCircle({
             gap={gap}
             heldHeight={heldHeight}
             adder={adder}
+            addButton={
+              !adder && (
+                <AddItemButton
+                  onClick={onAddItem}
+                  disabled={disabled}
+                  label={`${name}に項目を追加`}
+                />
+              )
+            }
           />
         )}
       </div>
@@ -1887,7 +1885,7 @@ function NewGroupButton({
 }
 
 // SC-09-6：未分類の欄へドラッグして離すと戻す（D-58）。
-// D-183（利用者の指示）：欄を押すと、項目の最後に入力欄を開く。項目があるときは、項目の最後に「＋ 項目を追加」も出す
+// D-183（利用者の指示）：欄を押すと、項目の最後に入力欄を開く。項目があるときは、項目の並びの最後に丸い「＋」も出す（D-229）
 function UnclassifiedArea({
   items,
   disabled,
@@ -1932,7 +1930,7 @@ function UnclassifiedArea({
       className="relative flex flex-col gap-2 rounded-2xl border-2 border-dashed border-line-strong bg-white px-4 py-3"
     >
       {/* 欄の見出し・余白を押すと開く。項目の間は、項目の押し間違いで開かないよう対象にしない（項目の並びが上に重なる）。
-          キーボード・読み上げでは、項目がないときだけこのボタンを使い、項目があるときは下の「＋ 項目を追加」を使う */}
+          キーボード・読み上げでは、項目がないときだけこのボタンを使い、項目があるときは項目の並びの最後の丸い「＋」を使う */}
       <button
         type="button"
         onPointerDown={() => {
@@ -1963,25 +1961,53 @@ function UnclassifiedArea({
         onSelect={onSelectItem}
         gap={gap}
         heldHeight={heldHeight}
-        adder={
-          adder ||
-          (items.length > 0 && (
-            // D-183（利用者の指示）：項目があるときは、項目の最後に「＋ 項目を追加」を出す。押すと、ここが入力欄になる。
-            // 別の丸で入力欄を開いたまま押しても届くよう、押し始めはカーソルを動かさない（keepAddFieldProps）
-            <button
-              type="button"
-              {...keepAddFieldProps}
+        adder={adder}
+        // D-183（利用者の指示）：項目があるときは、項目の並びの最後に丸い「＋」を出す（丸と同じ形、D-229）
+        addButton={
+          !adder &&
+          items.length > 0 && (
+            <AddItemButton
               onClick={onAddItem}
               disabled={disabled}
-              className="flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-brand press-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
-            >
-              <Icon name="plus" className="size-5" />
-              項目を追加
-            </button>
-          ))
+              label="未分類に項目を追加"
+            />
+          )
         }
       />
     </section>
+  );
+}
+
+// D-229（利用者が案から選んだ）：丸・未分類の項目の並びの最後の丸い「＋」。項目と同じ高さの点線の丸にし、行を増やさずに
+// 「ここに足す」を形で示す。押すと、項目の最後に入力欄を開く。
+// 別の欄で入力欄を開いたまま押しても届くよう、押し始めはカーソルを動かさない（keepAddFieldProps）。
+// label は読み上げの名前で、どの欄に足すかを添える。押せる範囲は44px四方以上（tap-target、D-73）。
+// 丸の中にあるが、「…」と同じく押し続けても丸を持ち上げない（data-no-drag、D-98）
+function AddItemButton({
+  onClick,
+  disabled,
+  label,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-no-drag
+      {...keepAddFieldProps}
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="tap-target flex items-center rounded-3xl border border-dashed border-line-strong px-4 py-2 text-brand press hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+    >
+      {/* 項目の名前の1行と同じ高さにして、項目の丸と大きさをそろえる */}
+      <span className="flex h-[1lh] items-center">
+        <Icon name="plus" className="size-5" />
+      </span>
+    </button>
   );
 }
 
@@ -1997,6 +2023,7 @@ function ItemChips({
   gap,
   heldHeight,
   adder,
+  addButton,
 }: {
   items: PackingListItem[];
   disabled: boolean;
@@ -2005,16 +2032,18 @@ function ItemChips({
   gap: ChipGap | null;
   heldHeight: number | null;
   adder?: ReactNode;
+  // D-229：項目の並びの最後に置く丸い「＋」
+  addButton?: ReactNode;
 }) {
   // 動かしている項目。D-112：選んだ持ち物をつかんだときは、一緒に移るほかの選んだ持ち物も動かしている項目にする
   const { active } = useDndContext();
   const activeItemId =
     active !== null && !isCircleId(active.id) ? Number(active.id) : null;
   const movingSelection = activeItemId !== null && selection.has(activeItemId);
-  // D-227：最後の行（入力欄・「＋ 項目を追加」）も、項目の並びが変わったらなめらかに動かす
+  // D-227：最後の入力欄・丸い「＋」も、項目の並びが変わったらなめらかに動かす
   const adderMotionKey = useId();
 
-  if (items.length === 0 && gap === null && !adder) return null;
+  if (items.length === 0 && gap === null && !adder && !addButton) return null;
 
   const chips = items.map((item, index) => (
     <ItemChip
@@ -2035,7 +2064,7 @@ function ItemChips({
   }
 
   // 利用者の指示：スマホの指でつかみやすいよう、持ち物の左右の間をあける。上下は画面を広く使えるよう詰める（D-73）。
-  // D-183：開いた入力欄（未分類は「＋ 項目を追加」も）は、最後に1行を使って置く。置く位置の判定（chipPlacement）には入れない。
+  // D-183：開いた入力欄は最後に1行を使い、丸い「＋」（D-229）は項目の並びの最後に置く。置く位置の判定（chipPlacement）には入れない。
   // 未分類の欄を押すボタン（UnclassifiedArea）より前に出す（relative）
   return (
     <ul
@@ -2044,6 +2073,11 @@ function ItemChips({
       style={heldHeight === null ? undefined : { minHeight: heldHeight }}
     >
       {chips}
+      {addButton && (
+        <li {...{ [MOTION_ATTR]: adderMotionKey }} className="flex">
+          {addButton}
+        </li>
+      )}
       {adder && (
         <li {...{ [MOTION_ATTR]: adderMotionKey }} className="w-full">
           {adder}
