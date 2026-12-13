@@ -9,16 +9,23 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FieldError } from "@/components/FieldError";
 import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { focusReopenedMenu, useInputModality } from "@/components/menuFocus";
 import { useDismiss } from "@/components/useDismiss";
+import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
 import { firstErrors, focusFirstError } from "@/features/auth/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { goBackTo } from "@/lib/backNavigation";
+import { carryNotice } from "./carriedNotice";
+import { rememberRemovedPublication } from "./listPublications";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
+import { forgetPublicListInMemory } from "./publicResultsMemory";
+import { PUBLIC_LISTS_PATH } from "./publicSearch";
 import { openShareSheet, useCanShare } from "./shareSheet";
 import { TextExportDialog } from "./TextExportDialog";
 import type { TextSource } from "./listText";
@@ -46,6 +53,10 @@ type Props = {
   // D-160：限定公開のリスト（SC-18）では「テキストでコピー」だけを出す。リンクを渡す相手は所有者が決め、
   // 公開一覧にも出さないので、リンクの操作と「通報する」は置かない（D-114）
   textOnly?: boolean;
+  // D-230（利用者の指示）：公開した本人が SC-11 で開いているか。「通報する」の代わりに「削除」を出す
+  isOwner?: boolean;
+  // D-230：削除した後に戻る先。SC-11 の「←」と同じ（開いた元の画面）
+  backHref?: string;
 };
 
 /**
@@ -53,7 +64,7 @@ type Props = {
  * ふだんは目立たせない。SC-07 の「…」と同じ形（D-73）。
  * 上のまとまりはほかの人へ渡す操作で、公開ページのリンク（スマホでは「リストを共有」（端末の共有画面）も出す、D-129）と、
  * リストの中身を文字にする「テキストでコピー」（D-160）。限定公開のリスト（SC-18）は「テキストでコピー」だけ。
- * 下のまとまりは「通報する」と、通報のダイアログ。
+ * 下のまとまりは「通報する」と、通報のダイアログ。公開した本人には「通報する」の代わりに「削除」を出す（D-230）。
  */
 export function PublicListMenu({
   listId,
@@ -61,8 +72,11 @@ export function PublicListMenu({
   onNotice,
   textSource,
   textOnly = false,
+  isOwner = false,
+  backHref = PUBLIC_LISTS_PATH,
 }: Props) {
   const router = useRouter();
+  const redirectIfAuthError = useAuthErrorRedirect();
   const canShare = useCanShare();
   // 共有画面を開いている間は、もう一度開かない
   const sharing = useRef(false);
@@ -79,9 +93,9 @@ export function PublicListMenu({
   // 「テキストでコピー」を閉じたときも「…」を開き直してその項目へ（D-189、利用者の指示）。
   // 通報を送った後・リンクをコピーした後・共有画面を開いた後は「…」へ戻す（押した項目はメニューごと消えるため）。
   // ダイアログの close() が開く前の場所へ戻すので、閉じた後で移す
-  const focusAfterClose = useRef<"report" | "text-export" | "more" | null>(
-    null,
-  );
+  const focusAfterClose = useRef<
+    "report" | "text-export" | "delete" | "more" | null
+  >(null);
   const busy = useRef(false);
   const titleId = useId();
   const [open, setOpen] = useState(false);
@@ -90,6 +104,10 @@ export function PublicListMenu({
   const [formError, setFormError] = useState<string | null>(null);
   // D-160：「テキストでコピー」のダイアログを開いているか
   const [exporting, setExporting] = useState(false);
+  // D-230：公開リストを削除する確認を開いているか・送っているか
+  const [deleting, setDeleting] = useState(false);
+  const [deleteSending, setDeleteSending] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const fields = useFieldErrors(FIELDS);
   // Esc・外枠を押したときは「キャンセル」と同じ（外枠は利用者の指示）。送信中は閉じない
   const backdrop = useBackdropDismiss(closeIfIdle);
@@ -100,7 +118,7 @@ export function PublicListMenu({
     reopenMenu("report");
   }
 
-  function reopenMenu(item: "report" | "text-export") {
+  function reopenMenu(item: "report" | "text-export" | "delete") {
     focusAfterClose.current = item;
     setMenuOpen(true);
   }
@@ -117,6 +135,7 @@ export function PublicListMenu({
     if (
       open ||
       exporting ||
+      deleting ||
       target === null ||
       (target !== "more" && !menuOpen)
     )
@@ -133,7 +152,7 @@ export function PublicListMenu({
         `[data-menu-item="${target}"]`,
       ),
     );
-  }, [open, menuOpen, exporting]);
+  }, [open, menuOpen, exporting, deleting]);
 
   useEffect(() => {
     // C-04：サーバーの入力エラーでも、送信中の無効化を解除してから理由欄へ戻す
@@ -180,6 +199,45 @@ export function PublicListMenu({
     fields.reset();
     setFormError(null);
     setOpen(true);
+  }
+
+  function startDelete() {
+    setMenuOpen(false);
+    setDeleteError(null);
+    setDeleting(true);
+  }
+
+  // D-230（利用者の指示）：自分の公開リスト（SC-21）の削除と同じ API-82 で消す。元のリストは変わらない（D-136）
+  async function removePublication() {
+    if (busy.current) return;
+    busy.current = true;
+    setDeleteSending(true);
+    setDeleteError(null);
+    try {
+      await clientApi<void>(`/me/public-lists/${listId}`, { method: "DELETE" });
+      leaveAfterRemoval("公開リストを削除しました。");
+    } catch (error) {
+      if (redirectIfAuthError(error)) return;
+      // ほかの画面・端末で先に削除していたときも、削除できたときと同じく戻る
+      if (error instanceof ApiError && error.status === 404) {
+        leaveAfterRemoval("この公開リストはすでに削除されています。");
+        return;
+      }
+      setDeleteError(NETWORK_ERROR_MESSAGE);
+    } finally {
+      busy.current = false;
+      setDeleteSending(false);
+    }
+  }
+
+  // D-230（利用者が案から選んだ）：削除したら、開いた元の画面（「←」の行き先）へ戻り、そこで結果を出す。
+  // 戻った先の一覧・リストが、読み直しを待たずに消したリスト・公開中の印を出さないよう、覚えた内容からも外す（D-148）
+  function leaveAfterRemoval(message: string) {
+    rememberRemovedPublication(listId);
+    forgetPublicListInMemory(listId);
+    carryNotice(message, listId);
+    setDeleting(false);
+    goBackTo(router, backHref, "replace");
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -287,14 +345,27 @@ export function PublicListMenu({
           {!textOnly && (
             <MenuSection divided>
               <li>
-                <button
-                  type="button"
-                  data-menu-item="report"
-                  onClick={start}
-                  className={MENU_ITEM}
-                >
-                  <MenuLabel icon="flag">通報する</MenuLabel>
-                </button>
+                {isOwner ? (
+                  <button
+                    type="button"
+                    data-menu-item="delete"
+                    onClick={startDelete}
+                    className={`${MENU_ITEM} text-danger`}
+                  >
+                    <MenuLabel icon="trash" danger>
+                      削除
+                    </MenuLabel>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-menu-item="report"
+                    onClick={start}
+                    className={MENU_ITEM}
+                  >
+                    <MenuLabel icon="flag">通報する</MenuLabel>
+                  </button>
+                )}
               </li>
             </MenuSection>
           )}
@@ -309,6 +380,28 @@ export function PublicListMenu({
             setExporting(false);
             reopenMenu("text-export");
           }}
+        />
+      )}
+      {/* D-230：自分の公開リスト（SC-21）の削除と同じ確認。キャンセルでは「…」を開き直して「削除」へ（D-189） */}
+      {isOwner && (
+        <ConfirmDialog
+          open={deleting}
+          title="公開リストを削除しますか？"
+          message={[
+            `「${listTitle}」の公開を終了します。`,
+            "公開ページは見られなくなります。",
+          ]}
+          caution="※ ほかの人が自分用にコピーしたリストは残ります。"
+          confirmLabel="削除する"
+          cancelLabel="キャンセル"
+          error={deleteError}
+          busy={deleteSending}
+          destructive
+          onCancel={() => {
+            setDeleting(false);
+            reopenMenu("delete");
+          }}
+          onConfirm={() => void removePublication()}
         />
       )}
       <dialog

@@ -5,6 +5,7 @@ import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
 import { clientApi } from "@/lib/api/client";
 import { useReusedValue } from "@/lib/pageReuse";
 import { AuthorChip } from "./AuthorChip";
+import { CarriedNoticeBar } from "./CarriedNoticeBar";
 import { ReactionCounts } from "./ReactionCounts";
 import type { PublicListIndex } from "@/types/api";
 import { PUBLIC_RESULTS_MEMORY } from "./publicResultsMemory";
@@ -126,6 +127,8 @@ export function PublicListResults({
           <span className="px-4 py-2 text-faint">次へ</span>
         )}
       </nav>
+      {/* D-230：公開リスト詳細（SC-11）で自分の公開リストを削除して戻ったときの結果 */}
+      <CarriedNoticeBar />
     </>
   );
 }

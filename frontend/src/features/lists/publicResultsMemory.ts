@@ -1,4 +1,5 @@
 import { reviseRememberedValues } from "@/lib/pageReuse";
+import type { PublishedListSummary } from "@/types/api";
 import type { PublicListPage } from "./publicSearch";
 
 // D-148：SC-10 の検索結果を、検索条件・ページごとに覚えるときのキーの頭（後ろに検索条件を付ける）。
@@ -19,4 +20,25 @@ export function rememberLikesInResults(
       list.id === publicListId ? { ...list, likes_count: likesCount } : list,
     ),
   }));
+}
+
+// D-148：自分の公開リスト（SC-21）の一覧を覚えるキー。読む API（API-81）のパスと同じ
+export const MY_PUBLIC_LISTS_API = "/me/public-lists";
+
+/**
+ * D-230：SC-11 で自分の公開リストを削除できたら、覚えた SC-10 の一覧と SC-21 の一覧から外す。
+ * 「←」で戻った直後に、消したリストが読み直しまで残って見えないようにする
+ */
+export function forgetPublicListInMemory(publicListId: number): void {
+  reviseRememberedValues<PublicListPage>(PUBLIC_RESULTS_MEMORY, (page) => ({
+    ...page,
+    lists: page.lists.filter((list) => list.id !== publicListId),
+  }));
+  reviseRememberedValues<{ lists: PublishedListSummary[] }>(
+    MY_PUBLIC_LISTS_API,
+    (value) => ({
+      ...value,
+      lists: value.lists.filter((list) => list.id !== publicListId),
+    }),
+  );
 }

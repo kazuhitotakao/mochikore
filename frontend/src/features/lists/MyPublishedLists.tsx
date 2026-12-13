@@ -11,9 +11,11 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { rememberSavedValue, useReusedValue } from "@/lib/pageReuse";
 import type { PublishedListSummary } from "@/types/api";
 import { AuthorChip } from "./AuthorChip";
+import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { tokyoDateLabel } from "./lastChecked";
 import { rememberRemovedPublication } from "./listPublications";
 import { OwnListSearchBar } from "./OwnListSearchBar";
+import { MY_PUBLIC_LISTS_API } from "./publicResultsMemory";
 import { publicListDetailFromListHref } from "./publicSearch";
 import { ReactionCounts } from "./ReactionCounts";
 import { useOwnListSearch } from "./useOwnListSearch";
@@ -21,7 +23,6 @@ import { useOwnListSearch } from "./useOwnListSearch";
 const NOTICE_DURATION_MS = 5000;
 
 const MY_PUBLIC_LISTS_PATH = "/lists/published";
-const MY_PUBLIC_LISTS_API = "/me/public-lists";
 
 // 覚える内容（rememberSavedValue）は項目を重ねられる形にするので、一覧を包んで持つ
 type Published = { lists: PublishedListSummary[] };
@@ -62,8 +63,11 @@ export function MyPublishedLists({
   const [sending, setSending] = useState(false);
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  // 共通4：結果の通知は画面下に出し、数秒で消す
-  const [notice, setNotice] = useState<string | null>(null);
+  // 共通4：結果の通知は画面下に出し、数秒で消す。
+  // D-230：公開リスト詳細（SC-11）で公開リストを削除して戻ったときは、その結果から始める
+  const [notice, setNotice] = useState<string | null>(
+    () => peekCarriedNotice()?.text ?? null,
+  );
   const [savingDisplayName, setSavingDisplayName] = useState(false);
   const [displayNameError, setDisplayNameError] = useState<string | null>(null);
   const visible = lists.filter((list) => !removed.has(list.id));
@@ -79,6 +83,8 @@ export function MyPublishedLists({
     const timer = setTimeout(() => setNotice(null), NOTICE_DURATION_MS);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  useEffect(clearCarriedNotice, []);
 
   // 消したカードにあったカーソルを、次のカードへ移す。0件になったら空の表示へ（SC-05 と同じ）
   useEffect(() => {
