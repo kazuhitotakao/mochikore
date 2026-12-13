@@ -376,19 +376,6 @@ function SortableGroupSection({
             </span>
           )}
         </Heading>
-        {/* D-232（利用者の指示）：繰り返し利用のグループは、チェックすると通常と同じく隠れる。名前の右に、リスト名の行の
-              「チェック済みを表示」と同じ四角と件数を置き、このグループのチェック済みだけを出す・隠す。見出しの中の操作なので
-              h2 の外に置き、名前を押す（名前の編集）・つかむ（並べ替え）とは分ける */}
-        {checkedToggle && (
-          <ShowCheckedToggle
-            id={checkedToggle.id}
-            on={checkedToggle.on}
-            count={checkedToggle.count}
-            groupName={title}
-            className="shrink-0"
-            onToggle={checkedToggle.onToggle}
-          />
-        )}
         {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
               くり返しの矢印を白い丸に入れた印にする（色だけでなく形でも見分けられる）。
               D-166：押すと「グループの種類」と「項目にする」のメニューを出す（D-194 で種類はその場で切り替える）。
@@ -412,6 +399,20 @@ function SortableGroupSection({
           hideOnTouch
           items={headingActions(() => setMenuOpen(true))}
         />
+        {/* D-232（利用者の指示）：繰り返し利用のグループは、チェックすると通常と同じく隠れる。リスト名の行の
+              「チェック済みを表示」と同じ四角と件数を、くり返しの印の右（たたむ矢印の左）に置き、このグループの
+              チェック済みだけを出す・隠す。リスト名の行（くり返しのアイコン → 四角）と同じ順番にそろえる（利用者の指示）。
+              見出しの中の操作なので h2 の外に置き、名前を押す（名前の編集）・つかむ（並べ替え）とは分ける */}
+        {checkedToggle && (
+          <ShowCheckedToggle
+            id={checkedToggle.id}
+            on={checkedToggle.on}
+            count={checkedToggle.count}
+            groupName={title}
+            className="shrink-0"
+            onToggle={checkedToggle.onToggle}
+          />
+        )}
         {/* D-110（利用者の指示）：名前を押すと名前の編集になるので、たたむ操作は右端の矢印に分ける。
               持ち物の行の「…」と同じ列・大きさ（44px）。開いているときは下向き、たたんだときは右向き */}
         <button
