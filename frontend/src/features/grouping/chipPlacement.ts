@@ -148,7 +148,9 @@ function groupKeyOf(area: HTMLElement): string | null {
 
 /**
  * 指（キーボードは動かしている項目の真ん中）の位置にある欄と、置く位置。欄の外なら null。
- * - 項目の並ぶ範囲の上（見出し）・下の空き、たたんだ丸、項目のない欄では、その欄の最後に置く（利用者が選んだ）。
+ * - 項目の並ぶ範囲の上（見出しの行・見出しとの間）では、その欄の先頭に置く（D-228、利用者が選んだ。項目が1つだけのときに上へ置くと、
+ *   先頭に入れたいのに後ろに入っていた）。
+ * - 項目の並ぶ範囲の下の空き、たたんだ丸、項目のない欄では、その欄の最後に置く（利用者が選んだ）。
  * - 項目の並ぶ範囲では、指のある行で、真ん中が指より右にある最初の項目の前に置く（なければその行の最後の後ろ）。
  * - すき間の上・すき間の隣なら、今の位置のまま（keep）。
  * - 「＋ グループを追加」の上なら newGroup（D-185）。
@@ -161,10 +163,16 @@ export function dropHitAt(point: Point): DropHit | null {
     const rows = rowsOf(chipBoxes(area));
     if (
       rows.length === 0 ||
-      point.y < rowTop(rows[0]) - ROW_MARGIN_PX ||
       point.y > rowBottom(rows[rows.length - 1]) + ROW_MARGIN_PX
     ) {
       return { groupKey, index: "end" };
+    }
+    // D-228：項目の並ぶ範囲より上では、先頭の項目の前に置く（先頭がすき間なら今のまま）
+    if (point.y < rowTop(rows[0]) - ROW_MARGIN_PX) {
+      const first = rows[0][0];
+      return first.seq === null
+        ? { groupKey, keep: true }
+        : { groupKey, index: first.seq };
     }
 
     // 指のある行。行の間なら近い方の行
