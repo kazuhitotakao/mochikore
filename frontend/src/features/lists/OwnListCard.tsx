@@ -4,8 +4,16 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { TOUCH_TOLERANCE_PX } from "@/components/dragSensors";
 import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -19,6 +27,7 @@ import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { DuplicateListDialog } from "./DuplicateListDialog";
 import { editHrefFromIndex } from "./editReturn";
 import { ListBadges } from "./ListBadges";
+import { ListPreviewDialog } from "./ListPreviewDialog";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
 import { SwipeDeleteLayer, type SwipeAction } from "./SwipeDeleteLayer";
 import { SWIPE_ACTION_WIDTH, useSwipeToDelete } from "./useSwipeToDelete";
@@ -50,6 +59,50 @@ type Props = {
 
 // カードと中のリンクの角丸（globals.css の card と同じ）。左スワイプで出す赤い「削除」の角もそろえる
 const CARD_RADIUS = "rounded-[0.875rem]";
+
+// D-222（利用者が案から選んだ）：指で押したまま動かさずにこれだけたつと、中身のプレビューを出す。
+// 手動で並べ替えでは0.3秒（D-179）で持ち上がるので、その後に指を動かせば今までどおり並べ替えになる
+const PREVIEW_HOLD_MS = 500;
+// プレビューを出した後に、指をこれだけ動かしたら閉じて並べ替えを続ける（手動で並べ替えのとき。iPhone のホーム画面と同じ）
+const PREVIEW_MOVE_PX = 10;
+// 指を離した後に届くクリックを、プレビューの外・中を押した操作として受け取らない時間
+const RELEASE_CLICK_MS = 400;
+
+// 長押しで開く指の動き。opened は、プレビューを出したか（出した後の動きは左スワイプに渡さない）
+type HoldGesture = {
+  pointerId: number;
+  x: number;
+  y: number;
+  timer: number;
+  opened: boolean;
+};
+
+/**
+ * D-222：プレビューを出したときに指はまだ画面に触れているので、離したときのクリックが
+ * プレビューの外（閉じる）や中（リストを開く）に当たらないよう、離して少したつまで止める
+ */
+function blockClicksUntilRelease() {
+  const stop = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("click", stop, { capture: true });
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    window.removeEventListener("click", stop, { capture: true });
+  };
+  const release = () => {
+    window.removeEventListener("pointerup", release, { capture: true });
+    window.removeEventListener("pointercancel", release, { capture: true });
+    window.setTimeout(remove, RELEASE_CLICK_MS);
+  };
+  window.addEventListener("pointerup", release, { capture: true });
+  window.addEventListener("pointercancel", release, { capture: true });
+  // 離したことが届かなかったときも、いつまでもクリックを止めたままにしない
+  window.setTimeout(remove, 10_000);
+}
 
 /**
  * SC-05-4・6 自分のリストのカード（D-120）。押すとリストの内容（SC-07）へ移り、右上の「…」から
@@ -90,6 +143,11 @@ export function OwnListCard({
   const [combining, setCombining] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // D-222：指の長押しで出す中身のプレビュー
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const hold = useRef<HoldGesture | null>(null);
+  // 最後にカードを押したのが指か。指の長押しで出る端末のメニュー（Android のリンクのメニュー）を止めるのに使う
+  const lastPointerTouch = useRef(false);
   const listBadges = {
     category: list.category.name,
     isPublic: list.is_public,
@@ -201,7 +259,8 @@ export function OwnListCard({
   const swipeContainer = useRef<HTMLDivElement>(null);
   const swipe = useSwipeToDelete({
     container: swipeContainer,
-    disabled: busy,
+    // D-222：プレビューを出している間は横に引かない
+    disabled: busy || previewOpen,
     actionsWidth: swipeActions.length * SWIPE_ACTION_WIDTH,
     // D-170：自分で並べた順では、SC-07 と同じく0.3秒押してから（D-179）動かすと並べ替えにする。
     // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
@@ -211,6 +270,65 @@ export function OwnListCard({
     // 長く引いて離したときも、消す（抜ける）前に確認する（グループの見出しと同じ、D-105）
     onLongPull: () => swipeActions.at(-1)?.onSelect?.(),
   });
+
+  // D-222：プレビューを出した後の指の動きで、後ろの一覧をスクロールしない
+  // （手動で並べ替えでカードを動かしている間は、dnd-kit が止めている）
+  useEffect(() => {
+    const element = swipeContainer.current;
+    if (!element) return;
+    function handleTouchMove(event: TouchEvent) {
+      if (hold.current?.opened && event.cancelable) event.preventDefault();
+    }
+    element.addEventListener("touchmove", handleTouchMove, { passive: false });
+    return () => element.removeEventListener("touchmove", handleTouchMove);
+  }, []);
+
+  // 長押しの途中ならやめる。出したプレビューはそのまま残す
+  function releaseHold() {
+    const current = hold.current;
+    if (current && !current.opened) window.clearTimeout(current.timer);
+    hold.current = null;
+  }
+
+  // D-222：指で押したら、動かさずに PREVIEW_HOLD_MS たったときにプレビューを出す。
+  // 左に引いたボタンを出している・「…」やダイアログを出している間は出さない
+  function startHold(event: ReactPointerEvent<HTMLDivElement>) {
+    lastPointerTouch.current = event.pointerType === "touch";
+    releaseHold();
+    if (event.pointerType !== "touch" || busy || swipe.offset !== 0) return;
+    const gesture: HoldGesture = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      timer: 0,
+      opened: false,
+    };
+    gesture.timer = window.setTimeout(() => {
+      if (hold.current !== gesture) return;
+      gesture.opened = true;
+      blockClicksUntilRelease();
+      setPreviewOpen(true);
+    }, PREVIEW_HOLD_MS);
+    hold.current = gesture;
+  }
+
+  // 指の動きを見て、長押しをやめる・出したプレビューを閉じる。true のときは左スワイプに渡さない
+  function trackHold(event: ReactPointerEvent<HTMLDivElement>): boolean {
+    const current = hold.current;
+    if (!current || current.pointerId !== event.pointerId) return false;
+    const distance = Math.hypot(
+      event.clientX - current.x,
+      event.clientY - current.y,
+    );
+    if (!current.opened) {
+      // 動かしたら長押しではない（スクロール・左スワイプ・並べ替え）
+      if (distance > TOUCH_TOLERANCE_PX) releaseHold();
+      return false;
+    }
+    // 手動で並べ替えでは、出した後に指を動かしたら閉じて、持ち上げたカードをそのまま動かす
+    if (sortable && distance > PREVIEW_MOVE_PX) setPreviewOpen(false);
+    return true;
+  }
 
   // 子の確認・複製のダイアログが閉じてから項目へカーソルを移す（ListMenu と同じ）
   useEffect(() => {
@@ -337,6 +455,25 @@ export function OwnListCard({
         {/* カードだけを横にずらし、下の赤い「削除」を見せる */}
         <div
           {...swipe.handlers}
+          onPointerDown={(event) => {
+            startHold(event);
+            swipe.handlers.onPointerDown(event);
+          }}
+          onPointerMove={(event) => {
+            if (!trackHold(event)) swipe.handlers.onPointerMove(event);
+          }}
+          onPointerUp={() => {
+            releaseHold();
+            swipe.handlers.onPointerUp();
+          }}
+          onPointerCancel={() => {
+            releaseHold();
+            swipe.handlers.onPointerCancel();
+          }}
+          // D-222：指の長押しは中身のプレビューに使うので、端末のメニュー（Android のリンクのメニュー）は出さない
+          onContextMenu={(event) => {
+            if (lastPointerTouch.current) event.preventDefault();
+          }}
           style={
             swipe.offset < 0
               ? { transform: `translateX(${swipe.offset}px)` }
@@ -586,6 +723,16 @@ export function OwnListCard({
             setDuplicating(false);
             onDuplicated();
           }}
+        />
+      )}
+
+      {/* SC-05-14・D-222：指の長押しで出す中身のプレビュー */}
+      {previewOpen && (
+        <ListPreviewDialog
+          listId={list.id}
+          title={list.title}
+          listBadges={listBadges}
+          onClose={() => setPreviewOpen(false)}
         />
       )}
 
