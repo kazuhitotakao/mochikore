@@ -1,13 +1,13 @@
 type Props = {
   on: boolean;
-  // sm：14pxの文字に並べる小さめのスイッチ（SC-07 のチェック済みの表示、利用者の指示）
+  // sm：14pxの文字に並べる小さめのスイッチ（SC-09 の「すべてたたむ」、利用者の指示）
   size?: "md" | "sm";
 };
 
 /**
  * オン・オフのスイッチの見た目（利用者の指示、D-73）。オンは緑でつまみが右、オフは灰色でつまみが左。
  * 色だけでなく、つまみの位置でも状態を示す。押す操作と読み上げ（role="switch"・aria-checked）は、
- * 使う側のボタンに付ける。D-151：使う側のボタンに group を付けると、押している間は溝を一段濃くする。SC-06・SC-07 の公開設定（VisibilitySwitch・「…」の「リストを公開」）と、SC-07・SC-09 のチェック済みの表示（ShowCheckedSwitch）で使う。
+ * 使う側のボタンに付ける。D-151：使う側のボタンに group を付けると、押している間は溝を一段濃くする。SC-06・SC-07 の公開設定（VisibilitySwitch・「…」の「リストを公開」）と、SC-09 の「すべてたたむ」で使う（チェック済みの表示は SC-09 も ShowCheckedToggle、D-231）。
  */
 export function SwitchIndicator({ on, size = "md" }: Props) {
   const small = size === "sm";

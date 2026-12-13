@@ -505,7 +505,8 @@ export function ListDetail({
   const isRepeatGroup = (groupId: number | null) =>
     groupId !== null && repeatGroupIds.has(groupId);
   // D-195（利用者が案から選んだ）：繰り返し利用のグループを見出しごと隠しているか。項目・チェック・前回の日付・並び順は
-  // 変えず、表示だけを絞る（チェックを全部外す・全部削除・テキストでコピー・項目を整理は、隠したグループも対象のまま）
+  // 変えず、表示だけを絞る（チェックを全部外す・全部削除・テキストでコピーは、隠したグループも対象のまま）。
+  // 項目を整理（SC-09）も同じ値で丸ごと隠して始める（D-231）
   const hidesRepeatGroups = repeatVisibility.hidden && repeatGroupIds.size > 0;
   const isHiddenRepeatGroup = (groupId: number | null) =>
     hidesRepeatGroups && isRepeatGroup(groupId);
