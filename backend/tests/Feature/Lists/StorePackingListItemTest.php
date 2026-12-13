@@ -41,6 +41,9 @@ class StorePackingListItemTest extends ListApiTestCase
                 'sort_order' => 5,
                 'is_checked' => false,
                 'last_checked_at' => null,
+                // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
+                'checked_by' => null,
+                'edited_by' => null,
             ],
         ]);
 

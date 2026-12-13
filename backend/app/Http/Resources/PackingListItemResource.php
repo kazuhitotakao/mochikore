@@ -14,30 +14,32 @@ use Illuminate\Support\Collection;
 class PackingListItemResource extends JsonResource
 {
     /**
-     * D-130：チェックした人として表示名を出してよい人（利用者のID → 表示名）。null なら checked_by を返さない。
+     * D-130・D-223：チェックした人・追加・変えた人として表示名を出してよい人（利用者のID → 表示名）。
+     * null なら checked_by・edited_by を返さない。
      *
      * @var Collection<int, string>|null
      */
-    private ?Collection $checkerNames = null;
+    private ?Collection $memberNames = null;
 
     /**
-     * D-130：チェックを変える応答（API-11・37）だけ、checked_by も返す。リストは loadCheckers() で読み込んでおく。
-     * ほかの応答はチェックを変えないので返さず、画面が前の値を残す。
+     * D-130・D-223：チェックを変える応答（API-11・37）と、項目を足す・名前やメモを変える応答（API-10・11・34・74・76）だけ、
+     * checked_by・edited_by も返す。リストは loadMemberNames() で読み込んでおく。
+     * ほかの応答はどちらも変えないので返さず、画面が前の値を残す。
      */
-    public function withCheckers(PackingList $list): static
+    public function withMemberNames(PackingList $list): static
     {
-        $this->checkerNames = self::checkerNames($list);
+        $this->memberNames = self::memberNames($list);
 
         return $this;
     }
 
     /**
-     * D-130：メンバーがいる共同編集のリストの、今の所有者とメンバーの表示名。個人用のリストでは空。
-     * 抜けた人・外された人は入らないので、その人のチェックには表示名を返さない。
+     * D-130・D-223：メンバーがいる共同編集のリストの、今の所有者とメンバーの表示名。個人用のリストでは空。
+     * 抜けた人・外された人は入らないので、その人のチェック・追加・変更には表示名を返さない。
      *
      * @return Collection<int, string>
      */
-    public static function checkerNames(PackingList $list): Collection
+    public static function memberNames(PackingList $list): Collection
     {
         return $list->members_count > 0
             ? collect([$list->user])->merge($list->members->pluck('user'))->pluck('display_name', 'id')
@@ -53,8 +55,29 @@ class PackingListItemResource extends JsonResource
      */
     public static function checkedBy(PackingListItem $item, Collection $names): ?array
     {
-        return $item->checked_by !== null && $names->has($item->checked_by)
-            ? ['display_name' => $names->get($item->checked_by)]
+        return self::nameOf($item->checked_by, $names);
+    }
+
+    /**
+     * D-223：最後に追加した人・名前かメモを変えた人。チェックしていない持ち物の行に出す。
+     * 利用者のIDは返さない（D-119）。
+     *
+     * @param  Collection<int, string>  $names
+     * @return array{display_name: string}|null
+     */
+    public static function editedBy(PackingListItem $item, Collection $names): ?array
+    {
+        return self::nameOf($item->edited_by, $names);
+    }
+
+    /**
+     * @param  Collection<int, string>  $names
+     * @return array{display_name: string}|null
+     */
+    private static function nameOf(?int $userId, Collection $names): ?array
+    {
+        return $userId !== null && $names->has($userId)
+            ? ['display_name' => $names->get($userId)]
             : null;
     }
 
@@ -74,8 +97,12 @@ class PackingListItemResource extends JsonResource
             // D-122：最後にチェックを付けた日時（なければ null）。繰り返し利用のグループで「前回」として出す
             'last_checked_at' => $this->last_checked_at,
             'checked_by' => $this->when(
-                $this->checkerNames !== null,
-                fn () => self::checkedBy($this->resource, $this->checkerNames),
+                $this->memberNames !== null,
+                fn () => self::checkedBy($this->resource, $this->memberNames),
+            ),
+            'edited_by' => $this->when(
+                $this->memberNames !== null,
+                fn () => self::editedBy($this->resource, $this->memberNames),
             ),
         ];
     }

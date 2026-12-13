@@ -91,6 +91,8 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
         $item = fn (int $index, int $groupId, int $sortOrder) => [
             'id' => $added[$index]->id, 'name' => $added[$index]->name, 'memo' => null, 'group_id' => $groupId,
             'sort_order' => $sortOrder, 'is_checked' => false, 'last_checked_at' => null,
+            // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
+            'checked_by' => null, 'edited_by' => null,
         ];
         // 選んだ順に作り、グループの中は保存した順
         $response->assertCreated()->assertExactJson([

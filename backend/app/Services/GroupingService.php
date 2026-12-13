@@ -37,14 +37,14 @@ class GroupingService
     public function save(User $user, PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder = null, array $newItems = [], array $deletedItemIds = []): array
     {
         if ($newItems === []) {
-            return $this->saveLocked($list, $baseRevision, $groups, $assignments, $itemOrder, [], $deletedItemIds);
+            return $this->saveLocked($user, $list, $baseRevision, $groups, $assignments, $itemOrder, [], $deletedItemIds);
         }
 
         // D-97・D-119・D-183：項目が増えるので、操作した本人（所有者か共同編集のメンバー）の1時間の件数に、足した件数を数える
         return $this->additionLimiter->attempt(
             $user->id,
             count($newItems),
-            fn () => $this->saveLocked($list, $baseRevision, $groups, $assignments, $itemOrder, $newItems, $deletedItemIds),
+            fn () => $this->saveLocked($user, $list, $baseRevision, $groups, $assignments, $itemOrder, $newItems, $deletedItemIds),
         );
     }
 
@@ -56,9 +56,9 @@ class GroupingService
      * @param  list<int>  $deletedItemIds
      * @return array<string, int>
      */
-    private function saveLocked(PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder, array $newItems, array $deletedItemIds): array
+    private function saveLocked(User $user, PackingList $list, int $baseRevision, array $groups, array $assignments, ?array $itemOrder, array $newItems, array $deletedItemIds): array
     {
-        return DB::transaction(function () use ($list, $baseRevision, $groups, $assignments, $itemOrder, $newItems, $deletedItemIds) {
+        return DB::transaction(function () use ($user, $list, $baseRevision, $groups, $assignments, $itemOrder, $newItems, $deletedItemIds) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // D-59：整理画面を開いた後にリストが変わっていたら上書きしない。応答が届かずに同じ下書きを
@@ -128,7 +128,7 @@ class GroupingService
             }
 
             if ($newItems !== []) {
-                $itemOrder = $this->createNewItems($locked, $newItems, $itemOrder, $keyToId, $currentItems->keys()->all());
+                $itemOrder = $this->createNewItems($user, $locked, $newItems, $itemOrder, $keyToId, $currentItems->keys()->all());
             }
 
             // D-180：グループ整理で並べ替えた順番。API-19 と同じく1から振り直す
@@ -154,7 +154,7 @@ class GroupingService
      * @param  list<int>  $currentItemIds  作る前からある削除していない持ち物
      * @return list<int>
      */
-    private function createNewItems(PackingList $locked, array $newItems, array $itemOrder, array $keyToId, array $currentItemIds): array
+    private function createNewItems(User $user, PackingList $locked, array $newItems, array $itemOrder, array $keyToId, array $currentItemIds): array
     {
         $positions = [];
         foreach ($itemOrder as $index => $idOrKey) {
@@ -170,6 +170,8 @@ class GroupingService
             'name' => $item['name'],
             'sort_order' => $positions[$item['key']],
             'is_checked' => false,
+            // D-223：足した本人を、最後に追加・変えた人にする
+            'edited_by' => $user->id,
             'created_at' => $now,
             'updated_at' => $now,
         ], $newItems);
@@ -391,7 +393,7 @@ class GroupingService
     public function convertGroupToItem(User $user, PackingListGroup $group): array
     {
         // D-97・D-119：項目が増えるので、操作した本人（所有者か共同編集のメンバー）の1時間の件数に数える
-        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($group) {
+        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($user, $group) {
             $locked = PackingList::whereKey($group->packing_list_id)->lockForUpdate()->firstOrFail();
 
             // 同時に削除・項目にされていたら存在しないグループと同じ404にし、項目を二重に作らない
@@ -405,7 +407,10 @@ class GroupingService
 
             // API-10 と同じく、削除していない項目の最大値＋1（グループに入っていない項目の最後）
             $headSortOrder = (int) $locked->items()->max('sort_order') + 1;
-            $item = $locked->items()->create(['name' => $target->name, 'sort_order' => $headSortOrder]);
+            $item = $locked->items()->make(['name' => $target->name, 'sort_order' => $headSortOrder]);
+            // D-223：項目にした本人を、最後に追加・変えた人にする
+            $item->edited_by = $user->id;
+            $item->save();
 
             // 中の項目は、間の番号を保ったまま見出しの項目の後ろへずらす（元の順のまま。チェックと日時は変えない、D-60）。
             // 削除済みの項目は、グループを消すと DB（ON DELETE SET NULL）がグループの外にする

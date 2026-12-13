@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * API-07 自分のリストの内容。リスト本体に grouping_revision・groups・items を加える（D-67）。
- * category・groups・items を表示順で読み込み、loadCheckers() でメンバーの数（いれば所有者とメンバーも）を読んでから使う（D-130）。
+ * category・groups・items を表示順で読み込み、loadMemberNames() でメンバーの数（いれば所有者とメンバーも）を読んでから使う（D-130・D-223）。
  */
 class PackingListDetailResource extends JsonResource
 {
@@ -20,8 +20,8 @@ class PackingListDetailResource extends JsonResource
     {
         $isOwner = $this->user_id === $request->user()->id;
         $hasInvite = $isOwner && $this->hasValidInvite();
-        // D-130：メンバーがいる共同編集のリストで、今の所有者・メンバーがチェックした持ち物だけ表示名を返す
-        $checkers = PackingListItemResource::checkerNames($this->resource);
+        // D-130・D-223：メンバーがいる共同編集のリストで、今の所有者・メンバーがチェック・追加・変更した持ち物だけ表示名を返す
+        $names = PackingListItemResource::memberNames($this->resource);
 
         return [
             ...(new PackingListResource($this->resource))->toArray($request),
@@ -58,7 +58,9 @@ class PackingListDetailResource extends JsonResource
                 'is_checked' => $item->is_checked,
                 'last_checked_at' => $item->last_checked_at,
                 // D-130：最後にチェックを付けた人。自分の分も返し、外しても残す（繰り返し利用の「前回」に添える）
-                'checked_by' => PackingListItemResource::checkedBy($item, $checkers),
+                'checked_by' => PackingListItemResource::checkedBy($item, $names),
+                // D-223：最後に追加した人・名前かメモを変えた人。チェックしていない持ち物の行に出す（自分の分も返す）
+                'edited_by' => PackingListItemResource::editedBy($item, $names),
             ]),
         ];
     }

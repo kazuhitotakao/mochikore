@@ -103,11 +103,19 @@ class CheckedByTest extends ListApiTestCase
             ->assertJsonPath('data.0.checked_by', ['display_name' => 'たろう'])
             ->assertJsonPath('data.1.checked_by', ['display_name' => 'おかあさん']);
 
-        // チェックを変えない応答（API-10 など）には返さず、画面が前の値を残す
+        // 項目を足す応答（API-10）は、足した人（D-223）と一緒に返す。足したばかりなのでチェックした人はいない
         $this->actingAsUser($this->owner)
             ->postJson("/api/lists/{$this->list->id}/items", ['name' => 'パン'])
             ->assertCreated()
-            ->assertJsonMissingPath('data.checked_by');
+            ->assertJsonPath('data.checked_by', null);
+
+        // チェックも名前も変えない応答（API-25）には返さず、画面が前の値を残す
+        $this->actingAsUser($this->owner)->deleteJson("/api/items/{$this->egg->id}")->assertOk();
+        $this->actingAsUser($this->owner)
+            ->postJson("/api/items/{$this->egg->id}/restore")
+            ->assertOk()
+            ->assertJsonMissingPath('data.checked_by')
+            ->assertJsonMissingPath('data.edited_by');
     }
 
     public function test_同じ状態の送り直しと名前の変更では、チェックした人を変えない(): void

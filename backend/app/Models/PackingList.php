@@ -208,10 +208,10 @@ class PackingList extends Model
     }
 
     /**
-     * D-130：チェックした人の表示名を返す応答（API-07・11・37）のために、メンバーの数を読み、
-     * メンバーがいるときだけ所有者とメンバーも読む（個人用のリストではチェックした人を返さない）。
+     * D-130・D-223：チェックした人・追加・変えた人の表示名を返す応答（API-07・10・11・34・37・74・76）のために、メンバーの数を読み、
+     * メンバーがいるときだけ所有者とメンバーも読む（個人用のリストでは表示名を返さない）。
      */
-    public function loadCheckers(): static
+    public function loadMemberNames(): static
     {
         $this->loadCount('members');
         if ($this->members_count > 0) {

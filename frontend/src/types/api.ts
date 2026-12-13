@@ -177,11 +177,15 @@ export type PackingListItem = {
   last_checked_at: string | null;
   // D-130：最後にチェックを付けた人（last_checked_at と組。外しても残る）。API-07 とチェックを変える API-11・37 だけが返し、
   // ほかの応答にはない（undefined）。メンバーがいる共同編集のリストで、今の所有者・メンバーが付けた持ち物だけ。それ以外は null
-  checked_by?: ItemChecker | null;
+  checked_by?: MemberName | null;
+  // D-223：最後に追加した人・名前かメモを変えた人。チェックしていない持ち物の行に出す。API-07 と、項目を足す・名前やメモを変える
+  // API-10・11・34・74・76（とチェックを変える API-37）だけが返し、ほかの応答にはない（undefined）。
+  // メンバーがいる共同編集のリストで、今の所有者・メンバーが足した・変えた持ち物だけ。それ以外は null
+  edited_by?: MemberName | null;
 };
 
-// D-130：チェックした人の表示名。自分の分も返す。利用者のIDは返さない（D-119）
-export type ItemChecker = {
+// D-130・D-223：チェックした人・追加・変えた人の表示名。自分の分も返す。利用者のIDは返さない（D-119）
+export type MemberName = {
   display_name: string;
 };
 
@@ -193,7 +197,7 @@ export type PublicPackingListDetail = PublicPackingListSummary &
     groups: PackingListGroup[];
     items: Omit<
       PackingListItem,
-      "is_checked" | "last_checked_at" | "checked_by"
+      "is_checked" | "last_checked_at" | "checked_by" | "edited_by"
     >[];
   };
 

@@ -81,6 +81,8 @@ class ConvertGroupToItemTest extends ListApiTestCase
         $response->assertJsonPath('data.item', [
             'id' => $created->id, 'name' => 'スーパー', 'memo' => null, 'group_id' => null,
             'sort_order' => 6, 'is_checked' => false, 'last_checked_at' => null,
+            // D-130・D-223：個人用のリストでは、チェックした人・項目にした人を返さない
+            'checked_by' => null, 'edited_by' => null,
         ]);
 
         // 中の項目は元の順のまま見出しの項目の後ろへ。間の番号は保つ。チェック・日時・メモは変えない（D-60）
