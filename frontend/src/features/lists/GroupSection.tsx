@@ -377,14 +377,16 @@ function SortableGroupSection({
           )}
         </Heading>
         {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
-              くり返しの矢印を白い丸に入れた印にする（色だけでなく形でも見分けられる）。
+              くり返しの矢印の印にする（色だけでなく形でも見分けられる）。
               D-166：押すと「グループの種類」と「項目にする」のメニューを出す（D-194 で種類はその場で切り替える）。
               D-172：3つ目に「よく使うグループに保存」（項目の「よく使う項目に保存」と同じしおりのアイコン）。
-              D-190：指の端末ではボタンを出さず（操作は左スワイプ）、繰り返し利用のグループには同じ印を押せない形で出す */}
+              D-190：指の端末ではボタンを出さず（操作は左スワイプ）、繰り返し利用のグループには同じ印を押せない形で出す。
+              D-232（利用者の指示）：印はリスト名の行の繰り返し利用の切り替え（RepeatGroupsToggle）と同じ形・大きさにし、
+              同じく押せる範囲の右に寄せて、右の四角と件数に隙間なく並べる（指の端末の押せない印も同じ位置） */}
         {checkMode === "repeat" && (
           <span
             aria-hidden="true"
-            className="hidden size-11 shrink-0 items-center justify-center pointer-coarse:flex"
+            className="-mr-2 hidden min-h-11 min-w-11 shrink-0 items-center justify-end pointer-coarse:flex"
           >
             <RepeatMark />
           </span>
@@ -394,7 +396,11 @@ function SortableGroupSection({
           open={menuOpen}
           onOpenChange={setMenuOpen}
           className="-mr-2 shrink-0"
-          triggerClassName="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          triggerClassName={
+            checkMode === "repeat"
+              ? "group flex min-h-11 min-w-11 shrink-0 items-center justify-end rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              : "flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          }
           trigger={checkMode === "repeat" ? <RepeatMark /> : undefined}
           hideOnTouch
           items={headingActions(() => setMenuOpen(true))}
@@ -483,11 +489,13 @@ function GroupCheckbox({
   );
 }
 
-// D-122：繰り返し利用のグループの印。くり返しの矢印を白い丸に入れる（パソコンは「…」の代わりのボタン、指の端末は押せない印、D-190）
+// D-122：繰り返し利用のグループの印（パソコンは「…」の代わりのボタン、指の端末は押せない印、D-190）。
+// D-232（利用者の指示）：リスト名の行の繰り返し利用の切り替え（RepeatGroupsToggle の表示中）と同じ、高さ28pxの角丸と
+// 文字の大きさに合わせた矢印にする。見出しは薄い緑の地なので、見出しの四角の表示中（ShowCheckedToggle）と同じく地は白
 function RepeatMark() {
   return (
-    <span className="flex size-8 items-center justify-center rounded-full bg-background text-brand-deep ring-1 ring-line-soft">
-      <Icon name="repeat" className="size-4.5" />
+    <span className="flex h-7 items-center rounded-lg bg-background px-1.5 text-brand-deep transition-colors group-pressed:bg-press-soft group-pressed:duration-0">
+      <Icon name="repeat" className="size-5 large:size-6 xlarge:size-7" />
     </span>
   );
 }
