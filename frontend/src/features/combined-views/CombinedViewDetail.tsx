@@ -16,12 +16,17 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
 import { PAGE_HEADING_ID } from "@/components/PageTopRow";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
+import { RowMenu } from "@/components/RowMenu";
 import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
-import { ListDetail } from "@/features/lists/ListDetail";
+import { ListDetail, type SavedPanelEntry } from "@/features/lists/ListDetail";
 import { MENU_ITEM, MenuLabel, MenuSection } from "@/features/lists/ListMenu";
 import { useCollapsedLists } from "@/features/lists/useCollapsedGroups";
+import {
+  SAVED_ITEMS_BUTTON_CLASS,
+  SavedItemsButtonLabel,
+} from "@/features/lists/savedItemsButton";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { RealtimeConfig } from "@/lib/realtime/types";
@@ -118,6 +123,22 @@ export function CombinedViewDetail({
   useSplitScrollMemory(splitActive, areaRef, view.id, shown);
   usePaneHead(splitActive, areaRef, shown);
   const swappable = splittable && view.lists.length === SPLIT_LIST_COUNT;
+  // D-233：分割表示の下の帯の「よく使う項目から追加」。各リスト（ListDetail）が、リスト名とパネルを開く関数を渡してくる
+  const [savedPanels, setSavedPanels] = useState<
+    ReadonlyMap<number, SavedPanelEntry>
+  >(() => new Map());
+  const registerSavedPanel = useCallback(
+    (listId: number, entry: SavedPanelEntry | null) => {
+      setSavedPanels((current) => {
+        const next = new Map(current);
+        if (entry) next.set(listId, entry);
+        else next.delete(listId);
+        return next;
+      });
+    },
+    [],
+  );
+  const [savedMenuOpen, setSavedMenuOpen] = useState(false);
 
   useEffect(() => {
     const item = focusAfterReopen.current;
@@ -367,6 +388,7 @@ export function CombinedViewDetail({
                   }
                   footer={footer}
                   split={splitActive}
+                  registerSavedPanel={registerSavedPanel}
                 />
               </div>
             );
@@ -402,6 +424,33 @@ export function CombinedViewDetail({
         data-combined-footer
         className="fixed bottom-0 left-1/2 z-30 flex w-full max-w-[640px] -translate-x-1/2 flex-col divide-y divide-line-soft border-t border-line bg-background empty:hidden sm:border-x split:static split:-mx-5 split:w-auto split:max-w-none split:shrink-0 split:translate-x-0 split:sm:border-x-0"
       />
+
+      {/* D-233（利用者の指示）：分割表示では「よく使う項目から追加」を各リストの下に置かず（上のリストでは画面の中ほどに来るため）、
+          画面のいちばん下の帯の右端に1つだけ置く（SC-07 の帯と同じ形、D-134）。押すと2件のリスト名を出し、選んだリストの
+          パネル（SC-08）を開く（利用者が案から選んだ）。通知・エラーの欄の下に並べ、iPhone の下の余白もとる。
+          キーボードに合わせて上下を縮めている間（root の data-keyboard-fit、useKeyboardFit）は、縮めるのと同じコマで隠す。
+          メニューは境界線（z-30）とリストの見出しより手前に開く */}
+      {splittable && (
+        <div className="relative z-40 -mx-5 hidden shrink-0 justify-end border-t border-line bg-background px-5 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] split:flex [[data-keyboard-fit]_&]:hidden">
+          <RowMenu
+            label="よく使う項目から追加"
+            open={savedMenuOpen}
+            onOpenChange={setSavedMenuOpen}
+            items={lists.map((list) => {
+              const entry = savedPanels.get(list.id);
+              return {
+                key: String(list.id),
+                label: entry?.title ?? list.title,
+                icon: "saved-add" as const,
+                disabled: !entry,
+                onSelect: () => entry?.open(),
+              };
+            })}
+            trigger={<SavedItemsButtonLabel />}
+            triggerClassName={SAVED_ITEMS_BUTTON_CLASS}
+          />
+        </div>
+      )}
 
       {/* 入れ替えの失敗は、各リストの通知と同じ画面下の欄に出す */}
       {swapError &&
@@ -475,6 +524,8 @@ type CombinedPaneProps = {
   onToggleCollapsed: (listId: number) => void;
   footer: HTMLDivElement | null;
   split: boolean;
+  // D-233：変わらない関数（useCallback）
+  registerSavedPanel: (listId: number, entry: SavedPanelEntry | null) => void;
 };
 
 /**
@@ -495,6 +546,7 @@ const CombinedPane = memo(
     onToggleCollapsed,
     footer,
     split,
+    registerSavedPanel,
   }: CombinedPaneProps) {
     return (
       <ListDetail
@@ -509,6 +561,7 @@ const CombinedPane = memo(
           onToggleCollapsed: () => onToggleCollapsed(list.id),
           footer,
           split,
+          registerSavedPanel,
         }}
       />
     );
@@ -521,5 +574,6 @@ const CombinedPane = memo(
     prev.viewId === next.viewId &&
     prev.collapsed === next.collapsed &&
     prev.footer === next.footer &&
-    prev.split === next.split,
+    prev.split === next.split &&
+    prev.registerSavedPanel === next.registerSavedPanel,
 );

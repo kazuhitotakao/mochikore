@@ -42,6 +42,8 @@ function neededHeight(area: HTMLElement | null): number {
  * （待つと、閉じる間じゅう上下とも細く縮んだ画面が出て、閉じきった瞬間にもう一度変わる）。
  * 画面の高さと「どちらを広げるか」は同じコマで変える。高さだけ先に変えると、上下とも細く縮んだ画面が1コマ出て
  * 「パパッ」と2回変わって見える（利用者の報告）。
+ * D-233：合わせている間は root に data-keyboard-fit を置き、画面の下の「よく使う項目から追加」の帯を CSS で隠す
+ * （React の描き直しを待つと、帯の分だけ上下の高さがもう一度変わる）。
  */
 export function useKeyboardFit(
   active: boolean,
@@ -62,6 +64,7 @@ export function useKeyboardFit(
     const release = () => {
       rootElement.style.removeProperty("--split-viewport-top");
       rootElement.style.removeProperty("--split-viewport-height");
+      rootElement.removeAttribute("data-keyboard-fit");
     };
 
     // 広げるリストは、高さを変えたのと同じコマで描き直す（描き直しが次のコマに回ると、途中の画面が1コマ出る）。
@@ -100,6 +103,8 @@ export function useKeyboardFit(
         "--split-viewport-height",
         `${open ? viewport.height : expected}px`,
       );
+      // D-233：画面の下の「よく使う項目から追加」の帯は、高さを変えるのと同じコマで CSS で隠す
+      rootElement.setAttribute("data-keyboard-fit", "");
       // 高さを合わせた後の、上下に使える高さ（読むときに配置を計算し直す）
       const areaElement = area.current;
       const room = (areaElement?.clientHeight ?? 0) - DIVIDER_PX;
