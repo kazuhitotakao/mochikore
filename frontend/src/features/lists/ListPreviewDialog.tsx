@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AppLink } from "@/components/AppLink";
 import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -63,17 +63,11 @@ export function ListPreviewDialog({
   listBadges,
   onClose,
 }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
   const redirectIfAuthError = useAuthErrorRedirect();
   const [list, setList] = useState<PackingListDetail | null>(
     () => lastSeenList(snapshotKey(listId)) ?? null,
   );
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    openModal(ref.current);
-  }, []);
 
   useEffect(() => {
     let current = true;
@@ -95,8 +89,53 @@ export function ListPreviewDialog({
     };
   }, [load, redirectIfAuthError]);
 
-  const sections = list ? uncheckedSections(list) : [];
   const href = `/lists/${listId}`;
+
+  return (
+    <PreviewDialog
+      href={href}
+      title={title}
+      onOpen={() => rememberOpeningTitle(href, { title, listBadges })}
+      onClose={onClose}
+    >
+      {error ? (
+        <PreviewError message={error} />
+      ) : !list ? (
+        <PreviewLoading />
+      ) : (
+        <UncheckedItemsPreview list={list} />
+      )}
+    </PreviewDialog>
+  );
+}
+
+type PreviewDialogProps = {
+  // 押したときに開く画面
+  href: string;
+  title: string;
+  // 押して開くときに、骨組みの見出しへ渡す名前などを覚える
+  onOpen: () => void;
+  onClose: () => void;
+  children: ReactNode;
+};
+
+/**
+ * 長押しのプレビューの外枠（SC-05-14。まとめ表示のカードも同じ、D-234）。中身ごと1つのリンクで、
+ * 押した所にかかわらず開く。外（後ろの暗い所）を押す・Esc で閉じる
+ */
+export function PreviewDialog({
+  href,
+  title,
+  onOpen,
+  onClose,
+  children,
+}: PreviewDialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    openModal(ref.current);
+  }, []);
 
   return (
     <dialog
@@ -112,14 +151,13 @@ export function ListPreviewDialog({
       }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-hidden rounded-2xl bg-background p-0 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
-      {/* 中身ごと1つのリンクにする（押した所にかかわらずリストを開く）。開いた後に一覧へ戻ったときに残さないよう、先に閉じる */}
+      {/* 中身ごと1つのリンクにする（押した所にかかわらず開く）。開いた後に一覧へ戻ったときに残さないよう、先に閉じる */}
       <AppLink
         href={href}
         onClick={() => {
-          rememberOpeningTitle(href, { title, listBadges });
+          onOpen();
           onClose();
         }}
-        data-list-link
         className="flex min-h-0 flex-col rounded-2xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
       >
         <h2
@@ -129,68 +167,88 @@ export function ListPreviewDialog({
           {title}
         </h2>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-1 pb-4">
-          {error ? (
-            <p role="alert" className="pt-3 text-danger">
-              {error}
-            </p>
-          ) : !list ? (
-            // D-173：ほかの画面の待ちの線と同じく、待ちが0.3秒を超えたときだけ出す（すぐ届いたときに点滅させない）
-            <div role="status" className="pt-2">
-              <span className="sr-only">読み込み中</span>
-              <div aria-hidden="true" className="loading-rows-late">
-                {[0, 1, 2].map((index) => (
-                  <div key={index} className="flex h-9 items-center gap-2.5">
-                    <span className="size-4 shrink-0 rounded-full border-2 border-line-soft" />
-                    <span
-                      className={`h-3 rounded bg-sunken ${index % 2 === 0 ? "w-3/5" : "w-2/5"}`}
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : sections.length === 0 ? (
-            <p className="pt-3 text-muted">
-              {list.items.length === 0
-                ? "項目はまだありません。"
-                : "すべてチェック済みです。"}
-            </p>
-          ) : (
-            sections.map((section) => (
-              <section
-                key={section.key}
-                className={
-                  section.name === null && sections.length > 1
-                    ? "mt-2 border-t border-line pt-1"
-                    : undefined
-                }
-              >
-                {section.name !== null && (
-                  <h3 className="pt-3 pb-1 text-sm font-bold text-muted wrap-break-word">
-                    {section.name}
-                  </h3>
-                )}
-                <ul>
-                  {section.items.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex items-start gap-2.5 py-1.5"
-                    >
-                      {/* チェック欄の形（D-192）。押せないので、見た目だけ */}
-                      <span
-                        aria-hidden="true"
-                        className="mt-[0.3em] size-4 shrink-0 rounded-full border-2 border-line-strong"
-                      />
-                      <span className="min-w-0 wrap-break-word">
-                        {item.name}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))
-          )}
+          {children}
         </div>
       </AppLink>
     </dialog>
   );
+}
+
+export function PreviewError({ message }: { message: string }) {
+  return (
+    <p role="alert" className="pt-3 text-danger">
+      {message}
+    </p>
+  );
+}
+
+/** 中身が届くまでの待ちの線。rows は線の数 */
+export function PreviewLoading({ rows = 3 }: { rows?: number }) {
+  return (
+    // D-173：ほかの画面の待ちの線と同じく、待ちが0.3秒を超えたときだけ出す（すぐ届いたときに点滅させない）
+    <div role="status" className="pt-2">
+      <span className="sr-only">読み込み中</span>
+      <div aria-hidden="true" className="loading-rows-late">
+        {Array.from({ length: rows }, (_, index) => (
+          <div key={index} className="flex h-9 items-center gap-2.5">
+            <span className="size-4 shrink-0 rounded-full border-2 border-line-soft" />
+            <span
+              className={`h-3 rounded bg-sunken ${index % 2 === 0 ? "w-3/5" : "w-2/5"}`}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 1つのリストの、チェックしていない項目（グループの順・未分類は最後）。groupHeading はグループ名の見出しの段
+ * （リストのプレビューは h3、まとめ表示のプレビューはリスト名の下なので h4）
+ */
+export function UncheckedItemsPreview({
+  list,
+  groupHeading: GroupHeading = "h3",
+}: {
+  list: PackingListDetail;
+  groupHeading?: "h3" | "h4";
+}) {
+  const sections = uncheckedSections(list);
+  if (sections.length === 0) {
+    return (
+      <p className="pt-3 text-muted">
+        {list.items.length === 0
+          ? "項目はまだありません。"
+          : "すべてチェック済みです。"}
+      </p>
+    );
+  }
+  return sections.map((section) => (
+    <section
+      key={section.key}
+      className={
+        section.name === null && sections.length > 1
+          ? "mt-2 border-t border-line pt-1"
+          : undefined
+      }
+    >
+      {section.name !== null && (
+        <GroupHeading className="pt-3 pb-1 text-sm font-bold text-muted wrap-break-word">
+          {section.name}
+        </GroupHeading>
+      )}
+      <ul>
+        {section.items.map((item) => (
+          <li key={item.id} className="flex items-start gap-2.5 py-1.5">
+            {/* チェック欄の形（D-192）。押せないので、見た目だけ */}
+            <span
+              aria-hidden="true"
+              className="mt-[0.3em] size-4 shrink-0 rounded-full border-2 border-line-strong"
+            />
+            <span className="min-w-0 wrap-break-word">{item.name}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ));
 }

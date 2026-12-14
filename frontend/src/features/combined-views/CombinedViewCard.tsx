@@ -8,12 +8,14 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
+import { loadListPreview } from "@/features/lists/listPreviewLoad";
 import { MENU_ITEM, MenuLabel, MenuSection } from "@/features/lists/ListMenu";
 import {
   SwipeDeleteLayer,
   type SwipeAction,
 } from "@/features/lists/SwipeDeleteLayer";
 import { UncheckedItemsCount } from "@/features/lists/UncheckedItemsCount";
+import { useLongPressPreview } from "@/features/lists/useLongPressPreview";
 import {
   SWIPE_ACTION_WIDTH,
   useSwipeToDelete,
@@ -23,6 +25,7 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { CombinedView, PackingListSummary } from "@/types/api";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { CombinedViewDialog } from "./CombinedViewDialog";
+import { CombinedViewPreviewDialog } from "./CombinedViewPreviewDialog";
 import { combinedViewPath } from "./returnPath";
 
 // 確認・編集のダイアログで「キャンセル」を押した後に、カーソルを戻す「…」の項目
@@ -53,6 +56,7 @@ const CARD_RADIUS = "rounded-[0.875rem]";
  * スマホでは左にスワイプしても削除できる（リストのカードと同じ、D-105・D-120）。
  * D-190（利用者の指示）：指の端末では「…」を出さず、「編集」「削除」を左スワイプのボタンに並べる。
  * 消してもリストと持ち物は残るが、まとめ表示は戻せないので確認する。
+ * D-234（利用者が案から選んだ）：指で長押しすると、リストのカードと同じく中身のプレビューを出す（SC-05-14）。
  */
 export function CombinedViewCard({
   view,
@@ -125,9 +129,24 @@ export function CombinedViewCard({
     },
   ];
   const swipeContainer = useRef<HTMLDivElement>(null);
+  // D-234：指の長押しで出す中身のプレビュー（リストのカードと同じ、D-222・D-226）。
+  // preview は、出している間の各リストの中身の読み込み
+  const {
+    preview,
+    closePreview,
+    startHold,
+    trackHold,
+    releaseHold,
+    preventTouchMenu,
+  } = useLongPressPreview({
+    container: swipeContainer,
+    load: () => view.lists.map((list) => loadListPreview(list.id)),
+    sortable,
+  });
   const swipe = useSwipeToDelete({
     container: swipeContainer,
-    disabled: busy,
+    // プレビューを出している間は横に引かない（リストのカードと同じ）
+    disabled: busy || preview !== null,
     actionsWidth: swipeActions.length * SWIPE_ACTION_WIDTH,
     // D-171：手動で並べ替えでは、リストのカードと同じく0.3秒押してから（D-179）動かすと並べ替えにする。
     // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
@@ -211,6 +230,24 @@ export function CombinedViewCard({
         />
         <div
           {...swipe.handlers}
+          onPointerDown={(event) => {
+            // 左に引いたボタンを出している・「…」やダイアログを出している間は、プレビューを出さない
+            startHold(event, busy || swipe.offset !== 0);
+            swipe.handlers.onPointerDown(event);
+          }}
+          onPointerMove={(event) => {
+            if (!trackHold(event)) swipe.handlers.onPointerMove(event);
+          }}
+          onPointerUp={() => {
+            releaseHold();
+            swipe.handlers.onPointerUp();
+          }}
+          onPointerCancel={() => {
+            releaseHold();
+            swipe.handlers.onPointerCancel();
+          }}
+          // 指の長押しは中身のプレビューに使うので、端末のメニュー（Android のリンクのメニュー）は出さない
+          onContextMenu={preventTouchMenu}
           style={
             swipe.offset < 0
               ? { transform: `translateX(${swipe.offset}px)` }
@@ -325,6 +362,15 @@ export function CombinedViewCard({
           if (from === "menu") reopenMenu("delete");
         }}
       />
+
+      {/* SC-05-14・D-234：指の長押しで出す中身のプレビュー */}
+      {preview && (
+        <CombinedViewPreviewDialog
+          view={view}
+          loads={preview}
+          onClose={closePreview}
+        />
+      )}
 
       {editing && (
         <CombinedViewDialog

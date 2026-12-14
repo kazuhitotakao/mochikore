@@ -53,6 +53,21 @@ export function lastSeenList(key: string): PackingListDetail | undefined {
 }
 
 /**
+ * keys のうち、最後に覚えたリストの内容。なければ undefined。D-234：まとめ表示のプレビューは、同じリストを
+ * 自分のリストの内容（またはプレビュー）とそのまとめ表示のどちらで最後に見たかにかかわらず、新しい方をすぐ出す
+ */
+export function newestSeenList(keys: string[]): PackingListDetail | undefined {
+  let newest: Snapshot | undefined;
+  for (const key of keys) {
+    const snapshot = snapshots.get(key);
+    if (snapshot && (!newest || newest.revision < snapshot.revision)) {
+      newest = snapshot;
+    }
+  }
+  return newest?.list;
+}
+
+/**
  * D-198：revision より後に覚えたリストの内容を、リストごとに最も新しいものだけ返す
  * （同じリストを自分のリストの内容とまとめ表示の両方で見ていたら、後に覚えた方）。
  */
