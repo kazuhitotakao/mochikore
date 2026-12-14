@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -26,14 +27,15 @@ class GroupCheckService
         });
     }
 
-    public function resetChecks(PackingList $list): void
+    public function resetChecks(User $user, PackingList $list): void
     {
-        DB::transaction(function () use ($list) {
+        DB::transaction(function () use ($user, $list) {
             // D-106：持ち物と空グループを別々のタイミングで解除しない。
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
-            // D-122・D-130：前回の日時と付けた人は残す（繰り返し利用の「前回」に出す）
-            $locked->items()->where('is_checked', true)->update(['is_checked' => false]);
-            $locked->groups()->where('is_checked', true)->update(['is_checked' => false]);
+            // D-122・D-130：前回の日時と付けた人は残す（繰り返し利用の「前回」に出す）。
+            // D-236：ほかのメンバーの「自分だけ」のグループと中の項目は、この人の画面にないので外さない
+            $locked->items()->visibleTo($user)->where('is_checked', true)->update(['is_checked' => false]);
+            $locked->groups()->visibleTo($user)->where('is_checked', true)->update(['is_checked' => false]);
         });
     }
 }

@@ -32,7 +32,7 @@ class PackingListItemController extends Controller
     public function update(UpdatePackingListItemRequest $request, PackingListItem $item, PackingListItemService $service): PackingListItemResource
     {
         // D-43・D-119：持ち物が入っているリストの所有者・メンバーでなければ、存在しない持ち物と同じ404
-        Gate::authorize('editContents', $item->packingList);
+        Gate::authorize('editContents', $item);
 
         // D-130・D-223：チェックした人・変えた人も返し、自分が付けた・変えた直後から表示名を出せるようにする
         return (new PackingListItemResource($service->update($request->user(), $item, $request->validated())))
@@ -45,8 +45,8 @@ class PackingListItemController extends Controller
      */
     public function destroy(Request $request, PackingListItem $item, PackingListItemService $service): JsonResource
     {
-        Gate::authorize('editContents', $item->packingList);
-        $isPublic = $service->delete($item);
+        Gate::authorize('editContents', $item);
+        $isPublic = $service->delete($request->user(), $item);
 
         return new JsonResource(['is_public' => $isPublic && $item->packingList->isOwnedBy($request->user())]);
     }

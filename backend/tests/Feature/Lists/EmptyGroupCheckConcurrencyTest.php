@@ -68,7 +68,8 @@ class EmptyGroupCheckConcurrencyTest extends TestCase
                     if ($check) {
                         app(GroupCheckService::class)->setCheck(PackingListGroup::findOrFail($groupId), true);
                     } else {
-                        app(PackingListItemService::class)->reorder(PackingList::findOrFail($listId), [$itemId], ['item_id' => $itemId, 'group_id' => $groupId]);
+                        $moving = PackingList::findOrFail($listId);
+                        app(PackingListItemService::class)->reorder($moving->user, $moving, [$itemId], ['item_id' => $itemId, 'group_id' => $groupId]);
                     }
 
                     return $check ? 'checked' : 'moved';

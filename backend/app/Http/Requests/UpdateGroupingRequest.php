@@ -40,21 +40,25 @@ class UpdateGroupingRequest extends FormRequest
             // V-13
             'base_revision' => ['bail', 'required', 'integer:strict', 'min:0', 'max:'.self::MAX_SAFE_INTEGER],
 
-            // V-14：0〜20グループ。配列の順が見出しの順（sort_order は0から）
-            'groups' => ['bail', 'present', 'array', 'list', 'max:'.PackingListGroup::MAX_PER_LIST],
+            // V-14：0〜20グループ。配列の順が見出しの順（sort_order は0から）。
+            // D-236：「みんなで共有」20個と本人の「自分だけ」20個を合わせて送れる。それぞれの数は GroupingService で確かめる
+            'groups' => ['bail', 'present', 'array', 'list', 'max:'.(PackingListGroup::MAX_PER_LIST * 2)],
             'groups.*' => ['bail', 'required', 'array'],
             // key は下書きの識別だけに使い、DBには保存しない
             'groups.*.key' => ['bail', 'required', 'string', 'regex:'.self::DRAFT_KEY, 'distinct:strict'],
             // 既存のグループはID、新しいグループは null
             'groups.*.id' => ['bail', 'present', 'nullable', 'integer:strict', 'min:1', 'distinct:strict'],
-            // D-57：前後空白を削った後で1〜100文字。予約名「未分類」と、同じリストの中の同名（完全一致）は使えない。
-            // 照合順序（utf8mb4_unicode_ci）に頼らず、送られた名前どうしを PHP で比べる（distinct:strict）
+            // D-57：前後空白を削った後で1〜100文字。予約名「未分類」は使えない。
+            // D-236：同じリストの中の同名（完全一致）は、「みんなで共有」どうし・本人の「自分だけ」どうしで比べるので、
+            // 省いた is_private を今のグループで補ってから GroupingService で確かめる
             'groups.*.name' => [
                 'bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB,
-                Rule::notIn([PackingListGroup::RESERVED_NAME]), 'distinct:strict',
+                Rule::notIn([PackingListGroup::RESERVED_NAME]),
             ],
             // V-29・D-122：グループごとのチェックの動き。SC-09 の下書きは全グループの設定を持つので、必ず送る
             'groups.*.check_mode' => ['bail', 'required', 'string', Rule::in(GroupCheckMode::values())],
+            // D-236：「自分だけ」か。JSON の true/false だけ（C-02）。省いたときは、今のグループは今のまま・新しいグループは「みんなで共有」
+            'groups.*.is_private' => ['bail', 'sometimes', 'boolean:strict'],
 
             // 全有効持ち物を1件ずつ。group_key が null なら未分類
             'assignments' => ['bail', 'present', 'array', 'list'],
@@ -111,6 +115,7 @@ class UpdateGroupingRequest extends FormRequest
             'groups.*.check_mode.required' => __('validation.check_mode'),
             'groups.*.check_mode.string' => __('validation.check_mode'),
             'groups.*.check_mode.in' => __('validation.check_mode'),
+            'groups.*.is_private.boolean' => __('validation.private_group.boolean'),
             'new_items.array' => $reload,
             'new_items.list' => $reload,
             'new_items.*.required' => $reload,

@@ -54,6 +54,11 @@ type Props = {
   // 左スワイプ（D-190）の項目を押すと、ダイアログを開かずにその場で通常と繰り返し利用を切り替える（D-194）
   checkMode?: GroupCheckMode;
   onToggleCheckMode?: () => void;
+  // D-236：「自分だけ」のグループ。名前の後ろに鍵の印を出し、同じメニュー・左スワイプでみんなで共有と切り替える。
+  // 新しく「自分だけ」にできるのは共同編集中のリストだけ（canMakePrivate）。共有に戻すのはいつでもできる
+  isPrivate?: boolean;
+  canMakePrivate?: boolean;
+  onTogglePrivate?: () => void;
   // D-232（利用者の指示）：繰り返し利用のグループの見出しの「チェック済みを表示」。このグループのチェック済みだけを隠す・出す。
   // 通常のグループ・チェック済みがないとき・選ぶ表示の間は渡さない（出さない）
   checkedToggle?: {
@@ -105,6 +110,9 @@ function SortableGroupSection({
   onRenamed = () => {},
   checkMode = "normal",
   onToggleCheckMode = () => {},
+  isPrivate = false,
+  canMakePrivate = false,
+  onTogglePrivate = () => {},
   checkedToggle,
   onConvertToItem = () => {},
   onSaveAsFavorite = () => {},
@@ -252,20 +260,55 @@ function SortableGroupSection({
             },
             onSelect: onToggleCheckMode,
           },
-      {
-        key: "item",
-        label: "項目にする",
-        icon: "item",
-        // D-190：スワイプのボタンは短く（利用者の指示）。項目の「グループ」と対にする
-        swipe: {
-          label: "項目",
-          ariaLabel: `${title}を項目にする`,
-          tone: "brand",
-        },
-        // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
-        disabled: sortDisabled,
-        onSelect: onConvertToItem,
-      },
+      // D-236：押すとすぐ切り替える（グループの種類と同じ）。言葉は押した後の状態を示す
+      ...(isPrivate
+        ? [
+            {
+              key: "privacy",
+              label: "みんなで共有にする",
+              icon: "people",
+              swipe: {
+                label: "共有",
+                ariaLabel: `${title}をみんなで共有にする`,
+                tone: "deep",
+              },
+              onSelect: onTogglePrivate,
+            } satisfies RowMenuItem,
+          ]
+        : canMakePrivate
+          ? [
+              {
+                key: "privacy",
+                label: "自分だけにする",
+                icon: "lock",
+                swipe: {
+                  label: "自分だけ",
+                  ariaLabel: `${title}を自分だけにする`,
+                  tone: "deep",
+                },
+                onSelect: onTogglePrivate,
+              } satisfies RowMenuItem,
+            ]
+          : []),
+      // D-236：「自分だけ」のグループは項目にできない（項目はグループの外へ出て、ほかのメンバーにも見えるため）
+      ...(isPrivate
+        ? []
+        : [
+            {
+              key: "item",
+              label: "項目にする",
+              icon: "item",
+              // D-190：スワイプのボタンは短く（利用者の指示）。項目の「グループ」と対にする
+              swipe: {
+                label: "項目",
+                ariaLabel: `${title}を項目にする`,
+                tone: "brand",
+              },
+              // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
+              disabled: sortDisabled,
+              onSelect: onConvertToItem,
+            } satisfies RowMenuItem,
+          ]),
       {
         key: "save",
         label: "よく使うグループに保存",
@@ -364,6 +407,14 @@ function SortableGroupSection({
               className="min-w-0 cursor-grab text-left font-bold wrap-break-word large:text-lg xlarge:text-xl"
             >
               {title}
+              {/* D-236：「自分だけ」のグループの印。名前の最後の文字に続けて置き、折り返しても名前から離さない */}
+              {isPrivate && (
+                <Icon
+                  name="lock"
+                  className="ml-1 inline-block size-4 -translate-y-px align-middle text-muted large:size-[1.125rem] xlarge:size-5"
+                />
+              )}
+              {isPrivate && <span className="sr-only">（自分だけ）</span>}
               <span className="sr-only">（名前を変更）</span>
             </button>
           )}

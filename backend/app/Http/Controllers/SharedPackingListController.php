@@ -20,10 +20,11 @@ class SharedPackingListController extends Controller
     {
         // D-43・D-48：止めたリンク・運営が非公開にしたリストは、存在しないリストと同じ404にする
         $list = PackingList::where('share_token', $token)->whereNull('moderated_at')->firstOrFail();
+        // D-236：「自分だけ」のグループと中の項目は、リンクを知っている人にも見せない
         $list->load([
             'category',
-            'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-            'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
+            'groups' => fn ($query) => $query->shared()->orderBy('sort_order')->orderBy('id'),
+            'items' => fn ($query) => $query->shared()->orderBy('sort_order')->orderBy('id'),
         ]);
 
         return new PublicPackingListDetailResource($list);

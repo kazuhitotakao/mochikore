@@ -18,9 +18,9 @@ class ConvertItemToGroupController extends Controller
     public function __invoke(NoBodyRequest $request, PackingListItem $item, GroupingService $service): JsonResponse
     {
         // D-43：項目が入っているリストの所有者・メンバーでなければ、存在しない項目と同じ404（D-119）
-        Gate::authorize('editContents', $item->packingList);
+        Gate::authorize('editContents', $item);
 
-        $group = $service->convertItemToGroup($item);
+        $group = $service->convertItemToGroup($request->user(), $item);
 
         return response()->json([
             'data' => [

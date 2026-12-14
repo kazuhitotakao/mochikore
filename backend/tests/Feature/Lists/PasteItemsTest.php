@@ -87,8 +87,8 @@ class PasteItemsTest extends ListApiTestCase
                 'grouping_revision' => 4,
                 // 新しく作ったグループだけを、送った順に名前付きグループの最後へ（sort_order は続き）
                 'groups' => [
-                    ['id' => $medicine->id, 'name' => '薬', 'sort_order' => 2, 'check_mode' => 'normal'],
-                    ['id' => $papers->id, 'name' => '書類', 'sort_order' => 3, 'check_mode' => 'normal'],
+                    ['id' => $medicine->id, 'name' => '薬', 'sort_order' => 2, 'check_mode' => 'normal', 'is_private' => false],
+                    ['id' => $papers->id, 'name' => '書類', 'sort_order' => 3, 'check_mode' => 'normal', 'is_private' => false],
                 ],
                 // items → groups の順に、送った順で全体の最後から
                 'items' => [

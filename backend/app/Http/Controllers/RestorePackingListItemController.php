@@ -16,7 +16,7 @@ class RestorePackingListItemController extends Controller
     public function __invoke(Request $request, PackingListItem $item, PackingListItemService $service): PackingListItemResource
     {
         // D-43・D-119：持ち物が入っているリストの所有者・メンバーでなければ、存在しない持ち物と同じ404
-        Gate::authorize('editContents', $item->packingList);
+        Gate::authorize('editContents', $item);
 
         return new PackingListItemResource($service->restore($request->user(), $item));
     }

@@ -18,7 +18,7 @@ class ReorderPackingListItemsController extends Controller
     {
         Gate::authorize('editContents', $list);
 
-        $service->reorder($list, $request->validated('item_ids'), $request->validated('move'));
+        $service->reorder($request->user(), $list, $request->validated('item_ids'), $request->validated('move'));
 
         return response()->noContent();
     }

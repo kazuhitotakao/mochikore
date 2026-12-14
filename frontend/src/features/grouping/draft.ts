@@ -8,6 +8,8 @@ export type DraftGroup = {
   id: number | null;
   name: string;
   checkMode: GroupCheckMode;
+  // D-236：「自分だけ」のグループ。ほかのメンバーの下書きには、はじめから入らない
+  isPrivate: boolean;
 };
 export type Draft = {
   groups: DraftGroup[];
@@ -43,6 +45,7 @@ export function draftFrom(state: GroupingState): Draft {
       id: group.id,
       name: group.name,
       checkMode: group.check_mode,
+      isPrivate: group.is_private,
     })),
     assignment: Object.fromEntries(
       state.items.map((item) => [
@@ -87,7 +90,9 @@ export function withoutItems(draft: Draft, ids: readonly number[]): Draft {
  * - グループ：ほかの人が消したグループは消す。自分が名前を変えたものは自分の名前、そうでなければ最新の名前。
  *   チェックの動き（D-122）も同じく、自分が変えたものは自分の設定、そうでなければ最新の設定。
  *   ほかの人が足したグループは足す。自分が足したグループと同じ名前を、ほかの人も足していたら1つにまとめる
- *   （設定は、後から保存する自分のものにする）
+ *   （設定は、後から保存する自分のものにする）。D-236：共有の設定も、自分が変えたものは自分の設定にする。
+ *   同じ名前でも、みんなで共有と自分だけはまとめない（名前はそれぞれの中で比べるため）。
+ *   ほかのメンバーが自分だけにしたグループは、最新に入らないので、消されたグループと同じく消す
  * - 順番：自分が並べ替えていなければ最新の順番、並べ替えていれば自分の順番（ほかの人が足した分は最後）
  * - 所属：自分が移した持ち物は自分の移し先、そうでなければ最新の所属。足された持ち物は最新の所属で入れ、
  *   消された持ち物は外す。同じ持ち物を2人が別のグループへ移したときは、後から保存する人（自分）が優先になる
@@ -114,6 +119,7 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
       const twin = latest.groups.find(
         (candidate) =>
           candidate.name === group.name &&
+          candidate.isPrivate === group.isPrivate &&
           !baseKeys.has(candidate.key) &&
           !draftKeys.has(candidate.key) &&
           !takenKeys.has(candidate.key),
@@ -135,11 +141,14 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
     const renamedByMe = before !== undefined && before.name !== group.name;
     const modeChangedByMe =
       before !== undefined && before.checkMode !== group.checkMode;
+    const privacyChangedByMe =
+      before !== undefined && before.isPrivate !== group.isPrivate;
     takenKeys.add(group.key);
     kept.push({
       ...theirs,
       name: renamedByMe ? group.name : theirs.name,
       checkMode: modeChangedByMe ? group.checkMode : theirs.checkMode,
+      isPrivate: privacyChangedByMe ? group.isPrivate : theirs.isPrivate,
     });
   }
 

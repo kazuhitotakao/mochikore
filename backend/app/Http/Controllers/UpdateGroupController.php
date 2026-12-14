@@ -16,8 +16,8 @@ class UpdateGroupController extends Controller
     public function __invoke(UpdateGroupRequest $request, PackingListGroup $group, GroupingService $service): PackingListGroupResource
     {
         // D-43：グループが入っているリストの所有者・メンバーでなければ、存在しないグループと同じ404（D-119）
-        Gate::authorize('editContents', $group->packingList);
+        Gate::authorize('editContents', $group);
 
-        return new PackingListGroupResource($service->update($group, $request->validated()));
+        return new PackingListGroupResource($service->update($request->user(), $group, $request->validated()));
     }
 }

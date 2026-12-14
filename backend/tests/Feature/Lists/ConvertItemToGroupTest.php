@@ -79,7 +79,7 @@ class ConvertItemToGroupTest extends ListApiTestCase
         $created = PackingListGroup::where('name', '洗面用具')->sole();
         // D-106・D-122：新しいグループのチェックは付けず、チェックの動きは「通常」
         $response->assertExactJson(['data' => [
-            'group' => ['id' => $created->id, 'name' => '洗面用具', 'sort_order' => 2, 'check_mode' => 'normal'],
+            'group' => ['id' => $created->id, 'name' => '洗面用具', 'sort_order' => 2, 'check_mode' => 'normal', 'is_private' => false],
         ]]);
         $this->assertFalse($created->is_checked);
         $this->assertSame(['スーパー', '薬局', '洗面用具'], $this->groupNames());

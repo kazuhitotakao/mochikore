@@ -47,6 +47,8 @@ class PackingListDetailResource extends JsonResource
                 'is_checked' => $group->is_checked,
                 // D-122：チェックの動き（normal・repeat）
                 'check_mode' => $group->check_mode,
+                // D-236：本人の「自分だけ」のグループか（ほかのメンバーの「自分だけ」は返さない）
+                'is_private' => $group->isPrivate(),
             ]),
             'items' => $this->items->map(fn (PackingListItem $item) => [
                 'id' => $item->id,

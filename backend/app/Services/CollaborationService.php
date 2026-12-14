@@ -18,7 +18,10 @@ use Illuminate\Support\Str;
  */
 class CollaborationService
 {
-    public function __construct(private CombinedViewService $combinedViews) {}
+    public function __construct(
+        private CombinedViewService $combinedViews,
+        private PrivateGroupService $privateGroups,
+    ) {}
 
     /**
      * API-56 招待リンクを作る。有効なリンクがあれば同じものを返し、期限も延ばさない。
@@ -108,10 +111,14 @@ class CollaborationService
      * 足した持ち物は残り、リストの更新日時も変えない。
      * D-124：見られなくなったリストを、その人のまとめ表示からも同じトランザクションで外す。
      * D-170：その人の「自分で並べた順」の位置も消す（もう一度参加したら、新しく参加したリストとして一番上に出す）。
+     * D-236：その人の「自分だけ」のグループは、中の項目ごと消す（利用者が選んだ）。ほかのメンバーには見えていなかったので、
+     * リストの版・更新日時は変えない。グループ整理・並べ替えと同じ親リストをロックしてから消す。
      */
     public function remove(PackingListMember $member): void
     {
         DB::transaction(function () use ($member) {
+            PackingList::whereKey($member->packing_list_id)->lockForUpdate()->first();
+            $this->privateGroups->forgetMember($member->packing_list_id, $member->user_id);
             $member->delete();
             $this->combinedViews->forgetList($member->user_id, $member->packing_list_id);
             PackingListSortOrder::where('user_id', $member->user_id)

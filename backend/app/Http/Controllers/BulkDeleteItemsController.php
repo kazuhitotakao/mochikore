@@ -17,7 +17,7 @@ class BulkDeleteItemsController extends Controller
     public function __invoke(BulkDeleteItemsRequest $request, PackingList $list, PackingListItemService $service): JsonResource
     {
         Gate::authorize('editContents', $list);
-        $isPublic = $service->bulkDelete($list, $request->validated('item_ids'), $request->validated('group_ids'));
+        $isPublic = $service->bulkDelete($request->user(), $list, $request->validated('item_ids'), $request->validated('group_ids'));
 
         return new JsonResource([
             'is_public' => $isPublic && $list->isOwnedBy($request->user()),

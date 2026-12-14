@@ -59,8 +59,8 @@ class ShowPackingListTest extends ListApiTestCase
                     'invite_token' => null,
                     'invite_expires_at' => null,
                     'groups' => [
-                        ['id' => $first->id, 'name' => '洗面', 'sort_order' => 0, 'is_checked' => false, 'check_mode' => 'normal'],
-                        ['id' => $later->id, 'name' => '服', 'sort_order' => 1, 'is_checked' => false, 'check_mode' => 'normal'],
+                        ['id' => $first->id, 'name' => '洗面', 'sort_order' => 0, 'is_checked' => false, 'check_mode' => 'normal', 'is_private' => false],
+                        ['id' => $later->id, 'name' => '服', 'sort_order' => 1, 'is_checked' => false, 'check_mode' => 'normal', 'is_private' => false],
                     ],
                     'items' => [
                         ['id' => $a->id, 'name' => 'A', 'memo' => null, 'group_id' => null, 'sort_order' => 1, 'is_checked' => true, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],

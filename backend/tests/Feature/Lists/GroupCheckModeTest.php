@@ -80,7 +80,7 @@ class GroupCheckModeTest extends ListApiTestCase
         $this->change($this->normal, 'repeat')
             ->assertOk()
             ->assertExactJson(['data' => [
-                'id' => $this->normal->id, 'name' => 'その他の買い物', 'sort_order' => 1, 'check_mode' => 'repeat',
+                'id' => $this->normal->id, 'name' => 'その他の買い物', 'sort_order' => 1, 'check_mode' => 'repeat', 'is_private' => false,
             ]]);
 
         $this->assertSame(GroupCheckMode::Repeat, $this->normal->fresh()->check_mode);

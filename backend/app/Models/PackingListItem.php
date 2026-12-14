@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\PackingListItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -65,5 +66,51 @@ class PackingListItem extends Model
     public function packingList(): BelongsTo
     {
         return $this->belongsTo(PackingList::class);
+    }
+
+    /**
+     * @return BelongsTo<PackingListGroup, $this>
+     */
+    public function group(): BelongsTo
+    {
+        return $this->belongsTo(PackingListGroup::class);
+    }
+
+    /**
+     * D-236：「自分だけ」のグループの項目か。グループに入っていない項目は「みんなで共有」。
+     */
+    public function isPrivate(): bool
+    {
+        return $this->group_id !== null && $this->loadMissing('group')->group?->isPrivate() === true;
+    }
+
+    /**
+     * D-236：この人に見える項目か。ほかのメンバーの「自分だけ」のグループの項目は、ないものとして扱う。
+     */
+    public function isVisibleTo(User $user): bool
+    {
+        return $this->group_id === null || $this->loadMissing('group')->group?->isVisibleTo($user) !== false;
+    }
+
+    /**
+     * D-236：グループに入っていない項目と、この人に見えるグループの項目に絞る。
+     *
+     * @param  Builder<$this>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        $query->whereDoesntHave('group', fn (Builder $group) => $group
+            ->whereNotNull('private_user_id')
+            ->where('private_user_id', '!=', $user->id));
+    }
+
+    /**
+     * D-236：グループに入っていない項目と、「みんなで共有」のグループの項目に絞る。
+     *
+     * @param  Builder<$this>  $query
+     */
+    public function scopeShared(Builder $query): void
+    {
+        $query->whereDoesntHave('group', fn (Builder $group) => $group->whereNotNull('private_user_id'));
     }
 }
