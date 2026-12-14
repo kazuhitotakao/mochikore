@@ -31,6 +31,7 @@ import { ListPreviewDialog } from "./ListPreviewDialog";
 import { loadListPreview } from "./listPreviewLoad";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
 import { SwipeDeleteLayer, type SwipeAction } from "./SwipeDeleteLayer";
+import { UncheckedItemsCount } from "./UncheckedItemsCount";
 import { SWIPE_ACTION_WIDTH, useSwipeToDelete } from "./useSwipeToDelete";
 
 // 確認・複製のダイアログで「キャンセル」を押した後に、カーソルを戻す「…」の項目
@@ -516,8 +517,6 @@ export function OwnListCard({
             data-card-link
             className={`flex flex-col gap-1 px-4 py-3 ${CARD_RADIUS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}
           >
-            {/* D-187：リスト名の右（「…」の左）に未チェックの数を「3件」の形で出す（数字だけの形から、利用者の指示で「件」を付けた）。
-                項目がないリスト・全部チェック済みのリストには出さない。「件」だけでは何の数か読み上げで分からないので、言葉は読み上げとマウスで出す */}
             {/* 右上の「…」の分を右に空ける。D-190：指の端末では「…」を出さないので空けない */}
             <span className="flex items-start gap-3 pr-8 pointer-coarse:pr-0">
               <span className="min-w-0 flex-1 font-medium wrap-break-word">
@@ -533,17 +532,7 @@ export function OwnListCard({
                 )}
                 {list.title}
               </span>
-              {list.unchecked_items_count > 0 && (
-                <span
-                  title={`未チェック ${list.unchecked_items_count}件`}
-                  className="shrink-0 whitespace-nowrap text-muted tabular-nums"
-                >
-                  <span aria-hidden="true">{`${list.unchecked_items_count}件`}</span>
-                  <span className="sr-only">
-                    {`未チェック ${list.unchecked_items_count}件`}
-                  </span>
-                </span>
-              )}
+              <UncheckedItemsCount count={list.unchecked_items_count} />
             </span>
             {list.description && (
               <span className="truncate pr-8 text-sm text-muted pointer-coarse:pr-0">

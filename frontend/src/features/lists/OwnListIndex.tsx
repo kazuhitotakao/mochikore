@@ -395,6 +395,10 @@ export function OwnListIndex({
   const focusAfterRemoval = useRef<number | null>(null);
   const focusAfterViewRemoval = useRef<number | null>(null);
   const shownLists = lists.filter((list) => !removedIds.has(list.id));
+  // 検索で隠れたリストもまとめ表示に含まれるので、絞り込み前のカードの件数を使う。
+  const uncheckedCountsByListId = new Map(
+    shownLists.map((list) => [list.id, list.unchecked_items_count]),
+  );
   // D-206：リスト名・カテゴリーで絞り込んだ結果。カードの表示と並べ替えに使い、100件の上限・まとめ表示のリスト選びなどは shownLists で決める
   const search = useOwnListSearch(shownLists, "own");
   const { results } = search;
@@ -786,6 +790,11 @@ export function OwnListIndex({
                       key={view.id}
                       view={view}
                       lists={shownLists}
+                      uncheckedItemsCount={view.lists.reduce(
+                        (total, list) =>
+                          total + (uncheckedCountsByListId.get(list.id) ?? 0),
+                        0,
+                      )}
                       swipeOpen={swipeOpenViewId === view.id}
                       onSwipeOpenChange={(open) =>
                         setSwipeOpenViewId((current) =>
