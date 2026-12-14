@@ -1,19 +1,43 @@
+import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useState } from "react";
 
 // D-148：開いている間に一度画面に出した、サーバーで描いた画面の印（renderId）。
 // Next.js が手元に残した画面を使い回したとき（同じ印の画面がもう一度出たとき）を見分けるため。メモリだけに持つ
 const shown = new Set<string>();
 
+// D-235：長押しのプレビュー（SC-05-14）が画面全体を先に読んだ画面のパスと、読み始めた時刻。メモリだけに持つ
+const prefetched = new Map<string, number>();
+// 先に読んだ画面を Next.js が手元に残す時間（staleTimes.static の既定の5分）
+const PREFETCH_KEPT_MS = 5 * 60 * 1000;
+
+/**
+ * D-235：path の画面全体を先に読んだことを覚える。先に読んだ画面は、届いてから開くまでに時間がたっていることがあるので、
+ * 開いたときは使い回した画面と同じく、最後に見ていた状態で始めて裏で読み直す（useReusedRender が true を返す）
+ */
+export function rememberPrefetched(path: string): void {
+  prefetched.set(path, Date.now());
+}
+
+function wasPrefetched(path: string): boolean {
+  const at = prefetched.get(path);
+  return at !== undefined && Date.now() - at < PREFETCH_KEPT_MS;
+}
+
 /**
  * D-148：この画面が、手元に残した画面を使い回して出したものか（一度開いた画面へもう一度移った・戻る・進む）。
  * サーバーから届いたばかりの画面では false。出した時点で決め、読み直して新しい印が届いたら false になる。
  * renderId はページ（Server Component）が描くたびに作る印（crypto.randomUUID）。
+ * D-235：プレビューが先に読んだ画面を初めて出したときも true にする
  */
 export function useReusedRender(renderId: string): boolean {
-  const [reusedId] = useState(() => (shown.has(renderId) ? renderId : null));
+  const pathname = usePathname();
+  const [reusedId] = useState(() =>
+    shown.has(renderId) || wasPrefetched(pathname) ? renderId : null,
+  );
   useEffect(() => {
     shown.add(renderId);
-  }, [renderId]);
+    prefetched.delete(pathname);
+  }, [renderId, pathname]);
   return reusedId === renderId;
 }
 
