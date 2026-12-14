@@ -110,8 +110,6 @@ export function AddItemRow({
   const errorId = useId();
   const memoId = useId();
   const [open, setOpen] = useState(false);
-  // D-142：見える持ち物がない間は、開いていなくても出す
-  const shown = open || pinned;
   const groupRef = useRef<HTMLDivElement>(null);
   const memoRef = useRef<HTMLTextAreaElement | null>(null);
   const memoDraftRef = useRef("");
@@ -136,6 +134,10 @@ export function AddItemRow({
       if (isNotFound(failure)) router.refresh();
     },
   });
+  // D-142：見える持ち物がない間は、開いていなくても出す。確定して保存を待っている行（D-149）も見える項目なので、
+  // その行があるときは出したままにしない（空のリストで入力して欄外へ移ると、保存が終わるまで行の下に空の追加欄が残っていた）
+  const keepShown = pinned && unsaved.length === 0;
+  const shown = open || keepShown;
   // 入力エラーを出す欄。通信の失敗・件数の上限など欄に関係しないエラーは、確定した行の下に出す（D-149、UnsavedItemRow）
   const [errorField, setErrorField] = useState<"name" | "memo">("name");
   // SC-07-13：入力している間だけ、名前を直すときと同じ入力欄の見た目にする
@@ -286,7 +288,7 @@ export function AddItemRow({
     setMemoFocused(false);
     // D-142：見える持ち物がない間は閉じずに出したままにする（入力を捨てるだけ）。キーボード（Enter・Esc）で
     // 閉じようとしたときは、指で操作する端末ではカーソルを外してキーボードを下げる。パソコンではカーソルを残す
-    if (pinned) {
+    if (keepShown) {
       const active = document.activeElement;
       const inEditor =
         active instanceof HTMLElement &&
