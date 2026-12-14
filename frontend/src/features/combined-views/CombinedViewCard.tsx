@@ -13,6 +13,7 @@ import {
   SwipeDeleteLayer,
   type SwipeAction,
 } from "@/features/lists/SwipeDeleteLayer";
+import { UncheckedItemsCount } from "@/features/lists/UncheckedItemsCount";
 import {
   SWIPE_ACTION_WIDTH,
   useSwipeToDelete,
@@ -34,6 +35,7 @@ type Props = {
   view: CombinedView;
   // 編集で選べるリスト（自分のリスト一覧と同じ順）
   lists: PackingListSummary[];
+  uncheckedItemsCount: number;
   // D-105：左スワイプで「削除」などのボタンを出しているカードか（D-190）。開けるのは1枚だけなので、親が持つ
   swipeOpen: boolean;
   onSwipeOpenChange: (open: boolean) => void;
@@ -55,6 +57,7 @@ const CARD_RADIUS = "rounded-[0.875rem]";
 export function CombinedViewCard({
   view,
   lists,
+  uncheckedItemsCount,
   swipeOpen,
   onSwipeOpenChange,
   onRemoved,
@@ -237,7 +240,12 @@ export function CombinedViewCard({
               className="mt-0.5 size-5 shrink-0 text-brand"
             />
             <span className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="font-medium wrap-break-word">{view.name}</span>
+              <span className="flex items-start gap-3">
+                <span className="min-w-0 flex-1 font-medium wrap-break-word">
+                  {view.name}
+                </span>
+                <UncheckedItemsCount count={uncheckedItemsCount} />
+              </span>
               <span className="text-sm wrap-break-word text-muted">
                 {view.lists.length > 0
                   ? view.lists.map((list) => list.title).join("・")
