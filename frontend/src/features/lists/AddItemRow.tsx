@@ -506,12 +506,14 @@ export function AddItemRow({
               className="size-5 shrink-0 large:size-6 xlarge:size-7"
             />
           </span>
+          {/* 項目名とメモは手入力する欄なので、ブラウザに自動入力が不要なことを伝える。 */}
           <ItemNameField
             {...focusOnTapProps}
             ref={inputRef}
             id={nameId}
             value={name}
             placeholder="項目を追加…"
+            autoComplete="off"
             enterKeyHint="enter"
             aria-invalid={Boolean(error) && errorField === "name"}
             aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
@@ -587,6 +589,7 @@ export function AddItemRow({
             id={memoId}
             value={memo}
             placeholder="メモを追加"
+            autoComplete="off"
             aria-invalid={Boolean(error) && errorField === "memo"}
             aria-describedby={error ? errorId : undefined}
             onChange={(event) => {
