@@ -10,7 +10,7 @@ export const CHECK_MODES: readonly {
   {
     value: "repeat",
     label: "繰り返し利用",
-    description: "隠さず、前回チェックした日を出す",
+    description: "チェックしたら隠す。前回のチェック日を表示",
   },
 ];
 
