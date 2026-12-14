@@ -140,7 +140,7 @@ export function CombinedViewCard({
     preventTouchMenu,
   } = useLongPressPreview({
     container: swipeContainer,
-    load: () => view.lists.map((list) => loadListPreview(list.id)),
+    load: () => view.lists.map((list) => loadListPreview(list.id, view.id)),
     sortable,
   });
   const swipe = useSwipeToDelete({

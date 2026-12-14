@@ -6,6 +6,7 @@ import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { rememberOpeningTitle, type ListStatus } from "@/lib/openingTitle";
+import { rememberPrefetched } from "@/lib/pageReuse";
 import type { PackingListDetail, PackingListItem } from "@/types/api";
 import { lastSeenList, snapshotKey } from "./listSnapshot";
 
@@ -121,7 +122,8 @@ type PreviewDialogProps = {
 
 /**
  * 長押しのプレビューの外枠（SC-05-14。まとめ表示のカードも同じ、D-234）。中身ごと1つのリンクで、
- * 押した所にかかわらず開く。外（後ろの暗い所）を押す・Esc で閉じる
+ * 押した所にかかわらず開く。外（後ろの暗い所）を押す・Esc で閉じる。
+ * D-235（利用者が案から選んだ）：出した時点で行き先の画面全体を先に読み、押したら骨組みを挟まずに中身を出す
  */
 export function PreviewDialog({
   href,
@@ -137,6 +139,11 @@ export function PreviewDialog({
     openModal(ref.current);
   }, []);
 
+  // D-235：先に読んだ画面は、開いたときに裏で読み直す（lib/pageReuse.ts）
+  useEffect(() => {
+    rememberPrefetched(href);
+  }, [href]);
+
   return (
     <dialog
       ref={ref}
@@ -151,13 +158,14 @@ export function PreviewDialog({
       }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-hidden rounded-2xl bg-background p-0 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
-      {/* 中身ごと1つのリンクにする（押した所にかかわらず開く）。開いた後に一覧へ戻ったときに残さないよう、先に閉じる */}
+      {/* 中身ごと1つのリンクにする（押した所にかかわらず開く）。押しても閉じず、次の画面に替わるときに一覧ごと消える
+          （先に閉じると、次の画面が出るまで後ろの一覧が見えてバタついた、利用者の報告）。戻ると一覧は作り直すので残らない。
+          D-235：ほかのリンクは骨組み（loading.tsx）までしか先に読まないが、ここは画面全体を読む（Laravel へも送るので、
+          ログインの期限も延びる。長押しは利用者の操作なので、D-36 の例外にした）。Next.js は本番だけ先に読む */}
       <AppLink
         href={href}
-        onClick={() => {
-          onOpen();
-          onClose();
-        }}
+        prefetch={true}
+        onClick={onOpen}
         className="flex min-h-0 flex-col rounded-2xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
       >
         <h2
