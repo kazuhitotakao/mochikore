@@ -353,6 +353,8 @@ export function ListDetail({
         }
       : null,
   );
+  // D-236：「自分だけ」のグループを新しく作れるのは、共同編集中（メンバーがいる・招待リンクがある）のリストだけ
+  const canMakePrivate = !list.is_owner || memberCount > 0 || invite !== null;
   const listStatus = {
     isPublic,
     hasShareLink,
@@ -537,6 +539,10 @@ export function ListDetail({
   );
   const isRepeatGroup = (groupId: number | null) =>
     groupId !== null && repeatGroupIds.has(groupId);
+  // D-236：「自分だけ」のグループ。未分類はいつもみんなで共有
+  const isPrivateGroup = (groupId: number | null) =>
+    groupId !== null &&
+    groups.some((group) => group.id === groupId && group.is_private);
   // D-195（利用者が案から選んだ）：繰り返し利用のグループを見出しごと隠しているか。項目・チェック・前回の日付・並び順は
   // 変えず、表示だけを絞る（チェックを全部外す・全部削除・テキストでコピーは、隠したグループも対象のまま）。
   // 項目を整理（SC-09）も同じ値で丸ごと隠して始める（D-231）
@@ -1548,6 +1554,68 @@ export function ListDetail({
     }
   }
 
+  // まだ送っていない共有の設定の変更。グループの種類（pendingCheckModes）と同じく、送る前に押し直したら送る値だけを変える
+  const pendingPrivacy = useRef(
+    new Map<number, { wanted: boolean; before: boolean }>(),
+  );
+
+  // D-236（利用者の指示）：見出しの「…」・左スワイプで、みんなで共有と自分だけを切り替える。グループの種類（D-194）と同じく
+  // 押した瞬間に鍵の印を変えて画面下に知らせ、保存（API-44）は同じ列で裏で送る。失敗したら押す前に戻して理由を出す
+  function handleTogglePrivate(groupId: number) {
+    const group = groups.find((candidate) => candidate.id === groupId);
+    if (!group) return;
+    const next = !group.is_private;
+    setGroupCheckError(null);
+    setGroups((current) =>
+      current.map((candidate) =>
+        candidate.id === groupId
+          ? { ...candidate, is_private: next }
+          : candidate,
+      ),
+    );
+    setNotice(privacyChangedNotice(group.name, next));
+    const pending = pendingPrivacy.current.get(groupId);
+    if (pending) {
+      pending.wanted = next;
+      return;
+    }
+    pendingPrivacy.current.set(groupId, {
+      wanted: next,
+      before: group.is_private,
+    });
+    enqueueItemSave(list.id, () => savePrivacy(groupId, group.name));
+  }
+
+  async function savePrivacy(groupId: number, name: string) {
+    const pending = pendingPrivacy.current.get(groupId);
+    pendingPrivacy.current.delete(groupId);
+    if (!pending || pending.wanted === pending.before) return;
+    try {
+      await clientApi<PackingListGroup>(`/groups/${groupId}`, {
+        method: "PATCH",
+        body: { is_private: pending.wanted },
+      });
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return;
+      if (isNotFound(failure)) {
+        router.refresh();
+        return;
+      }
+      if (!pendingPrivacy.current.has(groupId)) {
+        setGroups((current) =>
+          current.map((candidate) =>
+            candidate.id === groupId
+              ? { ...candidate, is_private: pending.before }
+              : candidate,
+          ),
+        );
+        const changed = privacyChangedNotice(name, pending.wanted);
+        setNotice((current) => (current === changed ? null : current));
+      }
+      setGroupCheckError(privacyErrorMessage(failure));
+    }
+  }
+
   // 名前付きグループの中だけ1段下げ、末尾の持ち物は見出しと同じ列にそろえる（利用者の指示）。
   // pl-7 はチェック欄（size-5）と見出しとのすき間（gap-2）を合わせた幅
   function renderItems(
@@ -2058,9 +2126,14 @@ export function ListDetail({
           setBulkDeleteError(null);
           setSwipeDeleteGroup({ id: groupId, name: title });
         }}
-        // D-109：名前を変えたら、保存できた名前で見出しを書き換える。同名の確認には隠したグループも含める
+        // D-109：名前を変えたら、保存できた名前で見出しを書き換える。同名の確認には隠したグループも含める。
+        // D-236：同名はみんなで共有どうし・自分だけどうしで確かめる
         otherGroupNames={groups
-          .filter((group) => group.id !== groupId)
+          .filter(
+            (group) =>
+              group.id !== groupId &&
+              group.is_private === isPrivateGroup(groupId),
+          )
           .map((group) => group.name)}
         onRenamed={(saved) =>
           setGroups((current) =>
@@ -2073,6 +2146,12 @@ export function ListDetail({
         checkMode={isRepeatGroup(groupId) ? "repeat" : "normal"}
         onToggleCheckMode={() => {
           if (groupId !== null) handleToggleCheckMode(groupId);
+        }}
+        // D-236：「自分だけ」のグループの鍵の印と、みんなで共有との切り替え
+        isPrivate={isPrivateGroup(groupId)}
+        canMakePrivate={canMakePrivate}
+        onTogglePrivate={() => {
+          if (groupId !== null) handleTogglePrivate(groupId);
         }}
         // D-166：同じボタンのメニューの「項目にする」。未分類には見出しがないので使わない
         onConvertToItem={() => {
@@ -2608,6 +2687,9 @@ export function ListDetail({
               listId={list.id}
               text={pastedText}
               groupNames={groups.map((group) => group.name)}
+              sharedGroupCount={
+                groups.filter((group) => !group.is_private).length
+              }
               itemCount={items.length}
               onAdded={handlePasted}
               onPasteAsOne={() => {
@@ -2884,6 +2966,26 @@ function checkModeChangedNotice(
     : `「${name}」を通常に戻しました。`;
 }
 
+// D-236：共有の設定を切り替えたときの画面下の知らせ。押し間違えてほかのメンバーに見せた・隠したときに気づけるようにする
+function privacyChangedNotice(name: string, isPrivate: boolean): string {
+  return isPrivate
+    ? `「${name}」を自分だけにしました。`
+    : `「${name}」をみんなで共有にしました。`;
+}
+
+// D-236：共同編集を終えたリスト・同じ名前のグループ・グループの数の上限は、Laravel の文を出す
+function privacyErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === "validation_error") {
+    return (
+      error.errors.is_private?.[0] ??
+      error.errors.name?.[0] ??
+      error.errors._form?.[0] ??
+      error.message
+    );
+  }
+  return NETWORK_ERROR_MESSAGE;
+}
+
 // V-29：画面は2つの種類からしか送らないので、入力エラーはふつうは起きない。起きたときは Laravel の文を出す
 function checkModeErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
@@ -2938,18 +3040,25 @@ function groupCheckErrorMessage(error: unknown): string {
 
 /**
  * D-198：リストの中身の印。サーバーがリストの更新日時を新しくする変更（リスト名・説明・カテゴリー・グループ・項目の名前・メモ・並び・所属・追加・削除）
- * だけを入れ、チェックは入れない（D-25：チェックだけでは更新日時を変えない）
+ * だけを入れ、チェックは入れない（D-25：チェックだけでは更新日時を変えない）。
+ * D-236：「自分だけ」のグループとその中の項目も入れない（ほかのメンバーに見えない変更では更新日時を変えない）
  */
 function contentMarkOf(
   meta: Pick<PackingListDetail, "title" | "description" | "category">,
   groups: PackingListGroup[],
   items: PackingListItem[],
 ): string {
+  const shared = groups.filter((group) => !group.is_private);
+  const privateIds = new Set<number | null>(
+    groups.filter((group) => group.is_private).map((group) => group.id),
+  );
   return JSON.stringify([
     meta.title,
     meta.description,
     meta.category.id,
-    groups.map((group) => [group.id, group.name, group.check_mode]),
-    items.map((item) => [item.id, item.name, item.memo, item.group_id]),
+    shared.map((group) => [group.id, group.name, group.check_mode]),
+    items
+      .filter((item) => !privateIds.has(item.group_id))
+      .map((item) => [item.id, item.name, item.memo, item.group_id]),
   ]);
 }

@@ -330,6 +330,14 @@ export function GroupingEditor({
   // F-35・D-119：共同編集のリスト（自分がメンバー、またはメンバーがいる）では、ほかのメンバーの変更を
   // 下書きを残したまま取り込む。保存が競合したときも、破棄せずに取り込む
   const collaborative = !state.is_owner || state.member_count > 0;
+  // D-236：グループの数の上限は、みんなで共有と自分だけで別々に数える（自分だけは本人の分だけ）。
+  // 新しく自分だけにできるのは、共同編集中（メンバーがいる・招待リンクがある）のリストだけ
+  const sharedFull =
+    draft.groups.filter((group) => !group.isPrivate).length >= MAX_GROUPS;
+  const privateFull =
+    !state.is_collaborative ||
+    draft.groups.filter((group) => group.isPrivate).length >= MAX_GROUPS;
+  const groupsFull = sharedFull && privateFull;
   // 保存が競合して、最新を取り込むのを待っているか（取り込めたら案内を出す）
   const mergeAfterConflict = useRef(false);
   const [mergedNotice, setMergedNotice] = useState(false);
@@ -847,7 +855,7 @@ export function GroupingEditor({
     // D-185（利用者の指示）：「＋ グループを追加」で離したら、名前を決めて新しいグループを作り、そこへ入れる
     const hit = hitOf(event.collisions);
     if (hit && "newGroup" in hit) {
-      if (draft.groups.length < MAX_GROUPS) {
+      if (!groupsFull) {
         setNameDialog({ mode: "add", itemIds: movingIdsFor(itemId) });
       }
       return;
@@ -957,12 +965,16 @@ export function GroupingEditor({
     focusLater(undoButtonId);
   }
 
-  function addGroup(name: string, checkMode: GroupCheckMode) {
+  function addGroup(
+    name: string,
+    checkMode: GroupCheckMode,
+    isPrivate: boolean,
+  ) {
     newGroupCount.current += 1;
     const key = `new${newGroupCount.current}`;
     const withGroup: Draft = {
       ...draft,
-      groups: [...draft.groups, { key, id: null, name, checkMode }],
+      groups: [...draft.groups, { key, id: null, name, checkMode, isPrivate }],
     };
     // D-185：項目を「＋ グループを追加」へ動かして開いたときは、作ったグループへその項目を入れる（グループを作るのと同じ1回の変更）。
     // 名前を決めている間にほかのメンバーが消した項目は入れない
@@ -1035,7 +1047,12 @@ export function GroupingEditor({
   }
 
   // SC-09-5：名前とチェックの動き（D-122）を下書きで変える
-  function editGroup(key: string, name: string, checkMode: GroupCheckMode) {
+  function editGroup(
+    key: string,
+    name: string,
+    checkMode: GroupCheckMode,
+    isPrivate: boolean,
+  ) {
     // D-231：隠している間に繰り返し利用にした丸は、すぐ隠れるので理由を知らせる（SC-07 の D-194・D-195 と同じ文）
     const becameHiddenRepeat =
       checkMode === "repeat" &&
@@ -1044,7 +1061,7 @@ export function GroupingEditor({
     changeDraft({
       ...draft,
       groups: draft.groups.map((group) =>
-        group.key === key ? { ...group, name, checkMode } : group,
+        group.key === key ? { ...group, name, checkMode, isPrivate } : group,
       ),
     });
     setNameDialog(null);
@@ -1177,12 +1194,15 @@ export function GroupingEditor({
           method: "PUT",
           body: {
             base_revision: state.grouping_revision,
-            groups: draft.groups.map(({ key, id, name, checkMode }) => ({
-              key,
-              id,
-              name,
-              check_mode: checkMode,
-            })),
+            groups: draft.groups.map(
+              ({ key, id, name, checkMode, isPrivate }) => ({
+                key,
+                id,
+                name,
+                check_mode: checkMode,
+                is_private: isPrivate,
+              }),
+            ),
             // D-186：消した項目は所属・順番に入れず、deleted_item_ids で送る
             assignments: liveItems.map((item) => ({
               item_id: item.id,
@@ -1243,9 +1263,12 @@ export function GroupingEditor({
     }
   }
 
-  const otherNames = (exceptKey: string | null) =>
+  // D-236：同名は、みんなで共有どうし・自分だけどうしで確かめる
+  const otherNames = (exceptKey: string | null, isPrivate: boolean) =>
     draft.groups
-      .filter((group) => group.key !== exceptKey)
+      .filter(
+        (group) => group.key !== exceptKey && group.isPrivate === isPrivate,
+      )
       .map((group) => group.name);
   const renaming =
     nameDialog?.mode === "rename"
@@ -1407,6 +1430,7 @@ export function GroupingEditor({
                   dropKey={group.key}
                   name={group.name}
                   checkMode={group.checkMode}
+                  isPrivate={group.isPrivate}
                   items={itemsIn(group.key)}
                   collapsed={collapsedGroups.has(group.key)}
                   onToggleCollapsed={() => toggleCollapsed(group.key)}
@@ -1439,7 +1463,7 @@ export function GroupingEditor({
                   20件のときは押せない。D-185：項目をここで離すと、名前を決めて作ったグループへ入れる */}
               <NewGroupButton
                 onClick={() => setNameDialog({ mode: "add" })}
-                disabled={busy || draft.groups.length >= MAX_GROUPS}
+                disabled={busy || groupsFull}
               />
             </div>
           </SortableContext>
@@ -1581,20 +1605,28 @@ export function GroupingEditor({
           submitLabel="追加"
           initialName=""
           initialCheckMode="normal"
-          otherNames={otherNames(null)}
+          // D-236：共同編集中のリストだけ選べる。はじめはみんなで共有（上限に達していれば自分だけ）
+          privacy={
+            state.is_collaborative
+              ? { initial: sharedFull, sharedFull, privateFull }
+              : undefined
+          }
+          otherNames={(isPrivate) => otherNames(null, isPrivate)}
           description={newGroupDescription(nameDialog.itemIds ?? [], itemById)}
           onSubmit={addGroup}
           onCancel={() => setNameDialog(null)}
         >
           {/* SC-09-11：押すと、名前を入力して確定したときと同じく丸を下書きに足す（D-102） */}
-          <SavedGroupCandidates
-            candidates={currentCandidates}
-            takenNames={otherNames(null)}
-            full={draft.groups.length >= MAX_GROUPS}
-            onPick={addGroup}
-            onRemoved={removeCandidate}
-            onRetry={() => setCandidateLoadCount((count) => count + 1)}
-          />
+          {(isPrivate) => (
+            <SavedGroupCandidates
+              candidates={currentCandidates}
+              takenNames={otherNames(null, isPrivate)}
+              full={isPrivate ? privateFull : sharedFull}
+              onPick={(name, checkMode) => addGroup(name, checkMode, isPrivate)}
+              onRemoved={removeCandidate}
+              onRetry={() => setCandidateLoadCount((count) => count + 1)}
+            />
+          )}
         </GroupNameDialog>
       )}
       {/* SC-09-13・D-112：選んだ持ち物の移し先。全部が同じ所属のときだけ、そこを「今ここ」にする */}
@@ -1628,9 +1660,20 @@ export function GroupingEditor({
           submitLabel="変更"
           initialName={renaming.name}
           initialCheckMode={renaming.checkMode}
-          otherNames={otherNames(renaming.key)}
-          onSubmit={(name, checkMode) =>
-            editGroup(renaming.key, name, checkMode)
+          // D-236：共同編集を終えた後も、自分だけのグループはみんなで共有に戻せるよう欄を出す。
+          // 今の設定の側は上限に関係なく選べる
+          privacy={
+            state.is_collaborative || renaming.isPrivate
+              ? {
+                  initial: renaming.isPrivate,
+                  sharedFull: !renaming.isPrivate ? false : sharedFull,
+                  privateFull: renaming.isPrivate ? false : privateFull,
+                }
+              : undefined
+          }
+          otherNames={(isPrivate) => otherNames(renaming.key, isPrivate)}
+          onSubmit={(name, checkMode, isPrivate) =>
+            editGroup(renaming.key, name, checkMode, isPrivate)
           }
           onCancel={() => setNameDialog(null)}
         />
@@ -1671,6 +1714,8 @@ type GroupCircleProps = {
   name: string;
   // D-122：繰り返し利用のグループには印を付ける
   checkMode: GroupCheckMode;
+  // D-236：「自分だけ」のグループには、名前の後ろに鍵の印を付ける（SC-07 の見出しと同じ）
+  isPrivate: boolean;
   items: PackingListItem[];
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -1700,6 +1745,7 @@ function GroupCircle({
   dropKey,
   name,
   checkMode,
+  isPrivate,
   items,
   collapsed,
   onToggleCollapsed,
@@ -1783,6 +1829,14 @@ function GroupCircle({
             className="text-left font-bold wrap-break-word disabled:opacity-50"
           >
             {name}
+            {/* D-236：名前の最後の文字に続けて置き、折り返しても名前から離さない */}
+            {isPrivate && (
+              <Icon
+                name="lock"
+                className="ml-1 inline-block size-4 -translate-y-px align-middle text-muted"
+              />
+            )}
+            {isPrivate && <span className="sr-only">（自分だけ）</span>}
             <span className="sr-only">（名前・グループの種類を変更）</span>
           </button>
           {/* 件数はSC-07の見出しと同じ控えめな14pxにし、名前と見分けやすくする（D-73、利用者の指示） */}

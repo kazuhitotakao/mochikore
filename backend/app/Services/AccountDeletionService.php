@@ -12,6 +12,8 @@ use Illuminate\Validation\ValidationException;
 
 class AccountDeletionService
 {
+    public function __construct(private PrivateGroupService $privateGroups) {}
+
     public const MAX_ATTEMPTS = 5;
 
     public const LOCK_SECONDS = 60;
@@ -50,6 +52,9 @@ class AccountDeletionService
             if ($publicLists === 'delete') {
                 $account->publicLists()->delete();
             }
+
+            // D-236：参加しているリストの「自分だけ」のグループの項目は、グループの削除（CASCADE）で未分類へ移らないよう先に消す
+            $this->privateGroups->forgetUser($account);
 
             // D-09・52：外部キーがない認証情報だけはコードで削除し、全体を一緒に確定する
             $account->tokens()->delete();

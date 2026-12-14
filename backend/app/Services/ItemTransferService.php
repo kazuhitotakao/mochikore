@@ -25,7 +25,10 @@ class ItemTransferService
 
     private const IMPORT = 'import';
 
-    public function __construct(private ItemAdditionLimiter $additionLimiter) {}
+    public function __construct(
+        private ItemAdditionLimiter $additionLimiter,
+        private PrivateGroupService $privateGroups,
+    ) {}
 
     /**
      * API-51 コピー。元の持ち物は残し、移し先には未チェックで入れる。
@@ -134,14 +137,23 @@ class ItemTransferService
                 }
             }
 
-            // V-26：ロックした後で、元のリストの削除していない持ち物か確かめる。1件でも違えば全体を拒否する
-            $items = $from->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
+            // V-26：ロックした後で、元のリストの削除していない持ち物か確かめる。1件でも違えば全体を拒否する。
+            // D-236：自分のリストからのコピー・移動では、ほかのメンバーの「自分だけ」のグループの項目を選べない。
+            // 限定公開のリンクからの取り込みでは、「自分だけ」のグループの項目をどれも選べない（リンクに出していないため）
+            $query = $from->items();
+            if ($from instanceof PackingList) {
+                $mode === self::IMPORT ? $query->shared() : $query->visibleTo($user);
+                $query->with('group');
+            }
+            $items = $query->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
             if ($items->count() !== count($itemIds)) {
                 throw ValidationException::withMessages([
                     'item_ids' => [__('validation.transfer_items.items')],
                 ]);
             }
-            if ($to !== null && $groupId !== null && ! $to->groups()->whereKey($groupId)->exists()) {
+            // D-236：移し先のグループは、移し先でこの人に見えるもの（本人の「自分だけ」も選べる）
+            $toGroup = $to === null || $groupId === null ? null : $to->groups()->visibleTo($user)->whereKey($groupId)->first();
+            if ($groupId !== null && $toGroup === null) {
                 throw ValidationException::withMessages([
                     'destination_group_id' => [__('validation.transfer_items.group')],
                 ]);
@@ -200,12 +212,14 @@ class ItemTransferService
                 // D-106：空だったグループに持ち物が入ったら、空のときのチェックの記録を外す
                 $to->groups()->whereKey($groupId)->update(['is_checked' => false]);
             }
-            // D-24・D-59：持ち物が増えたので revision を増やし、一覧の上に戻す（increment は updated_at も変える）
-            $to->increment('grouping_revision');
+            // D-24・D-59：持ち物が増えたので revision を増やし、一覧の上に戻す（increment は updated_at も変える）。
+            // D-236：本人の「自分だけ」のグループへ入れたときは、本人の版だけを進める
+            $this->privateGroups->recordChange($to, $user, $toGroup === null || ! $toGroup->isPrivate());
 
             if ($mode === self::MOVE) {
-                // D-136：公開内容は写しなので、全部移して0件になっても自動で非公開にしない（D-51をやめた）
-                $from->increment('grouping_revision');
+                // D-136：公開内容は写しなので、全部移して0件になっても自動で非公開にしない（D-51をやめた）。
+                // D-236：本人の「自分だけ」のグループの項目だけを移したときは、元のリストも本人の版だけを進める
+                $this->privateGroups->recordChange($from, $user, $items->contains(fn (PackingListItem $item) => ! $item->isPrivate()));
             }
 
             // is_public は元のリストの公開状態（コピー・移動の画面が使う）。公開リストからの取り込みでは使わない

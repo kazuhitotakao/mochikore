@@ -65,7 +65,8 @@ class PackingListService
             }
 
             // D-116：よくコピーされている順（D-117）は他人のコピーだけを数えるので、本人の複製は元を記録しない
-            return $this->copyLocked($user, $original, $title, null);
+            // D-236：自分の「自分だけ」のグループも、複製したリストでは普通の（「みんなで共有」の）グループとして写す（利用者が選んだ）
+            return $this->copyLocked($user, $original, $title, null, $user);
         });
     }
 
@@ -110,18 +111,23 @@ class PackingListService
     /**
      * ロックした元のリスト（API-49・API-50）か公開用の写し（API-17、D-136）を、本人の非公開・未チェックのリストとして写す。
      * どちらも名前・説明文・カテゴリー・グループ・持ち物を同じ項目名で持つ。
+     * D-236：元のリストの「自分だけ」のグループと中の項目は写さない。自分の複製（API-50）だけは、$viewer の「自分だけ」も写す。
+     * 写したグループは「みんなで共有」になる（新しいリストは本人だけのもの）。
      */
-    private function copyLocked(User $user, PackingList|PublicList $original, string $title, ?int $sourceListId): PackingList
+    private function copyLocked(User $user, PackingList|PublicList $original, string $title, ?int $sourceListId, ?User $viewer = null): PackingList
     {
         if ($user->packingLists()->count() >= PackingList::MAX_PER_USER) {
             throw new ApiException(ApiErrorCode::ListLimitReached, 'リストは100件までです。');
         }
 
         // D-61：親をロックしてから読むことで、分類の保存途中をコピーしない
-        $original->load([
-            'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-            'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-        ]);
+        $visible = function ($query) use ($original, $viewer) {
+            if ($original instanceof PackingList) {
+                $viewer === null ? $query->shared() : $query->visibleTo($viewer);
+            }
+            $query->orderBy('sort_order')->orderBy('id');
+        };
+        $original->load(['groups' => $visible, 'items' => $visible]);
         // D-97：コピー先も安全上限を超えないようにする。コピーは1時間の件数には数えない
         if ($original->items->count() > PackingListItem::MAX_PER_LIST) {
             throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');

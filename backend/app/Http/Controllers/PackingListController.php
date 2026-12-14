@@ -9,6 +9,7 @@ use App\Http\Resources\PackingListResource;
 use App\Http\Resources\PackingListSummaryResource;
 use App\Models\PackingList;
 use App\Services\PackingListService;
+use App\Services\PrivateGroupService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -30,9 +31,10 @@ class PackingListController extends Controller
         $lists = PackingList::accessibleBy($user)
             ->with('category')
             ->withCount([
-                'items',
+                // D-236：ほかのメンバーの「自分だけ」のグループの項目は数えない
+                'items' => fn ($query) => $query->visibleTo($user),
                 // D-187：カードに未チェックの数を出す。1件ずつ数えないよう、一覧と一緒に数える
-                'items as unchecked_items_count' => fn ($query) => $query->where('is_checked', false),
+                'items as unchecked_items_count' => fn ($query) => $query->visibleTo($user)->where('is_checked', false),
                 'members',
             ])
             // D-136：公開中かは公開用の写しがあるかで決める。1件ずつ数えないよう、まとめて読む
@@ -71,18 +73,22 @@ class PackingListController extends Controller
     /**
      * API-07 自分のリスト・参加しているリストの内容。削除済みの持ち物は返さない。
      */
-    public function show(PackingList $list): PackingListDetailResource
+    public function show(Request $request, PackingList $list, PrivateGroupService $privateGroups): PackingListDetailResource
     {
         Gate::authorize('view', $list);
+        $user = $request->user();
 
-        // 06_API一覧「グループ整理のAPI仕様」：どちらも sort_order ASC、id ASC
+        // 06_API一覧「グループ整理のAPI仕様」：どちらも sort_order ASC、id ASC。
+        // D-236：ほかのメンバーの「自分だけ」のグループと中の項目は返さない
         $list->load([
             'category',
-            'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
-            'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
+            'groups' => fn ($query) => $query->visibleTo($user)->orderBy('sort_order')->orderBy('id'),
+            'items' => fn ($query) => $query->visibleTo($user)->orderBy('sort_order')->orderBy('id'),
             // D-136：公開中か・公開内容の日付
             'publicList',
         ])->loadMemberNames();
+        // D-236：返す版は、みんなの版と本人の版を足した値（保存はしない）
+        $list->grouping_revision = $privateGroups->revisionFor($list, $user);
 
         return new PackingListDetailResource($list);
     }

@@ -52,6 +52,8 @@ type Props = {
   text: string;
   // 今あるグループの名前。同じ名前（完全一致）の見出しはそのグループの最後に入る
   groupNames: readonly string[];
+  // D-236：みんなで共有のグループの数。新しく作るグループはみんなで共有になり、上限はみんなで共有のグループで数える
+  sharedGroupCount: number;
   // 今の削除していない項目の数（安全上限を先に確かめる）
   itemCount: number;
   onAdded: (result: PasteItemsResult) => void;
@@ -72,6 +74,7 @@ export function PasteItemsDialog({
   listId,
   text,
   groupNames,
+  sharedGroupCount,
   itemCount,
   onAdded,
   onPasteAsOne,
@@ -171,8 +174,8 @@ export function PasteItemsDialog({
   const problem =
     adding > MAX_PASTED_ITEMS
       ? `一度に追加できるのは${MAX_PASTED_ITEMS}件までです（今は${adding}件）。要らない行を削除してください。`
-      : groupNames.length + newGroups > MAX_GROUPS
-        ? `グループは${MAX_GROUPS}個までです。新しいグループを${groupNames.length + newGroups - MAX_GROUPS}つ減らしてください（「項目にする」か「削除」）。`
+      : sharedGroupCount + newGroups > MAX_GROUPS
+        ? `グループは${MAX_GROUPS}個までです。新しいグループを${sharedGroupCount + newGroups - MAX_GROUPS}つ減らしてください（「項目にする」か「削除」）。`
         : itemCount + adding > MAX_ITEMS_PER_LIST
           ? ITEM_LIMIT_MESSAGE
           : null;
