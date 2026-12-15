@@ -300,7 +300,7 @@ export function OwnListCard({
     focusMenuButton(menuContainer.current?.querySelector("button"));
   }, [duplicating]);
 
-  // 開き直すときは、前に開いた中身（「…」の全部か「その他」か）のまま開く
+  // 「…」から開いたダイアログを閉じたときだけ開き直す（「その他」からは開き直さない、D-239）
   function reopenMenu(item: MenuItemKey) {
     focusAfterReopen.current = item;
     setMenuOpen(true);
@@ -574,10 +574,12 @@ export function OwnListCard({
                     </li>
                   )}
                   <li>
+                    {/* D-239（利用者の指示）：「その他」から開いた複製は、左スワイプから開いたときと同じく
+                        「キャンセル」で「その他」を開き直さず一覧に戻す */}
                     <button
                       type="button"
                       data-menu-item="duplicate"
-                      onClick={() => openDuplicate(true)}
+                      onClick={() => openDuplicate(menuScope === "all")}
                       className={MENU_ITEM}
                     >
                       <MenuLabel icon="copy">このリストを複製</MenuLabel>
