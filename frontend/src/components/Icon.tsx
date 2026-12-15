@@ -216,6 +216,14 @@ const PATHS = {
       <path d="M4 3.5l16 17" />
     </>
   ),
+  // 横に並んだ3つの点：左スワイプの「その他」（「…」と同じ意味、D-239）
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1" fill="currentColor" />
+      <circle cx="12" cy="12" r="1" fill="currentColor" />
+      <circle cx="19" cy="12" r="1" fill="currentColor" />
+    </>
+  ),
   // 上向きの矢印：一覧の先頭へ戻る（SC-07 の下の帯、D-156）
   "arrow-up": <path d="M12 19V5M6 11l6-6 6 6" />,
   // 十字：持ち物を追加（SC-07 の右下の丸・まとめ表示のリストの見出し、D-154）
