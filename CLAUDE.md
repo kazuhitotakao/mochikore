@@ -158,8 +158,8 @@ fix: 他人のリストが403になる不具合を修正（D-43）
 | 依頼 | 行うこと |
 |---|---|
 | 「コミットして」「ここまでコミットして」 | コミットだけ。push・PR作成はしない |
-| 「pushして」「PR作って」「pushしてPR作って」など | 作業完了の指示として、下の1〜6をまとめて行う |
-| 「automergeなしでPR作って」 | 下の1〜6を行うが、`automerge` ラベルを付けない |
+| 「pushして」「PR作って」「pushしてPR作って」など | 作業完了の指示として、下の1〜7をまとめて行う |
+| 「automergeなしでPR作って」 | 下の1〜7を行うが、`automerge` ラベルを付けない |
 
 1. `git fetch origin develop` で最新を取る。
 2. `git log origin/develop..HEAD` と `git diff origin/develop...HEAD` で、ブランチの全コミットと全体の差分を読む。最後のコミットだけでタイトルを決めない。
@@ -167,6 +167,7 @@ fix: 他人のリストが403になる不具合を修正（D-43）
 4. PR本文を下の形式で作る。実行していない確認を「確認済み」と書かない。
 5. `git push -u origin HEAD` で作業ブランチを送る。
 6. `gh pr create --base develop --title "…" --body "…" --label automerge` で develop 向けPRを作る。同じブランチのPRがあれば作り直さず、`gh pr edit` でタイトル・本文を直し、ラベルを付け、Draftなら `gh pr ready` にする。
+7. 変更に合わせて設計書・手順書をそろえるときは、PRを作った後、チェックの間に行う。
 
 ```markdown
 ## 概要
