@@ -144,6 +144,11 @@ export function AvatarSetting({ avatar }: Props) {
         <AvatarCropDialog
           photo={photo}
           onCancel={() => setPhoto(null)}
+          onChooseAgain={() => {
+            setPhoto(null);
+            // D-237（利用者の指示）：調整をやめたら、別の写真をすぐ選び直せるようにする。押した操作の続きで開く
+            inputRef.current?.click();
+          }}
           onSaved={(saved) => {
             setPhoto(null);
             setCurrent(saved);

@@ -28,7 +28,10 @@ import { useAuthErrorRedirect } from "./useAuthErrorRedirect";
 type Props = {
   // 選んで読み込んだ写真（調整用に縮めたもの）
   photo: HTMLCanvasElement;
+  // Esc・外枠で閉じたとき
   onCancel: () => void;
+  // 「キャンセル」で閉じたとき。写真を選ぶ欄をもう一度開く（D-237）
+  onChooseAgain: () => void;
   onSaved: (avatar: string) => void;
 };
 
@@ -44,7 +47,12 @@ const KEY_ZOOM_STEP = 0.1;
  * 指・マウスのドラッグで動かし、2本の指でつまむ・下のつまみ・ホイールで大きさを変える。
  * キーボードでは、枠を選んで矢印キーで動かし、＋・−で大きさを変える。
  */
-export function AvatarCropDialog({ photo, onCancel, onSaved }: Props) {
+export function AvatarCropDialog({
+  photo,
+  onCancel,
+  onChooseAgain,
+  onSaved,
+}: Props) {
   const redirectIfAuthError = useAuthErrorRedirect();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
@@ -62,6 +70,14 @@ export function AvatarCropDialog({ photo, onCancel, onSaved }: Props) {
     if (!sending) onCancel();
   }
   const backdrop = useBackdropDismiss(cancelIfIdle);
+
+  function chooseAgain() {
+    if (sending) return;
+    // 写真を選ぶ欄はダイアログの外にあり、開いている間は操作できない扱い（inert）になる。
+    // Chrome は開いたままでも選ぶ欄を開けたが、ほかのブラウザで止められないよう、先に閉じてから開く
+    dialogRef.current?.close();
+    onChooseAgain();
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -315,7 +331,7 @@ export function AvatarCropDialog({ photo, onCancel, onSaved }: Props) {
       <div className="mt-6 flex flex-wrap justify-end gap-3">
         <button
           type="button"
-          onClick={onCancel}
+          onClick={chooseAgain}
           disabled={sending}
           className="btn-outline"
         >
