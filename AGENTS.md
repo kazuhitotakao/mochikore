@@ -52,6 +52,7 @@ frontend（Next.js 16）と backend（Laravel 13 + MySQL 8.4）を1つのリポ�
 | いいね・コピーした人 | `public_list_likes` / `PublicListLike`、`public_list_copies` / `PublicListCopy`。公開内容ごとに1人1行。コピーした人は一度でもコピーした人で、コピーを消しても減らない。誰がしたかは見せない（D-203） |
 | 一覧の並び順 | `users.list_sort`（値は `App\Enums\ListSort`）。自分のリスト一覧（SC-05）の並び順で、アカウントに覚える。「手動で並べ替え」（`custom`）の位置は `packing_list_sort_orders` / `PackingListSortOrder` に人ごとに持つ。参加しているリストを並べても、ほかのメンバーの一覧は変えない（D-170）。まとめ表示のカードの並び順は `users.combined_view_sort`（値は同じ）で別に選び、手動の位置は `combined_views.sort_order` に持つ（本人だけのものなので別の表にしない、D-171） |
 | ピン留め | `packing_list_pins` / `PackingListPin`。自分のリスト一覧（SC-05）で先頭に並べるリスト。人ごとに持ち、参加しているリストをピン留めしても、ほかのメンバーの一覧は変えない。まとめ表示のカードにはない（D-218） |
+| 一覧から非表示 | `packing_list_hides` / `PackingListHide`。自分のリスト一覧（SC-05）の下の「非表示のリスト」に分けるリスト。人ごとに持ち、ほかのメンバーの一覧・まとめ表示・リストを選ぶ所は変えない。抜けた・外されたら消す（D-238） |
 | 自分だけのグループ | `packing_list_groups.private_user_id`（null＝みんなで共有）。共同編集のリストで、作った本人だけに見せるグループ。ほかのメンバーにはグループも中の項目も返さず、公開・限定公開・ほかの人の複製にも入れない。本人だけの変更は `packing_list_private_revisions` の版で数え、みんなの `grouping_revision`・更新日時を変えない（D-236） |
 
 カテゴリーとグループは別物。混同しない。テーブル・カラム名は設計書のとおりにする。

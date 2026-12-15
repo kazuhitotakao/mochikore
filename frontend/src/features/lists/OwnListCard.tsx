@@ -25,7 +25,7 @@ import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
 import { SwipeDeleteLayer, type SwipeAction } from "./SwipeDeleteLayer";
 import { UncheckedItemsCount } from "./UncheckedItemsCount";
 import { useLongPressPreview } from "./useLongPressPreview";
-import { SWIPE_ACTION_WIDTH, useSwipeToDelete } from "./useSwipeToDelete";
+import { fittedSwipeActionWidth, useSwipeToDelete } from "./useSwipeToDelete";
 
 // 確認・複製のダイアログで「キャンセル」を押した後に、カーソルを戻す「…」の項目
 type MenuItemKey = "duplicate" | "combine" | "delete" | "leave";
@@ -42,6 +42,8 @@ type Props = {
   onDuplicated: () => void;
   // D-218：ピン留めする（true）・外す（false）。一覧の並べ直しと保存は親が行う
   onPinChange: (pinned: boolean) => void;
+  // D-238：自分の一覧から非表示にする。カードを一覧の下の「非表示のリスト」へ移すのと保存は親が行う
+  onHide: () => void;
   // D-124：「まとめ表示を作る」で選べるリスト（自分が見られるリスト）。2件未満のときは null で、項目を出さない
   combineChoices: PackingListSummary[] | null;
   // まとめ表示がすでに10件あるか。ダイアログを開いた時点で案内する
@@ -70,6 +72,7 @@ export function OwnListCard({
   onRemoved,
   onDuplicated,
   onPinChange,
+  onHide,
   combineChoices,
   combinedLimitReached,
   sortable,
@@ -152,6 +155,15 @@ export function OwnListCard({
           tone: "muted",
           onSelect: () => onPinChange(true),
         },
+    // D-238：ピン留めの次に置く。隣のボタンと地の色が違うよう、次が「編集」（所有者）か「複製」（メンバー）かで変える
+    {
+      key: "hide",
+      label: "非表示",
+      ariaLabel: `${list.title}を一覧から非表示`,
+      icon: "eye-off",
+      tone: list.is_owner ? "brand" : "deep",
+      onSelect: onHide,
+    },
     ...(list.is_owner
       ? [
           {
@@ -203,6 +215,21 @@ export function OwnListCard({
         },
   ];
   const swipeContainer = useRef<HTMLDivElement>(null);
+  // D-238：カードの幅。左スワイプのボタンが入らないときに狭めるため、幅が変わるたびに測る
+  const [rowWidth, setRowWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const row = swipeContainer.current;
+    if (!row) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setRowWidth(entry.contentRect.width),
+    );
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
+  const swipeActionWidth = fittedSwipeActionWidth(
+    swipeActions.length,
+    rowWidth,
+  );
   // D-222：指の長押しで出す中身のプレビュー。preview は、出している間の中身の読み込み（D-226）
   const {
     preview,
@@ -220,7 +247,7 @@ export function OwnListCard({
     container: swipeContainer,
     // D-222：プレビューを出している間は横に引かない
     disabled: busy || preview !== null,
-    actionsWidth: swipeActions.length * SWIPE_ACTION_WIDTH,
+    actionsWidth: swipeActions.length * swipeActionWidth,
     // D-170：自分で並べた順では、SC-07 と同じく0.3秒押してから（D-179）動かすと並べ替えにする。
     // ほかの並び順では並べ替えがないので、押してから少し間をおいて引いても横に動かす（D-120）
     dragOnHold: sortable,
@@ -258,6 +285,12 @@ export function OwnListCard({
     setMenuOpen(false);
     menuContainer.current?.querySelector("button")?.focus();
     onPinChange(pinned);
+  }
+
+  // D-238：「…」から選んだら、メニューを閉じる。カードは一覧の下へ移るので、カーソルは親が次のカードへ移す
+  function hideFromMenu() {
+    setMenuOpen(false);
+    onHide();
   }
 
   function openConfirm(from: "menu" | "swipe") {
@@ -328,6 +361,8 @@ export function OwnListCard({
   return (
     <li
       ref={setCardRef}
+      // D-238：非表示にしたカードにカーソルがあったかを、親が見分ける
+      data-list-card={list.id}
       // 並べ替えられるときだけ、カードにカーソルを置けるようにし、持ち上げる操作を受ける
       {...(sortable ? { ...attributes, ...listeners } : {})}
       style={{ transform: CSS.Translate.toString(transform), transition }}
@@ -349,6 +384,7 @@ export function OwnListCard({
           swiping={swipe.swiping}
           radiusClassName={CARD_RADIUS}
           actions={swipeActions}
+          actionWidth={swipeActionWidth}
           // 確認・ダイアログを出す前に閉じる。「キャンセル」を押したときに、開いたまま残さない
           onClose={() => onSwipeOpenChange(false)}
         />
@@ -469,6 +505,17 @@ export function OwnListCard({
                       ) : (
                         <MenuLabel icon="pin">ピン留め</MenuLabel>
                       )}
+                    </button>
+                  </li>
+                  {/* D-238：自分の一覧でだけ隠す（共同編集のほかのメンバーの一覧は変えない）。戻すのは一覧の下の「非表示のリスト」から */}
+                  <li>
+                    <button
+                      type="button"
+                      data-menu-item="hide"
+                      onClick={hideFromMenu}
+                      className={MENU_ITEM}
+                    >
+                      <MenuLabel icon="eye-off">一覧から非表示</MenuLabel>
                     </button>
                   </li>
                   {/* D-119：リストそのものの編集は所有者だけ */}

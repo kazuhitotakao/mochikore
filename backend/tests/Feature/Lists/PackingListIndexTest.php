@@ -51,6 +51,7 @@ class PackingListIndexTest extends ListApiTestCase
             'sort_order' => null,
             // D-218：ピン留めしていない
             'is_pinned' => false,
+            'is_hidden' => false,
         ], $response->json('data.0'));
         // D-170：初めの並び順を一緒に返す
         $response->assertJsonPath('meta.list_sort', 'updated_newest');

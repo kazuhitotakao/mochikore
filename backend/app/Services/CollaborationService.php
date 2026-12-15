@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Models\PackingList;
+use App\Models\PackingListHide;
 use App\Models\PackingListMember;
 use App\Models\PackingListPin;
 use App\Models\PackingListSortOrder;
@@ -126,6 +127,10 @@ class CollaborationService
                 ->delete();
             // D-218：見られなくなったリストのピン留めも消す（もう一度参加したときに、前のピン留めを戻さない）
             PackingListPin::where('user_id', $member->user_id)
+                ->where('packing_list_id', $member->packing_list_id)
+                ->delete();
+            // D-238：非表示も消す（もう一度参加したら、一覧に出した状態から始める）
+            PackingListHide::where('user_id', $member->user_id)
                 ->where('packing_list_id', $member->packing_list_id)
                 ->delete();
         });

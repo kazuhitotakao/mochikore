@@ -70,12 +70,15 @@ function categoriesOf(lists: SearchableList[]): ListCategory[] {
 export function useOwnListSearch<T extends SearchableList>(
   lists: T[],
   screen: SearchScreen,
+  // D-238：検索欄を出す件数と、前に見ていた後でリストが増えたかは、一覧から非表示にしたリストも含めて数える
+  // （隠しただけで検索欄が消えたり、戻しただけで絞り込みが外れたりしないように）。絞り込むのは lists だけ
+  allLists: readonly SearchableList[] = lists,
 ) {
   const [initial] = useState(() => {
     const lastSearch = lastSearches.get(screen);
     // 前に見ていた後でリストが増えていたら（作った・コピーした・参加した・公開した）、新しいリストが隠れないよう全件から始める
     const restored =
-      lastSearch && lists.every((list) => lastSearch.listIds.has(list.id))
+      lastSearch && allLists.every((list) => lastSearch.listIds.has(list.id))
         ? lastSearch
         : null;
     return {
@@ -110,13 +113,13 @@ export function useOwnListSearch<T extends SearchableList>(
     lastSearches.set(screen, {
       keyword,
       categoryId,
-      listIds: new Set(lists.map((list) => list.id)),
+      listIds: new Set(allLists.map((list) => list.id)),
     });
-  }, [screen, keyword, categoryId, lists]);
+  }, [screen, keyword, categoryId, allLists]);
 
   return {
     // 絞り込んでいる間に10件を下回っても、解除できるよう出しておく
-    available: lists.length >= SEARCH_MIN_LISTS || active,
+    available: allLists.length >= SEARCH_MIN_LISTS || active,
     active,
     results,
     keyword,
