@@ -7,6 +7,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
+import {
+  focusMenuButton,
+  focusReopenedMenu,
+  useInputModality,
+} from "@/components/menuFocus";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { CombinedViewDialog } from "@/features/combined-views/CombinedViewDialog";
@@ -28,7 +33,10 @@ import { useLongPressPreview } from "./useLongPressPreview";
 import { fittedSwipeActionWidth, useSwipeToDelete } from "./useSwipeToDelete";
 
 // 確認・複製のダイアログで「キャンセル」を押した後に、カーソルを戻す「…」の項目
-type MenuItemKey = "duplicate" | "combine" | "delete" | "leave";
+type MenuItemKey = "edit" | "duplicate" | "combine" | "delete" | "leave";
+
+// メニューに出す項目。all は「…」の全部、more は左スワイプの「その他」から開いたときで、スワイプに並べない編集・複製だけ（D-239）
+type MenuScope = "all" | "more";
 
 // 一覧から外れた理由。gone は、ほかの画面で先に削除された・メンバーから外されていたとき
 export type RemovedReason = "deleted" | "left" | "gone";
@@ -61,6 +69,8 @@ const CARD_RADIUS = "rounded-[0.875rem]";
  * SC-05-4・6 自分のリストのカード（D-120）。押すとリストの内容（SC-07）へ移り、右上の「…」から
  * 編集・複製・削除ができる。スマホでは左にスワイプしても削除できる（持ち物の行と同じ、D-105）。
  * D-190（利用者の指示）：指の端末では「…」を出さず、「…」の操作を全部、左スワイプのボタンに並べる（削除は右端）。
+ * D-239（利用者の指示）：自分のリストはボタンが多くカードがほとんど隠れるので、編集・複製は左スワイプの「その他」の
+ * メニューにまとめる。参加しているリストは編集がないので、今までどおり全部並べる。
  * リストの削除は元に戻せないので、どこから消すときも確認する（D-26）。
  * 共同編集で参加しているリスト（所有者でない）は、編集・削除の代わりに「このリストから抜ける」を出す（D-119）。
  * 左スワイプでも右端に「抜ける」を置き、長く引いて離したときは抜ける確認を出す（D-190）。
@@ -82,9 +92,12 @@ export function OwnListCard({
   const redirectIfAuthError = useAuthErrorRedirect();
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuScope, setMenuScope] = useState<MenuScope>("all");
   const menuContainer = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuContainer, menuOpen, closeMenu);
+  useInputModality();
   // 削除の確認。「…」から開いたときは「キャンセル」で「…」へ戻す（SC-07-4 の確認と同じ、D-73）
   const [confirming, setConfirming] = useState<"menu" | "swipe" | null>(null);
   // D-119：参加しているリストから抜ける確認
@@ -155,7 +168,7 @@ export function OwnListCard({
           tone: "muted",
           onSelect: () => onPinChange(true),
         },
-    // D-238：ピン留めの次に置く。隣のボタンと地の色が違うよう、次が「編集」（所有者）か「複製」（メンバー）かで変える
+    // D-238：ピン留めの次に置く。隣のボタンと地の色が違うよう、次が「まとめ」「その他」（所有者）か「複製」（メンバー）かで変える
     {
       key: "hide",
       label: "非表示",
@@ -164,26 +177,19 @@ export function OwnListCard({
       tone: list.is_owner ? "brand" : "deep",
       onSelect: onHide,
     },
+    // D-239（利用者の指示）：所有者は「ピン留め・非表示・まとめ・その他・削除」。編集・複製は「その他」のメニューに入れる
     ...(list.is_owner
-      ? [
+      ? []
+      : [
           {
-            key: "edit",
-            label: "編集",
-            ariaLabel: `${list.title}を編集`,
-            icon: "edit" as const,
-            tone: "deep" as const,
-            href: editHrefFromIndex(list.id),
+            key: "duplicate",
+            label: "複製",
+            ariaLabel: `${list.title}を複製`,
+            icon: "copy" as const,
+            tone: "brand" as const,
+            onSelect: () => openDuplicate(false),
           },
-        ]
-      : []),
-    {
-      key: "duplicate",
-      label: "複製",
-      ariaLabel: `${list.title}を複製`,
-      icon: "copy",
-      tone: "brand",
-      onSelect: () => openDuplicate(false),
-    },
+        ]),
     ...(combineChoices
       ? [
           {
@@ -191,8 +197,20 @@ export function OwnListCard({
             label: "まとめ",
             ariaLabel: `${list.title}でまとめ表示を作る`,
             icon: "combined" as const,
-            tone: "muted" as const,
+            tone: list.is_owner ? ("deep" as const) : ("muted" as const),
             onSelect: () => openCombine(false),
+          },
+        ]
+      : []),
+    ...(list.is_owner
+      ? [
+          {
+            key: "more",
+            label: "その他",
+            ariaLabel: `${list.title}のその他の操作`,
+            icon: "more" as const,
+            tone: combineChoices ? ("muted" as const) : ("deep" as const),
+            onSelect: () => openMenu("more"),
           },
         ]
       : []),
@@ -257,26 +275,40 @@ export function OwnListCard({
     onLongPull: () => swipeActions.at(-1)?.onSelect?.(),
   });
 
-  // 子の確認・複製のダイアログが閉じてから項目へカーソルを移す（ListMenu と同じ）
+  // 子の確認・複製のダイアログが閉じてから項目へカーソルを移す（ListMenu と同じ）。
+  // D-239：左スワイプの「その他」から開いたときも、押したボタンが閉じて消えるので、メニューへ移す。
+  // D-189：キーボードのときだけ項目へ移し、指・マウスではメニューそのものに置く（D-239 で指の端末でも開くため。
+  // Safari ではコードで項目へ移すと、指で押しただけでも四角い枠が出る）
   useEffect(() => {
-    const item = focusAfterReopen.current;
-    if (!menuOpen || !item) return;
+    if (!menuOpen) return;
+    const item =
+      focusAfterReopen.current ?? (menuScope === "more" ? "edit" : null);
+    if (!item) return;
     focusAfterReopen.current = null;
-    menuContainer.current
-      ?.querySelector<HTMLElement>(`[data-menu-item="${item}"]`)
-      ?.focus();
-  }, [menuOpen]);
+    const menu = menuRef.current;
+    focusReopenedMenu(
+      menu,
+      menu?.querySelector<HTMLElement>(`[data-menu-item="${item}"]`),
+    );
+  }, [menuOpen, menuScope]);
 
   // 複製できてダイアログを閉じた後は、「…」のボタンへカーソルを戻す（開いた元の操作へ戻れるように）。
-  // ダイアログを開いている間は後ろの画面を操作できないので、閉じてから移す
+  // ダイアログを開いている間は後ろの画面を操作できないので、閉じてから移す。指・マウスでは移さない（D-189）
   useEffect(() => {
     if (duplicating || !focusAfterDuplicate.current) return;
     focusAfterDuplicate.current = false;
-    menuContainer.current?.querySelector("button")?.focus();
+    focusMenuButton(menuContainer.current?.querySelector("button"));
   }, [duplicating]);
 
+  // 開き直すときは、前に開いた中身（「…」の全部か「その他」か）のまま開く
   function reopenMenu(item: MenuItemKey) {
     focusAfterReopen.current = item;
+    setMenuOpen(true);
+  }
+
+  // D-239：左スワイプの「その他」から開く（カーソルは上の effect でメニューへ移す）
+  function openMenu(scope: MenuScope) {
+    setMenuScope(scope);
     setMenuOpen(true);
   }
 
@@ -477,53 +509,64 @@ export function OwnListCard({
               aria-expanded={menuOpen}
               aria-controls={menuId}
               disabled={sending}
-              onClick={() => setMenuOpen((open) => !open)}
+              onClick={() => {
+                setMenuScope("all");
+                setMenuOpen((open) => !open);
+              }}
               // 指で押しやすいよう、押せる範囲を44px四方以上にする（D-73）
               className="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 pointer-coarse:sr-only pointer-coarse:min-h-0 pointer-coarse:min-w-0"
             >
               …
             </button>
             {menuOpen && (
-              // 下のカードより手前に重ねる
+              // 下のカードより手前に重ねる。開き直したときは、指・マウスならメニューそのものにカーソルを置く（D-189）
               <div
+                ref={menuRef}
                 id={menuId}
-                className="absolute right-0 z-30 mt-1 flex w-64 flex-col menu py-1"
+                tabIndex={-1}
+                className="absolute right-0 z-30 mt-1 flex w-64 flex-col menu py-1 outline-none"
               >
                 {/* SC-07-4 と同じ形。編集・複製｜削除の2つに分け、削除は赤で示す。
-                    リストを増やす・消す操作は、リストの中（SC-07）ではなくここで行う（D-120） */}
+                    リストを増やす・消す操作は、リストの中（SC-07）ではなくここで行う（D-120）。
+                    D-239：左スワイプの「その他」から開いたときは、スワイプに並べていない編集・複製だけを出す */}
                 <MenuSection>
                   {/* D-218：自分の一覧でだけ先頭に並べる（共同編集のほかのメンバーの一覧は変えない） */}
-                  <li>
-                    <button
-                      type="button"
-                      data-menu-item="pin"
-                      onClick={() => pinFromMenu(!list.is_pinned)}
-                      className={MENU_ITEM}
-                    >
-                      {list.is_pinned ? (
-                        <MenuLabel icon="pin-off">ピン留めを外す</MenuLabel>
-                      ) : (
-                        <MenuLabel icon="pin">ピン留め</MenuLabel>
-                      )}
-                    </button>
-                  </li>
-                  {/* D-238：自分の一覧でだけ隠す（共同編集のほかのメンバーの一覧は変えない）。戻すのは一覧の下の「非表示のリスト」から */}
-                  <li>
-                    <button
-                      type="button"
-                      data-menu-item="hide"
-                      onClick={hideFromMenu}
-                      className={MENU_ITEM}
-                    >
-                      <MenuLabel icon="eye-off">一覧から非表示</MenuLabel>
-                    </button>
-                  </li>
+                  {menuScope === "all" && (
+                    <>
+                      <li>
+                        <button
+                          type="button"
+                          data-menu-item="pin"
+                          onClick={() => pinFromMenu(!list.is_pinned)}
+                          className={MENU_ITEM}
+                        >
+                          {list.is_pinned ? (
+                            <MenuLabel icon="pin-off">ピン留めを外す</MenuLabel>
+                          ) : (
+                            <MenuLabel icon="pin">ピン留め</MenuLabel>
+                          )}
+                        </button>
+                      </li>
+                      {/* D-238：自分の一覧でだけ隠す（共同編集のほかのメンバーの一覧は変えない）。戻すのは一覧の下の「非表示のリスト」から */}
+                      <li>
+                        <button
+                          type="button"
+                          data-menu-item="hide"
+                          onClick={hideFromMenu}
+                          className={MENU_ITEM}
+                        >
+                          <MenuLabel icon="eye-off">一覧から非表示</MenuLabel>
+                        </button>
+                      </li>
+                    </>
+                  )}
                   {/* D-119：リストそのものの編集は所有者だけ */}
                   {list.is_owner && (
                     <li>
                       <AppLink
                         href={editHrefFromIndex(list.id)}
                         prefetch={false}
+                        data-menu-item="edit"
                         className={MENU_ITEM}
                       >
                         <MenuLabel icon="edit">リストを編集</MenuLabel>
@@ -542,7 +585,7 @@ export function OwnListCard({
                   </li>
                   {/* D-124：このリストとほかのリストを、まとめ表示で1つの画面に並べる。
                       見られるリストが2件以上のときだけ出し、まとめ表示を使わない人の「…」は今までどおりにする */}
-                  {combineChoices && (
+                  {menuScope === "all" && combineChoices && (
                     <li>
                       <button
                         type="button"
@@ -555,36 +598,38 @@ export function OwnListCard({
                     </li>
                   )}
                 </MenuSection>
-                <MenuSection divided>
-                  {list.is_owner ? (
-                    <li>
-                      <button
-                        type="button"
-                        data-menu-item="delete"
-                        onClick={() => openConfirm("menu")}
-                        className={`${MENU_ITEM} text-danger`}
-                      >
-                        <MenuLabel icon="trash" danger>
-                          このリストを削除
-                        </MenuLabel>
-                      </button>
-                    </li>
-                  ) : (
-                    // D-119：メンバーはリストを消せないので、自分が抜ける操作を同じ場所に置く
-                    <li>
-                      <button
-                        type="button"
-                        data-menu-item="leave"
-                        onClick={() => openLeave(true)}
-                        className={`${MENU_ITEM} text-danger`}
-                      >
-                        <MenuLabel icon="leave" danger>
-                          このリストから抜ける
-                        </MenuLabel>
-                      </button>
-                    </li>
-                  )}
-                </MenuSection>
+                {menuScope === "all" && (
+                  <MenuSection divided>
+                    {list.is_owner ? (
+                      <li>
+                        <button
+                          type="button"
+                          data-menu-item="delete"
+                          onClick={() => openConfirm("menu")}
+                          className={`${MENU_ITEM} text-danger`}
+                        >
+                          <MenuLabel icon="trash" danger>
+                            このリストを削除
+                          </MenuLabel>
+                        </button>
+                      </li>
+                    ) : (
+                      // D-119：メンバーはリストを消せないので、自分が抜ける操作を同じ場所に置く
+                      <li>
+                        <button
+                          type="button"
+                          data-menu-item="leave"
+                          onClick={() => openLeave(true)}
+                          className={`${MENU_ITEM} text-danger`}
+                        >
+                          <MenuLabel icon="leave" danger>
+                            このリストから抜ける
+                          </MenuLabel>
+                        </button>
+                      </li>
+                    )}
+                  </MenuSection>
+                )}
               </div>
             )}
           </div>
