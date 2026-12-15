@@ -84,6 +84,8 @@ function newCard(
     sort_order: null,
     // D-218：作った・参加したばかりのリストはピン留めしていない
     is_pinned: false,
+    // D-238：作った・参加したばかりのリストは一覧に出す
+    is_hidden: false,
   };
 }
 

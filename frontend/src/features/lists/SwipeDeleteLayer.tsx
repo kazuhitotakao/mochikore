@@ -43,6 +43,8 @@ type Props = {
   // ボタンをまとめた枠の角丸。行の中身と同じ丸みにする（カードは CARD_RADIUS）
   radiusClassName?: string;
   actions: readonly SwipeAction[];
+  // ボタン1つの幅。ふつうは SWIPE_ACTION_WIDTH で、行に入らないときだけ狭める（fittedSwipeActionWidth、D-238）
+  actionWidth?: number;
   // ボタンを押したとき、操作の前に行を閉じる（確認で「キャンセル」を押したときなどに、開いたまま残さない）
   onClose: () => void;
 };
@@ -63,6 +65,7 @@ export function SwipeDeleteLayer({
   swiping,
   radiusClassName = "rounded-lg",
   actions,
+  actionWidth = SWIPE_ACTION_WIDTH,
   onClose,
 }: Props) {
   if (!visible) return null;
@@ -88,7 +91,7 @@ export function SwipeDeleteLayer({
           const content = (
             <span
               className="flex shrink-0 flex-col items-center gap-0.5"
-              style={{ width: SWIPE_ACTION_WIDTH }}
+              style={{ width: actionWidth }}
             >
               <Icon name={action.icon} className="size-5" />
               {action.label}

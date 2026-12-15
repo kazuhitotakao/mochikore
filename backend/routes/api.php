@@ -16,6 +16,7 @@ use App\Http\Controllers\ForgotPasswordController;
 use App\Http\Controllers\ImportItemsController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\InviteLinkController;
+use App\Http\Controllers\ListHideController;
 use App\Http\Controllers\ListMemberController;
 use App\Http\Controllers\ListOrderController;
 use App\Http\Controllers\ListPinController;
@@ -114,6 +115,9 @@ Route::middleware('auth:sanctum')->group(function () {
         // API-86・87・D-218：自分の一覧でピン留めする・外す。本人だけのものなので NotifyListChange は付けない
         Route::put('/lists/{list}/pin', [ListPinController::class, 'store']);
         Route::delete('/lists/{list}/pin', [ListPinController::class, 'destroy']);
+        // API-88・89・D-238：自分の一覧から非表示にする・戻す。本人だけのものなので NotifyListChange は付けない
+        Route::put('/lists/{list}/hidden', [ListHideController::class, 'store']);
+        Route::delete('/lists/{list}/hidden', [ListHideController::class, 'destroy']);
         // D-196：公開した内容の削除は、元のリストとは別のIDで行う。
         Route::post('/lists/{list}/public-content', [ManagePublicListController::class, 'store']);
         Route::put('/lists/{list}/public-content', [ManagePublicListController::class, 'update']);

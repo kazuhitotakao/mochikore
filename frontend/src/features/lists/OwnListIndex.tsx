@@ -21,6 +21,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import { useDragSensors } from "@/components/dragSensors";
@@ -52,6 +53,7 @@ import {
   rememberListPublications,
   withRememberedPublication,
 } from "./listPublications";
+import { HiddenListsSection } from "./HiddenListsSection";
 import { ListSortMenu } from "./ListSortMenu";
 import { MyPublicListsCard } from "./MyPublicListsCard";
 import { NewListButton } from "./NewListButton";
@@ -146,6 +148,22 @@ type KnownIndex = {
 };
 let lastKnownIndex: KnownIndex | null = null;
 
+// 並び順・ピン留め・非表示の保存（API-77〜80・86〜89）の列。押した順に1つずつ送る（後の並べ替えが先に届いて、前の順で上書きされないように）。
+// D-238：使い回した画面を開き直したとき（D-148）の読み直しも、
+// 前に出していた画面で押した保存が終わってから読むよう、画面をまたいで1つにする
+// （保存の途中でリストを開いて「←」で戻ると、保存の前の一覧が届き、隠したリストが一覧に戻ってしまった）
+let indexSaves: Promise<void> = Promise.resolve();
+
+// 保存を列の後ろに足す（前の保存が終わってから送る）
+function queueIndexSave(save: () => Promise<void> | void): void {
+  indexSaves = indexSaves.then(save);
+}
+
+// 列にある保存がすべて終わってから next を行う
+function afterIndexSaves<T>(next: () => Promise<T>): Promise<T> {
+  return indexSaves.then(next);
+}
+
 /**
  * D-170・D-171：届いた一覧に、選んだ並び順と並べた位置を当てて並べ直す。
  * 操作の後に増えたもの（作った・参加した）は、まだ並べていないものとして扱う（API-05・65 と同じく、手動で並べ替えでは一番上）。
@@ -188,6 +206,36 @@ function withPinChanges(
   });
   return changed ? sortLists(result, sort) : lists;
 }
+
+// D-238：一覧から非表示にする・戻すの操作。ピン留め（PinChange）と同じく、操作より前に読んだ一覧にだけ重ねる
+type HideChange = { hidden: boolean; gen: number };
+
+/**
+ * D-238：保存を待たずに、非表示・戻すの操作をまだ反映していない一覧に重ねる。並び順は変えない（隠しても位置を保つ）
+ */
+function withHideChanges(
+  lists: PackingListSummary[],
+  changes: ReadonlyMap<number, HideChange>,
+  sourceGen: number,
+): PackingListSummary[] {
+  if (changes.size === 0) return lists;
+  let changed = false;
+  const result = lists.map((list) => {
+    const change = changes.get(list.id);
+    if (!change || change.gen <= sourceGen || list.is_hidden === change.hidden)
+      return list;
+    changed = true;
+    return { ...list, is_hidden: change.hidden };
+  });
+  return changed ? result : lists;
+}
+
+// D-238：非表示・戻した後のカーソルの移し先。消えたカード・行にカーソルがあったときだけ移す
+type HideFocus = { from: "card" | "hidden"; index: number; listId: number };
+
+// D-238：リストを開いたときに「非表示のリスト」を開いていたか。リストから「←」で戻ったときだけ開いたままにする。
+// メモリだけに持ち、ほかの開き方では毎回たたんで始める
+let hiddenOpenOnReturn = false;
 
 type Props = {
   lists: PackingListSummary[];
@@ -298,11 +346,19 @@ export function OwnListIndex({
   const [pinChanges, setPinChanges] = useState<ReadonlyMap<number, PinChange>>(
     () => new Map(),
   );
-  const lists = withPinChanges(
-    reused ? seenLists.map(withRememberedPublication) : seenLists,
-    pinChanges,
+  // D-238：非表示・戻すを押した後、保存が終わる前に読んだ一覧にも、押した状態を重ねる
+  const [hideChanges, setHideChanges] = useState<
+    ReadonlyMap<number, HideChange>
+  >(() => new Map());
+  const lists = withHideChanges(
+    withPinChanges(
+      reused ? seenLists.map(withRememberedPublication) : seenLists,
+      pinChanges,
+      sourceGen,
+      listSort,
+    ),
+    hideChanges,
     sourceGen,
-    listSort,
   );
   const arrangedViews =
     viewArrangement && viewArrangement.gen > sourceGen ? viewArrangement : null;
@@ -310,8 +366,6 @@ export function OwnListIndex({
     ? arrange(sourceViews, arrangedViews)
     : sourceViews;
   const combinedViewSort = arrangedViews ? arrangedViews.sort : sourceViewSort;
-  // 保存（API-77・78）は押した順に1つずつ送る（後の並べ替えが先に届いて、前の順で上書きされないように）
-  const saveQueue = useRef<Promise<void>>(Promise.resolve());
   // 読み直しを始める。出していた一覧（base）と、届く内容の約束を返す。
   // 並び順の保存の途中なら、終わってから読む（保存の前の並び順が届かないように）
   const startRevalidate = useEffectEvent(() => {
@@ -320,7 +374,7 @@ export function OwnListIndex({
       base: receivedLists,
       gen,
       readRevision: currentRevision(),
-      request: saveQueue.current.then(() =>
+      request: afterIndexSaves(() =>
         Promise.all([
           // 画面を開いた操作なので、ログインの期限を延ばす（D-36）
           clientApi<PackingListIndex>("/lists", {
@@ -394,13 +448,26 @@ export function OwnListIndex({
   // 外したカードの位置。外した後に、同じ位置のカード（なければ1つ上）へカーソルを移す
   const focusAfterRemoval = useRef<number | null>(null);
   const focusAfterViewRemoval = useRef<number | null>(null);
+  // D-238：「非表示のリスト」の開閉ボタンと中の行。カードがなくなったときのカーソルの移し先にも使う
+  const hiddenToggleRef = useRef<HTMLButtonElement>(null);
+  const hiddenRowsRef = useRef<HTMLUListElement>(null);
+  const focusAfterHide = useRef<HideFocus | null>(null);
+  const [hiddenOpen, setHiddenOpen] = useState(() => hiddenOpenOnReturn);
+  useEffect(() => {
+    hiddenOpenOnReturn = false;
+  }, []);
+  // 削除・抜けたリストを除いた、本人が見られるリスト（非表示のリストを含む）
   const shownLists = lists.filter((list) => !removedIds.has(list.id));
+  // D-238：一覧のカードに出すリストと、一覧の下の「非表示のリスト」に出すリスト
+  const visibleLists = shownLists.filter((list) => !list.is_hidden);
+  const hiddenLists = shownLists.filter((list) => list.is_hidden);
   // 検索で隠れたリストもまとめ表示に含まれるので、絞り込み前のカードの件数を使う。
   const uncheckedCountsByListId = new Map(
     shownLists.map((list) => [list.id, list.unchecked_items_count]),
   );
-  // D-206：リスト名・カテゴリーで絞り込んだ結果。カードの表示と並べ替えに使い、100件の上限・まとめ表示のリスト選びなどは shownLists で決める
-  const search = useOwnListSearch(shownLists, "own");
+  // D-206：リスト名・カテゴリーで絞り込んだ結果。カードの表示と並べ替えに使い、100件の上限・まとめ表示のリスト選びなどは shownLists で決める。
+  // D-238：絞り込むのは一覧に出しているリストだけ。検索欄を出す10件には非表示のリストも数える
+  const search = useOwnListSearch(visibleLists, "own", shownLists);
   const { results } = search;
   // D-209：リストが多いときは、公開リストの2つの入口を画面の下に固定する。検索欄と同じ件数から出し、
   // スマホで検索の言葉を入れている間は、右下の「＋」と一緒に隠す（SC-07 の帯と同じ、D-134）
@@ -434,6 +501,7 @@ export function OwnListIndex({
     rememberShownIndex();
   }, [
     seenLists,
+    hideChanges,
     removedIds,
     combinedViews,
     removedViewIds,
@@ -460,9 +528,37 @@ export function OwnListIndex({
     const target =
       links.length > 0
         ? links[Math.min(index, links.length - 1)]
-        : emptyRef.current;
+        : // D-238：一覧のカードがなくなっても非表示のリストがあれば、「非表示のリスト」へ
+          (emptyRef.current ?? hiddenToggleRef.current);
     target?.focus();
   }, [removedIds]);
+
+  // D-238：非表示にしたカード・戻した行にあったカーソルを移す。非表示にしたら次のカード（なければ「非表示のリスト」）へ、
+  // 戻したら「非表示のリスト」の次の行（なければ戻したカード）へ
+  useEffect(() => {
+    const pending = focusAfterHide.current;
+    if (!pending) return;
+    focusAfterHide.current = null;
+    const [rows, fallback] =
+      pending.from === "card"
+        ? [
+            listRef.current?.querySelectorAll<HTMLElement>("[data-list-link]"),
+            hiddenToggleRef.current,
+          ]
+        : [
+            hiddenRowsRef.current?.querySelectorAll<HTMLElement>(
+              "[data-restore-list]",
+            ),
+            listRef.current?.querySelector<HTMLElement>(
+              `[data-list-card="${pending.listId}"] [data-list-link]`,
+            ),
+          ];
+    const target =
+      rows && rows.length > 0
+        ? rows[Math.min(pending.index, rows.length - 1)]
+        : fallback;
+    target?.focus();
+  }, [hideChanges]);
 
   // D-124：消したまとめ表示のカードにあったカーソルを、次のまとめ表示へ移す。なくなったら最初のリストへ
   useEffect(() => {
@@ -485,7 +581,7 @@ export function OwnListIndex({
   // （保存の前の並び順が届いて、選んだ並びに戻らないように）
   function refreshAfterSaves() {
     const gen = arrangeCount.current;
-    saveQueue.current = saveQueue.current.then(() => {
+    queueIndexSave(() => {
       setRequestedGen(gen);
       router.refresh();
     });
@@ -537,7 +633,7 @@ export function OwnListIndex({
       sort,
       positions: new Map(ordered.map((card) => [card.id, card.sort_order])),
     });
-    saveQueue.current = saveQueue.current.then(async () => {
+    queueIndexSave(async () => {
       try {
         await clientApi<void>(path, { method: "PUT", body });
       } catch (failure) {
@@ -560,7 +656,7 @@ export function OwnListIndex({
     const gen = ++arrangeCount.current;
     const before = pinChanges.get(list.id);
     setPinChanges((current) => new Map(current).set(list.id, { pinned, gen }));
-    saveQueue.current = saveQueue.current.then(async () => {
+    queueIndexSave(async () => {
       try {
         await clientApi<void>(`/lists/${list.id}/pin`, {
           method: pinned ? "PUT" : "DELETE",
@@ -588,6 +684,66 @@ export function OwnListIndex({
     });
   }
 
+  // D-238：非表示・戻すを押したら、すぐカードを動かし、裏で保存する（API-88・89）。確認は出さない。
+  // ピン留めと同じ列で順に送り、保存できたら知らせる。保存できなかったら押す前の状態に戻して理由を出す（D-146 と同じ）
+  function handleHideChange(
+    list: PackingListSummary,
+    hidden: boolean,
+    index: number,
+  ) {
+    setSwipeOpenId(null);
+    setSortError(null);
+    const from = hidden ? "card" : "hidden";
+    const container = hidden
+      ? listRef.current?.querySelector(`[data-list-card="${list.id}"]`)
+      : hiddenRowsRef.current;
+    focusAfterHide.current = container?.contains(document.activeElement)
+      ? { from, index, listId: list.id }
+      : null;
+    const gen = ++arrangeCount.current;
+    const before = hideChanges.get(list.id);
+    setHideChanges((current) => new Map(current).set(list.id, { hidden, gen }));
+    queueIndexSave(async () => {
+      try {
+        await clientApi<void>(`/lists/${list.id}/hidden`, {
+          method: hidden ? "PUT" : "DELETE",
+        });
+        // 共通4：保存できてから知らせる。D-238（AI が決めた）：「元に戻す」は付けない
+        setNotice(
+          hidden
+            ? `「${list.title}」を一覧から非表示にしました。`
+            : `「${list.title}」を一覧に戻しました。`,
+        );
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        // 後に同じリストをもう一度押していれば、そちらを残す
+        setHideChanges((current) => {
+          if (current.get(list.id)?.gen !== gen) return current;
+          const next = new Map(current);
+          if (before) next.set(list.id, before);
+          else next.delete(list.id);
+          return next;
+        });
+        // 共通9：ほかの画面で削除された・メンバーから外されていたら、一覧から外して読み直す（D-43）
+        if (failure instanceof ApiError && failure.status === 404) {
+          setRemovedIds((current) => new Set(current).add(list.id));
+          refreshAfterSaves();
+          return;
+        }
+        setSortError(NETWORK_ERROR_MESSAGE);
+      }
+    });
+  }
+
+  // D-238：リストを開くとき、「非表示のリスト」を開いていたかを覚える（「←」で戻ったときに開いたままにする）
+  function rememberHiddenOpen(event: ReactMouseEvent<HTMLElement>) {
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[data-list-link], a[href^="/lists/"]')
+    )
+      hiddenOpenOnReturn = hiddenOpen;
+  }
+
   // SC-05-11・D-170：並び順を選んだら、すぐ並べ直す（API-77）
   function handleSortChange(next: ListSort) {
     setSwipeOpenId(null);
@@ -601,7 +757,8 @@ export function OwnListIndex({
   }
 
   // SC-05-4・D-170：手動で並べ替えで、カードを動かして離したら、その順を保存する（API-78）。
-  // 絞り込んでいるときは、見えているカードどうしの順番だけを入れ替える（D-206）
+  // 絞り込んでいるときは、見えているカードどうしの順番だけを入れ替える（D-206）。
+  // D-238：非表示のリストも隠れているリストと同じく位置を変えず、API-78 には全部のリストを送る（送らないと位置が消える）
   function handleDragEnd({ active, over }: DragEndEvent) {
     preventClickAfterDrag();
     if (!over || active.id === over.id) return;
@@ -696,10 +853,15 @@ export function OwnListIndex({
 
   const listCards =
     results.length === 0 ? (
-      // 最後の1件を消したときは、ここへカーソルを移す
-      <p ref={emptyRef} tabIndex={-1}>
-        {search.active ? "見つかりませんでした。" : "リストはまだありません。"}
-      </p>
+      // D-238（AI が決めた）：非表示のリストだけがあるときは「リストはまだありません。」を出さない
+      search.active || hiddenLists.length === 0 ? (
+        // 最後の1件を消したときは、ここへカーソルを移す
+        <p ref={emptyRef} tabIndex={-1}>
+          {search.active
+            ? "見つかりませんでした。"
+            : "リストはまだありません。"}
+        </p>
+      ) : null
     ) : (
       // D-170：選んだ並び順で出す。同じ名前のリストも1件ずつ出す
       <DndContext
@@ -721,7 +883,11 @@ export function OwnListIndex({
           items={results.map((list) => list.id)}
           strategy={verticalListSortingStrategy}
         >
-          <ul ref={listRef} className="flex flex-col gap-3">
+          <ul
+            ref={listRef}
+            className="flex flex-col gap-3"
+            onClickCapture={rememberHiddenOpen}
+          >
             {results.map((list, index) => (
               <OwnListCard
                 key={list.id}
@@ -735,6 +901,7 @@ export function OwnListIndex({
                 onRemoved={(reason) => handleRemoved(list.id, index, reason)}
                 onDuplicated={handleDuplicated}
                 onPinChange={(pinned) => handlePinChange(list, pinned)}
+                onHide={() => handleHideChange(list, true, index)}
                 combineChoices={combineChoices}
                 combinedLimitReached={combinedLimitReached}
                 sortable={sortable}
@@ -747,6 +914,20 @@ export function OwnListIndex({
         </SortableContext>
       </DndContext>
     );
+
+  // SC-05・D-238：非表示のリストがあるときだけ、リストの一覧の下に出す。検索・カテゴリーにかかわらず全部出す
+  const hiddenSection =
+    hiddenLists.length > 0 ? (
+      <HiddenListsSection
+        lists={hiddenLists}
+        open={hiddenOpen}
+        onOpenChange={setHiddenOpen}
+        onRestore={(list, index) => handleHideChange(list, false, index)}
+        onOpenList={rememberHiddenOpen}
+        toggleRef={hiddenToggleRef}
+        rowsRef={hiddenRowsRef}
+      />
+    ) : null;
 
   return (
     <>
@@ -832,6 +1013,7 @@ export function OwnListIndex({
             </div>
             {searchBar}
             {listCards}
+            {hiddenSection}
           </section>
         </>
       ) : (
@@ -840,6 +1022,7 @@ export function OwnListIndex({
           {searchBar}
           {sortMenu && <div className="flex justify-end">{sortMenu}</div>}
           {listCards}
+          {hiddenSection}
         </div>
       )}
 

@@ -60,6 +60,8 @@ export type PackingListSummary = {
   sort_order: number | null;
   // D-218：本人がピン留めしているか（人ごと）。ピン留めしたリストは、並び順にかかわらず一覧の先頭にまとめる
   is_pinned: boolean;
+  // D-238：本人が自分の一覧から非表示にしているか（人ごと）。非表示のリストも並び順のまま返し、画面が一覧の下に分けて出す
+  is_hidden: boolean;
 };
 
 // D-170：自分のリスト一覧の並び順（users.list_sort）。初めは更新が新しい順（D-24）

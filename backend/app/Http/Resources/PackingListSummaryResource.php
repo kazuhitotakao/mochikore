@@ -47,6 +47,8 @@ class PackingListSummaryResource extends JsonResource
             'sort_order' => $this->sort_order,
             // D-218：本人がピン留めしているか（人ごと。ほかのメンバーのピン留めは返さない）。一覧の先頭にまとめ、印を出す
             'is_pinned' => (bool) $this->is_pinned,
+            // D-238：本人が一覧から非表示にしているか（人ごと）。画面は一覧の下の「非表示のリスト」に分ける
+            'is_hidden' => (bool) $this->is_hidden,
         ];
     }
 }

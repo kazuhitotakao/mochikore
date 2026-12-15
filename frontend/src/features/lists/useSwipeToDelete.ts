@@ -13,6 +13,10 @@ import { TOUCH_DELAY_MS, TOUCH_TOLERANCE_PX } from "@/components/dragSensors";
 // D-190：左に引いたときに右端に並べるボタン1つの幅。アイコンと短い言葉（4文字まで）が1行に入る幅。
 // 利用者の指示で、引く量を減らしても全部のボタンが見えるよう 64px から詰めた
 export const SWIPE_ACTION_WIDTH = 52;
+// D-238：ボタンが行に入らないときに狭める下限。押せる幅（44px、D-73）は保つ
+const MIN_SWIPE_ACTION_WIDTH = 44;
+// D-238：狭めるときも、引いた行の中身をこれだけ残して見せる（行が引かれていると分かるように）
+const MIN_ROW_VISIBLE = 12;
 // D-190：行の中身とボタンの間のすき間。中身の角丸とボタンの角が接して境目が分かりにくくならないよう、離して置く
 export const SWIPE_GAP = 6;
 // 閉じた行をこれだけ左へ引いて離せば開いて止まる（開いた行は、これだけ右へ戻せば閉じる）。
@@ -29,6 +33,19 @@ const SUPPRESS_CLICK_MS = 400;
 /** D-190：長く引いたとみなす距離。ボタンを並べた幅を超え、残りの幅の LONG_PULL_RATIO まで引いたところ */
 function longPullDistance(width: number, actionsWidth: number): number {
   return actionsWidth + Math.max(0, width - actionsWidth) * LONG_PULL_RATIO;
+}
+
+/**
+ * D-238：左に引いたときのボタン1つの幅。並べたボタンが行の幅に入らないとき（自分のリストのカードで6つ、幅320px など）だけ、
+ * 44px までの間で狭める。行の幅を測る前（rowWidth が null）は今までの幅にする
+ */
+export function fittedSwipeActionWidth(
+  count: number,
+  rowWidth: number | null,
+): number {
+  if (rowWidth === null || count === 0) return SWIPE_ACTION_WIDTH;
+  const room = Math.floor((rowWidth - SWIPE_GAP - MIN_ROW_VISIBLE) / count);
+  return Math.max(MIN_SWIPE_ACTION_WIDTH, Math.min(SWIPE_ACTION_WIDTH, room));
 }
 
 type Gesture = {

@@ -110,6 +110,16 @@ class PackingList extends Model
     }
 
     /**
+     * D-238：このリストを一覧から非表示にした人（人ごと）。一覧では本人の行だけを見る。
+     *
+     * @return HasMany<PackingListHide, $this>
+     */
+    public function hides(): HasMany
+    {
+        return $this->hasMany(PackingListHide::class);
+    }
+
+    /**
      * D-136：公開用の写し。公開中のリストだけにある。
      *
      * @return HasOne<PublicList, $this>
@@ -164,6 +174,9 @@ class PackingList extends Model
             ->whereColumn('packing_list_id', 'packing_lists.id')
             ->where('user_id', $user->id)])
             ->withExists(['pins as is_pinned' => fn (Builder $pins) => $pins->where('user_id', $user->id)])
+            // D-238：非表示のリストも同じ並びのまま返し、画面が一覧の下の「非表示のリスト」に分ける
+            // （手動の位置を全部のリストで保存し直せるように、API-78 には非表示のリストも送る）
+            ->withExists(['hides as is_hidden' => fn (Builder $hides) => $hides->where('user_id', $user->id)])
             ->orderByDesc('is_pinned');
 
         match ($sort) {
