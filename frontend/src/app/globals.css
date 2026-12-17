@@ -14,12 +14,36 @@
 */
 @custom-variant can-split (@media (width < 64rem) and (height >= 30rem));
 /*
-  D-135・D-153：持ち物の文字の大きさ。アカウント設定（SC-12-11）で選んだ大きさを、<html> の data-text-size（リストの内容）と
+  D-135・D-153・D-157：各画面の「…」で選んだ大きさを、<html> の data-text-size（リストの内容）と
   data-combined-text-size（まとめ表示 SC-20、data-wide-page の中）で受け取る。
   画面の幅・まとめ表示の分割表示に関係なく、選んだ大きさをそのまま使う（D-125 の自動で詰める決まりはやめた）。
-  「小」は何も付けない（文字16px・行48px）。large: は「中」と「大」（文字18px・行56px）、xlarge: は「大」だけ（文字20px・行64px）で（行は D-219 で上下2pxずつ広げた）、
-  large: に xlarge: を重ねて使う。split: より前に置き、同じ指定は split: を優先する
+  14・15pxは文字だけを小さくし、標準の16pxと同じ行高48pxと押せる範囲を保つ。
+  large: は18・20px（行56px）、xlarge: は20pxだけ（行64px）。split: より前に置き、同じ指定は split: を優先する。
 */
+@custom-variant compact {
+  &:where(
+    :root:is([data-text-size="compact"], [data-text-size="xsmall"])
+      :not([data-wide-page], [data-wide-page] *)
+  ),
+  &:where(
+    :root:is(
+        [data-combined-text-size="compact"],
+        [data-combined-text-size="xsmall"]
+      )
+      [data-wide-page]
+      *
+  ) {
+    @slot;
+  }
+}
+@custom-variant xsmall {
+  &:where(
+    :root[data-text-size="xsmall"] :not([data-wide-page], [data-wide-page] *)
+  ),
+  &:where(:root[data-combined-text-size="xsmall"] [data-wide-page] *) {
+    @slot;
+  }
+}
 @custom-variant large {
   &:where(
     :root:is([data-text-size="medium"], [data-text-size="large"])
