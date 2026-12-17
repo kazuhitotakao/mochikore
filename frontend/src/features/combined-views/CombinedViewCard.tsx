@@ -6,6 +6,7 @@ import { AppLink } from "@/components/AppLink";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
+import { focusReopenedMenu, useInputModality } from "@/components/menuFocus";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { loadListPreview } from "@/features/lists/listPreviewLoad";
@@ -72,8 +73,10 @@ export function CombinedViewCard({
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainer = useRef<HTMLDivElement>(null);
+  const menuPanel = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuContainer, menuOpen, closeMenu);
+  useInputModality();
   // 削除の確認。「…」から開いたときは「キャンセル」で「…」へ戻す（D-73）
   const [confirming, setConfirming] = useState<"menu" | "swipe" | null>(null);
   const [editing, setEditing] = useState(false);
@@ -157,14 +160,17 @@ export function CombinedViewCard({
     onLongPull: () => openConfirm("swipe"),
   });
 
-  // 子の確認・編集のダイアログが閉じてから項目へカーソルを移す（リストのカードと同じ）
+  // D-189：子のダイアログを閉じた後、キーボード操作のときだけ項目に枠を出す。
   useEffect(() => {
     const item = focusAfterReopen.current;
     if (!menuOpen || !item) return;
     focusAfterReopen.current = null;
-    menuContainer.current
-      ?.querySelector<HTMLElement>(`[data-menu-item="${item}"]`)
-      ?.focus();
+    focusReopenedMenu(
+      menuPanel.current,
+      menuPanel.current?.querySelector<HTMLElement>(
+        `[data-menu-item="${item}"]`,
+      ),
+    );
   }, [menuOpen]);
 
   function reopenMenu(item: MenuItemKey) {
@@ -311,7 +317,9 @@ export function CombinedViewCard({
             {menuOpen && (
               <div
                 id={menuId}
-                className="absolute right-0 z-30 mt-1 flex w-64 flex-col menu py-1"
+                ref={menuPanel}
+                tabIndex={-1}
+                className="absolute right-0 z-30 mt-1 flex w-64 flex-col menu py-1 outline-none"
               >
                 <MenuSection>
                   <li>
