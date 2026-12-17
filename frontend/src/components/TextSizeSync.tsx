@@ -3,7 +3,6 @@
 import { useLayoutEffect } from "react";
 import { readStored, subscribeStored } from "@/lib/deviceMemory";
 import {
-  LEGACY_TEXT_SIZE_KEY,
   TEXT_SIZE_ATTRIBUTES,
   TEXT_SIZE_KEYS,
   textSizeFrom,
@@ -24,11 +23,7 @@ export function TextSizeSync() {
       for (const target of TARGETS) {
         document.documentElement.setAttribute(
           TEXT_SIZE_ATTRIBUTES[target],
-          textSizeFrom(
-            target,
-            readStored(TEXT_SIZE_KEYS[target]),
-            readStored(LEGACY_TEXT_SIZE_KEY),
-          ),
+          textSizeFrom(readStored(TEXT_SIZE_KEYS[target])),
         );
       }
     };

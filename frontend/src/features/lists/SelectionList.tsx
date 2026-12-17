@@ -49,7 +49,7 @@ export function SelectionList({
                 className="flex min-h-12 w-full items-center gap-2 py-0.5 text-left disabled:cursor-default large:min-h-14 xlarge:min-h-16"
               >
                 <SelectMark selected={selected} />
-                <span className="min-w-0 flex-1 wrap-break-word compact:text-[0.9375rem] xsmall:text-sm large:text-lg xlarge:text-xl">
+                <span className="min-w-0 flex-1 wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl">
                   {item.name}
                 </span>
               </button>
@@ -89,7 +89,7 @@ export function SelectionList({
                   className="flex min-h-11 w-full items-center gap-2 px-2 text-left large:min-h-13 xlarge:min-h-15"
                 >
                   <SelectMark selected={selected} />
-                  <span className="min-w-0 flex-1 compact:text-[0.9375rem] xsmall:text-sm large:text-lg xlarge:text-xl">
+                  <span className="min-w-0 flex-1 xsmall:text-sm large:text-lg xlarge:text-xl">
                     {group.name}
                     <span className="text-sm font-normal whitespace-nowrap text-muted">
                       （{rows.length}件）
