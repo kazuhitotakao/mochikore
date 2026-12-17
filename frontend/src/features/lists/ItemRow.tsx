@@ -447,9 +447,9 @@ export function ItemRow({
               <button
                 type="button"
                 onClick={() => startEditing("name")}
-                // D-135・D-153：文字の大きさ（アカウント設定で選ぶ）。小は16px・行48px、中（初め）は18px・56px、大は20px・64px（D-219）。
+                // D-135・D-153：小さい2段階でも行の高さは48pxを保つ。標準は16px。18pxで56px、20pxで64px（D-219）。
                 // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く
-                className={`block w-full cursor-grab text-left wrap-break-word large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
+                className={`block w-full cursor-grab text-left wrap-break-word compact:text-[0.9375rem] xsmall:text-sm large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
               >
                 {shown.name}
               </button>
@@ -460,7 +460,7 @@ export function ItemRow({
                   type="button"
                   id={memoId}
                   onClick={() => startEditing("memo")}
-                  className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word large:pb-3 large:text-base xlarge:pb-4 xlarge:text-lg"
+                  className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word large:pb-3 xlarge:pb-4 compact:text-[0.8125rem] xsmall:text-xs large:text-base xlarge:text-lg"
                 >
                   <span className="sr-only">メモ：</span>
                   {shown.memo}

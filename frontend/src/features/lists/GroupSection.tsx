@@ -404,7 +404,7 @@ function SortableGroupSection({
               ref={nameButton}
               type="button"
               onClick={startEditing}
-              className="min-w-0 cursor-grab text-left font-bold wrap-break-word large:text-lg xlarge:text-xl"
+              className="min-w-0 cursor-grab text-left font-bold wrap-break-word compact:text-[0.9375rem] xsmall:text-sm large:text-lg xlarge:text-xl"
             >
               {title}
               {/* D-236：「自分だけ」のグループの印。名前の最後の文字に続けて置き、折り返しても名前から離さない */}
@@ -422,7 +422,7 @@ function SortableGroupSection({
                 開いているときは持ち物が並んでいるので出さない。
                 右のボタンと矢印は h2 の外にあるので、件数の有無で位置は変わらない */}
           {collapsed && (
-            <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint large:text-base xlarge:text-lg">
+            <span className="shrink-0 text-sm font-normal whitespace-nowrap text-faint compact:text-[0.8125rem] xsmall:text-xs large:text-base xlarge:text-lg">
               （{count}件）
             </span>
           )}
