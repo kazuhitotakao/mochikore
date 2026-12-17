@@ -2301,7 +2301,7 @@ export function ListDetail({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 py-0.5">
           <h2
             id={combinedHeadingId}
-            className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 text-lg font-medium compact:text-[1.0625rem] xsmall:text-base large:text-xl xlarge:text-2xl"
+            className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 text-lg font-medium xsmall:text-base large:text-xl xlarge:text-2xl"
           >
             {/* D-148：行き先に骨組み（loading.tsx）があるので、先読みは骨組みまでで、ページの読み込み（D-36）は押してから行う。
               骨組みの見出しには、このリストの名前・カテゴリー・状態の印を出す */}
@@ -2682,7 +2682,7 @@ export function ListDetail({
                         tabIndex={-1}
                         className="size-5 shrink-0 large:size-6 xlarge:size-7"
                       />
-                      <span className="min-w-0 flex-1 wrap-break-word compact:text-[0.9375rem] xsmall:text-sm large:text-lg xlarge:text-xl">
+                      <span className="min-w-0 flex-1 wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl">
                         {draggingItem.name}
                       </span>
                       {/* 元の行と同じ寸法で動かす（D-98）ので、行の「…」と同じ大きさにする（文字の大きさに合わせる、D-135）。
