@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { BackLink } from "@/components/BackLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
+import { focusReopenedMenu, useInputModality } from "@/components/menuFocus";
 import { PAGE_HEADING_ID } from "@/components/PageTopRow";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { RowMenu } from "@/components/RowMenu";
@@ -75,8 +76,10 @@ export function CombinedViewDetail({
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainer = useRef<HTMLDivElement>(null);
+  const menuPanel = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuContainer, menuOpen, closeMenu);
+  useInputModality();
   const focusAfterReopen = useRef<MenuItemKey | null>(null);
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -144,9 +147,12 @@ export function CombinedViewDetail({
     const item = focusAfterReopen.current;
     if (!menuOpen || !item) return;
     focusAfterReopen.current = null;
-    menuContainer.current
-      ?.querySelector<HTMLElement>(`[data-menu-item="${item}"]`)
-      ?.focus();
+    focusReopenedMenu(
+      menuPanel.current,
+      menuPanel.current?.querySelector<HTMLElement>(
+        `[data-menu-item="${item}"]`,
+      ),
+    );
   }, [menuOpen]);
 
   function reopenMenu(item: MenuItemKey) {
@@ -260,7 +266,9 @@ export function CombinedViewDetail({
                 // リストの見出し（z-20）と、分割表示の境界線（z-30）より手前に重ねる
                 <div
                   id={menuId}
-                  className="absolute right-0 z-40 mt-1 flex w-72 flex-col menu py-1"
+                  ref={menuPanel}
+                  tabIndex={-1}
+                  className="absolute right-0 z-40 mt-1 flex w-72 flex-col menu py-1 outline-none"
                 >
                   <MenuSection>
                     <li>

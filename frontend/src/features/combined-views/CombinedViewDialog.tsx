@@ -202,13 +202,13 @@ export function CombinedViewDialog({
         closeIfIdle();
       }}
       {...backdrop}
-      // D-188（利用者の指示）：画面に収め、名前の欄とボタンをいつも見せる。リストが多いときは、選ぶリストの一覧の中だけを動かす
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
+      // D-188：SC-20 は候補が届く前から一覧の場所を空けて、ダイアログとボタンの位置が動かないようにする。
+      className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col ${givenLists === undefined ? "h-[36rem]" : ""}`}
     >
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="flex min-h-0 flex-col gap-4"
+        className="flex min-h-0 grow flex-col gap-4"
       >
         <h2 id={titleId} className="text-lg font-bold">
           {view ? "まとめ表示を編集" : "まとめ表示を作る"}
@@ -252,7 +252,7 @@ export function CombinedViewDialog({
           tabIndex={-1}
           aria-labelledby={listsLabelId}
           aria-describedby={`${noteId} ${ID_PREFIX}list_ids-error`}
-          className="flex min-h-0 flex-col gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          className="flex min-h-0 grow flex-col gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
           <div className="flex flex-col gap-1">
             <p id={listsLabelId} className="font-bold">
