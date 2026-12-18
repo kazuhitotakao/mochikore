@@ -35,8 +35,16 @@ class BulkDeleteItemsRequest extends FormRequest
             ],
             // C-02：JSON の正の整数だけ。"1"・1.5 は変換せずに拒否する
             'item_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
-            'group_ids' => ['bail', 'present', 'array', 'list'],
+            'group_ids' => [
+                'bail', 'present', 'array', 'list',
+                function (string $attribute, array $value, Closure $fail) {
+                    if ($value !== [] && $this->input('checked_only') === true) {
+                        $fail(__('validation.bulk_delete.items'));
+                    }
+                },
+            ],
             'group_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
+            'checked_only' => ['bail', 'sometimes', 'required', 'boolean:strict'],
         ];
     }
 
@@ -60,6 +68,7 @@ class BulkDeleteItemsRequest extends FormRequest
             'group_ids.array' => $message,
             'group_ids.list' => $message,
             'group_ids.*.*' => $message,
+            'checked_only.*' => $message,
         ];
     }
 
@@ -68,6 +77,6 @@ class BulkDeleteItemsRequest extends FormRequest
      */
     protected function editableFields(): array
     {
-        return ['item_ids', 'group_ids'];
+        return ['item_ids', 'group_ids', 'checked_only'];
     }
 }

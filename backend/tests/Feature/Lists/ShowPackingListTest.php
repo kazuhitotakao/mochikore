@@ -63,9 +63,9 @@ class ShowPackingListTest extends ListApiTestCase
                         ['id' => $later->id, 'name' => '服', 'sort_order' => 1, 'is_checked' => false, 'check_mode' => 'normal', 'is_private' => false],
                     ],
                     'items' => [
-                        ['id' => $a->id, 'name' => 'A', 'memo' => null, 'group_id' => null, 'sort_order' => 1, 'is_checked' => true, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
-                        ['id' => $b->id, 'name' => 'B', 'memo' => null, 'group_id' => $later->id, 'sort_order' => 2, 'is_checked' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
-                        ['id' => $c->id, 'name' => 'C', 'memo' => null, 'group_id' => null, 'sort_order' => 2, 'is_checked' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
+                        ['id' => $a->id, 'name' => 'A', 'memo' => null, 'group_id' => null, 'sort_order' => 1, 'is_checked' => true, 'is_repeating' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
+                        ['id' => $b->id, 'name' => 'B', 'memo' => null, 'group_id' => $later->id, 'sort_order' => 2, 'is_checked' => false, 'is_repeating' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
+                        ['id' => $c->id, 'name' => 'C', 'memo' => null, 'group_id' => null, 'sort_order' => 2, 'is_checked' => false, 'is_repeating' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
                     ],
                 ],
             ]);

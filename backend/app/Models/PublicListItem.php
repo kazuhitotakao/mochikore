@@ -6,9 +6,9 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * D-136：公開用の写しの持ち物。名前・メモ（D-141）・所属（写しのグループ）・並び順だけを持ち、チェック状態は持たない。
+ * D-136：公開用の写しの項目。繰り返し利用の設定は写し、チェック状態と日時は持たない。
  */
-#[Fillable(['group_id', 'name', 'memo', 'sort_order'])]
+#[Fillable(['group_id', 'name', 'memo', 'sort_order', 'is_repeating'])]
 class PublicListItem extends Model
 {
     public $timestamps = false;
@@ -20,6 +20,7 @@ class PublicListItem extends Model
     {
         return [
             'sort_order' => 'integer',
+            'is_repeating' => 'boolean',
         ];
     }
 }

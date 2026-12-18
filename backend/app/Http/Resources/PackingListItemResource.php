@@ -94,6 +94,7 @@ class PackingListItemResource extends JsonResource
             'group_id' => $this->group_id,
             'sort_order' => $this->sort_order,
             'is_checked' => $this->is_checked,
+            'is_repeating' => (bool) $this->is_repeating,
             // D-122：最後にチェックを付けた日時（なければ null）。繰り返し利用のグループで「前回」として出す
             'last_checked_at' => $this->last_checked_at,
             'checked_by' => $this->when(

@@ -101,6 +101,7 @@ export function PublicListContent({
               <PublicItems
                 items={section.items}
                 indented
+                repeatGroup={section.repeat}
                 selection={selection}
               />
             </section>
@@ -195,17 +196,30 @@ function SectionHeading({
 function PublicItems({
   items,
   indented,
+  repeatGroup = false,
   selection,
 }: {
   items: Item[];
   // グループの見出しの下に並べるときは、1段右に下げる
   indented: boolean;
+  repeatGroup?: boolean;
   selection?: PublicListSelection;
 }) {
   return (
     <ul className={`flex flex-col ${indented ? "pl-6" : ""}`}>
-      {items.map((item) =>
-        selection ? (
+      {items.map((item) => {
+        const content = (
+          <>
+            {item.name}
+            {!repeatGroup && item.is_repeating && (
+              <span className="ml-1.5">
+                <RepeatBadge iconOnly />
+              </span>
+            )}
+            <ItemMemo memo={item.memo} />
+          </>
+        );
+        return selection ? (
           <li key={item.id} className="border-b border-line-soft">
             <button
               type="button"
@@ -214,10 +228,7 @@ function PublicItems({
               className="flex min-h-12 w-full items-center gap-2 px-2 text-left"
             >
               <SelectMark selected={selection.selectedIds.has(item.id)} />
-              <span className="min-w-0 flex-1 wrap-break-word">
-                {item.name}
-                <ItemMemo memo={item.memo} />
-              </span>
+              <span className="min-w-0 flex-1 wrap-break-word">{content}</span>
             </button>
           </li>
         ) : (
@@ -225,11 +236,10 @@ function PublicItems({
             key={item.id}
             className="border-b border-line-soft px-2 py-3 wrap-break-word"
           >
-            {item.name}
-            <ItemMemo memo={item.memo} />
+            {content}
           </li>
-        ),
-      )}
+        );
+      })}
     </ul>
   );
 }

@@ -142,6 +142,7 @@ function addedItem(id: number, name: string): PackingListItem {
     group_id: null,
     sort_order: 0,
     is_checked: false,
+    is_repeating: false,
     last_checked_at: null,
   };
 }

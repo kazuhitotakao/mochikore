@@ -47,6 +47,7 @@ class RestorePackingListItemTest extends ListApiTestCase
                     'group_id' => null,
                     'sort_order' => 2,
                     'is_checked' => true,
+                    'is_repeating' => false,
                     'last_checked_at' => null,
                 ],
             ]);

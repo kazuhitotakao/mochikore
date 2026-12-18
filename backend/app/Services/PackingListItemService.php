@@ -79,13 +79,19 @@ class PackingListItemService
     }
 
     /**
-     * API-11 持ち物の名前・メモ・チェックの変更。
+     * API-11 項目の名前・メモ・チェック・繰り返し利用の変更。
      *
-     * @param  array{name?: string, memo?: string|null, is_checked?: bool}  $attributes
+     * @param  array{name?: string, memo?: string|null, is_checked?: bool, is_repeating?: bool}  $attributes
      */
     public function update(User $user, PackingListItem $item, array $attributes): PackingListItem
     {
         return DB::transaction(function () use ($user, $item, $attributes) {
+            // API-38 が削除対象を確かめている間は、チェックと繰り返し利用の設定を変えない。
+            $list = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
+            abort_unless($list->isAccessibleBy($user), 404);
+            $item = $list->items()->visibleTo($user)->with('group')->findOrFail($item->id);
+            $item->setRelation('packingList', $list);
+
             if (array_key_exists('is_checked', $attributes)) {
                 $this->recordCheck($user, $item, $attributes['is_checked']);
             }
@@ -100,7 +106,7 @@ class PackingListItemService
             // D-24・D-25：名前・メモ（D-141）を変えたリストは一覧の上に戻す。チェックだけでは親の日時を変えない。
             // D-236：「自分だけ」のグループの項目は、ほかのメンバーの一覧の順番を動かさないよう、親の日時を変えない
             if ($renamed && ! $item->isPrivate()) {
-                $item->packingList->touch();
+                $list->touch();
             }
 
             return $item;
@@ -170,16 +176,22 @@ class PackingListItemService
      * @param  list<int>  $groupIds
      * @return bool 親リストの is_public（D-136：削除しても公開内容は変わらない）
      */
-    public function bulkDelete(User $user, PackingList $list, array $itemIds, array $groupIds): bool
+    public function bulkDelete(User $user, PackingList $list, array $itemIds, array $groupIds, bool $checkedOnly = false): bool
     {
-        return DB::transaction(function () use ($user, $list, $itemIds, $groupIds) {
+        return DB::transaction(function () use ($user, $list, $itemIds, $groupIds, $checkedOnly) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // V-20：ロックした後で、同じリストの削除していない持ち物と、同じリストのグループか確かめる。
             // 1件でも違えば、何も消さずに全体を拒否する。
             // D-236：ほかのメンバーの「自分だけ」のグループと中の項目は、存在しないものと同じに断る
             $groups = $locked->groups()->visibleTo($user)->whereKey($groupIds)->get();
-            $validItems = $locked->items()->visibleTo($user)->whereKey($itemIds)->count() === count($itemIds);
+            $items = $locked->items()->visibleTo($user)->whereKey($itemIds);
+            // 確認画面を出した後でチェックや設定が変わっても、繰り返し利用や未チェックの項目を削除しない。
+            if ($checkedOnly) {
+                $items->where('is_checked', true)->where('is_repeating', false)
+                    ->whereDoesntHave('group', fn ($group) => $group->where('check_mode', GroupCheckMode::Repeat));
+            }
+            $validItems = $items->count() === count($itemIds);
             if (! $validItems || $groups->count() !== count($groupIds)) {
                 throw ValidationException::withMessages([
                     'item_ids' => [__('validation.bulk_delete.items')],

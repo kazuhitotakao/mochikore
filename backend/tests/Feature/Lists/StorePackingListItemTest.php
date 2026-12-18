@@ -41,6 +41,7 @@ class StorePackingListItemTest extends ListApiTestCase
                 'group_id' => null,
                 'sort_order' => 5,
                 'is_checked' => false,
+                'is_repeating' => false,
                 'last_checked_at' => null,
                 // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
                 'checked_by' => null,

@@ -155,7 +155,7 @@ export type PackingList = {
 };
 
 // D-122：グループごとのチェックの動き。normal は「通常」（チェックしたら隠す）、
-// repeat は「繰り返し利用」（隠さず、前回チェックした日を出す。チェックは自動では外れず、利用者が外す）
+// repeat は「繰り返し利用」（チェックしたら隠し、表示中は前回のチェック日を出す）
 export type GroupCheckMode = "normal" | "repeat";
 
 export type PackingListGroup = {
@@ -177,8 +177,10 @@ export type PackingListItem = {
   group_id: number | null;
   sort_order: number;
   is_checked: boolean;
+  // 項目自身の設定。グループの設定とは別に、移動後も保つ。
+  is_repeating: boolean;
   // D-122：最後にチェックを付けた日時（UTC）。チェックしたことがなければ null。
-  // 繰り返し利用のグループで「前回」として出す
+  // 項目かグループが繰り返し利用のときに「前回」として出す
   last_checked_at: string | null;
   // D-130：最後にチェックを付けた人（last_checked_at と組。外しても残る）。API-07 とチェックを変える API-11・37 だけが返し、
   // ほかの応答にはない（undefined）。メンバーがいる共同編集のリストで、今の所有者・メンバーが付けた持ち物だけ。それ以外は null

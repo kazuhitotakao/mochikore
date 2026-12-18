@@ -46,7 +46,7 @@ class TransferItemsTest extends ListApiTestCase
     public function test_コピーは元を残し、元の並び順で移し先の末尾に未チェックで入れ、指定したグループにまとめる(): void
     {
         $group = PackingListGroup::factory()->for($this->source)->create(['name' => '洗面']);
-        $toothbrush = PackingListItem::factory()->for($this->source)->create(['name' => '歯ブラシ', 'sort_order' => 5, 'group_id' => $group->id, 'is_checked' => true]);
+        $toothbrush = PackingListItem::factory()->for($this->source)->create(['name' => '歯ブラシ', 'sort_order' => 5, 'group_id' => $group->id, 'is_checked' => true, 'is_repeating' => true, 'last_checked_at' => now()]);
         $towel = PackingListItem::factory()->for($this->source)->create(['name' => 'タオル', 'sort_order' => 2]);
         PackingListItem::factory()->for($this->source)->create(['name' => '選ばない', 'sort_order' => 3]);
         PackingListItem::factory()->for($this->target)->create(['name' => 'タオル', 'sort_order' => 7]);
@@ -70,6 +70,8 @@ class TransferItemsTest extends ListApiTestCase
         $this->assertSame(['タオル', '歯ブラシ'], $copied->pluck('name')->all());
         $this->assertSame([8, 9], $copied->pluck('sort_order')->all());
         $this->assertSame([false, false], $copied->pluck('is_checked')->all());
+        $this->assertSame([false, true], $copied->pluck('is_repeating')->all());
+        $this->assertSame([null, null], $copied->pluck('last_checked_at')->all());
         $this->assertSame([$targetGroup->id, $targetGroup->id], $copied->pluck('group_id')->all());
         $this->assertNotContains($toothbrush->id, $copied->modelKeys());
         $this->assertFalse($targetGroup->fresh()->is_checked);
@@ -89,7 +91,7 @@ class TransferItemsTest extends ListApiTestCase
     public function test_移動は同じ持ち物を移し先へ移し、チェックを保ち、両方のrevisionを増やす(): void
     {
         $group = PackingListGroup::factory()->for($this->source)->create();
-        $checked = PackingListItem::factory()->for($this->source)->create(['name' => '充電器', 'sort_order' => 1, 'group_id' => $group->id, 'is_checked' => true]);
+        $checked = PackingListItem::factory()->for($this->source)->create(['name' => '充電器', 'sort_order' => 1, 'group_id' => $group->id, 'is_checked' => true, 'is_repeating' => true, 'last_checked_at' => now()->startOfSecond()]);
         $other = PackingListItem::factory()->for($this->source)->create(['name' => '帽子', 'sort_order' => 2]);
         $this->publish($this->source);
 
@@ -107,6 +109,8 @@ class TransferItemsTest extends ListApiTestCase
         $this->assertSame($this->target->id, $moved->packing_list_id);
         $this->assertNull($moved->group_id);
         $this->assertTrue($moved->is_checked);
+        $this->assertTrue($moved->is_repeating);
+        $this->assertTrue($moved->last_checked_at->equalTo($checked->last_checked_at));
         $this->assertSame(1, $moved->sort_order);
         $this->assertSame([$other->id], $this->source->items()->pluck('id')->all());
         $this->assertSame(4, $this->source->fresh()->grouping_revision);

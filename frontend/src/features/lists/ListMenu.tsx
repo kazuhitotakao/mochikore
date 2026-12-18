@@ -27,6 +27,7 @@ import type { InviteLink, ItemDeleteResult } from "@/types/api";
 import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { CollaborationDialog } from "./CollaborationDialog";
 import { bulkDeleteErrorMessage } from "./itemErrors";
+import { waitForItemSaves } from "./itemSaveQueue";
 import { tokyoDateLabel } from "./lastChecked";
 import { ShareLinkDialog } from "./ShareLinkDialog";
 import { TextExportDialog } from "./TextExportDialog";
@@ -318,11 +319,16 @@ export function ListMenu({
     setError(null);
 
     try {
+      await waitForItemSaves(listId);
       const result = await clientApi<ItemDeleteResult>(
         `/lists/${listId}/items/bulk-delete`,
         {
           method: "POST",
-          body: { item_ids: checkedDeleteIds, group_ids: [] },
+          body: {
+            item_ids: checkedDeleteIds,
+            group_ids: [],
+            checked_only: true,
+          },
         },
       );
       onCheckedItemsDeleted(checkedDeleteIds, result);

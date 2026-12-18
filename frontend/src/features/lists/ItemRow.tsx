@@ -23,6 +23,7 @@ import type { PackingListItem } from "@/types/api";
 import type { LastChecked } from "./lastChecked";
 import { ItemNameField } from "./ItemNameField";
 import { MemoField } from "./MemoField";
+import { RepeatBadge } from "./RepeatBadge";
 import { SaveFailedNotice } from "./SaveFailedNotice";
 import { SwipeDeleteRow, swipeActionsOf } from "./SwipeDeleteRow";
 import {
@@ -50,8 +51,11 @@ export const FIRST_LINE =
 
 type Props = {
   item: PackingListItem;
-  // D-122：繰り返し利用のグループの持ち物に出す「前回 11/23・2日前」。出さないときは null
+  // D-122：繰り返し利用の項目に出す「前回 11/23・2日前」。出さないときは null
   lastChecked?: LastChecked | null;
+  // 繰り返しグループ内では見出しの印を使い、行には切り替えを出さない。
+  onToggleRepeat?: (item: PackingListItem) => void;
+  savingRepeat: boolean;
   // D-150：まだ保存できていない名前・メモの編集（保存中・失敗した）。行には書いた内容を出す
   unsavedEdit?: UnsavedEdit;
   // D-150：削除に失敗した理由。行は元の位置に戻っていて、その行の下に出す
@@ -91,6 +95,8 @@ export function itemCheckboxId(itemId: number): string {
 export function ItemRow({
   item,
   lastChecked = null,
+  onToggleRepeat,
+  savingRepeat,
   unsavedEdit,
   deleteError = null,
   onToggleCheck,
@@ -290,7 +296,26 @@ export function ItemRow({
   // SC-07-10：行の「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目を左スワイプのボタンに並べる。
   // backToMenu は「よく使う項目に保存」をキャンセルしたときに「…」を開き直す（D-189）。スワイプから開いたときは開き直さない
   function rowActions(backToMenu: () => void): RowMenuItem[] {
+    const repeatAction = item.is_repeating
+      ? "通常に戻す"
+      : "繰り返し利用にする";
     return [
+      ...(onToggleRepeat
+        ? [
+            {
+              key: "repeat",
+              label: repeatAction,
+              icon: item.is_repeating ? "repeat-off" : "repeat",
+              swipe: {
+                label: item.is_repeating ? "通常" : "繰り返し",
+                ariaLabel: `${shown.name}を${repeatAction}`,
+                tone: "deep",
+              },
+              disabled: savingRepeat || sortDisabled,
+              onSelect: () => onToggleRepeat(item),
+            } satisfies RowMenuItem,
+          ]
+        : []),
       {
         key: "save",
         label: "よく使う項目に保存",
@@ -477,7 +502,12 @@ export function ItemRow({
               )}
             </div>
           )}
-          {/* D-122：繰り返し利用のグループだけ、名前の右に前回チェックした日を小さく出す。
+          {onToggleRepeat && item.is_repeating && !editing && (
+            <span className={firstLine}>
+              <RepeatBadge iconOnly />
+            </span>
+          )}
+          {/* D-122：繰り返し利用の項目は、名前の右に前回チェックした日を小さく出す。
                 名前を入力している間は、入力欄を広く使うので出さない。
                 サーバーとブラウザで日付の境目がずれても、ブラウザの表示を使う */}
           {lastChecked && !editing && (

@@ -36,15 +36,21 @@ class PackingListItemController extends Controller
     }
 
     /**
-     * API-11 持ち物の名前・メモ・チェックの変更。送られた項目だけを変える（C-03）。
+     * API-11 項目の名前・メモ・チェック・繰り返し利用の変更。送られた項目だけを変える（C-03）。
      */
     public function update(UpdatePackingListItemRequest $request, PackingListItem $item, PackingListItemService $service): PackingListItemResource
     {
         // D-43・D-119：持ち物が入っているリストの所有者・メンバーでなければ、存在しない持ち物と同じ404
         Gate::authorize('editContents', $item);
 
+        $item = $service->update($request->user(), $item, $request->validated());
+        // D-236：自分だけの項目を切り替えても、共有リストが変わったという合図を出さない。
+        if ($item->isPrivate()) {
+            request()->attributes->set(NotifyListChange::PRIVATE_CHANGE, true);
+        }
+
         // D-130・D-223：チェックした人・変えた人も返し、自分が付けた・変えた直後から表示名を出せるようにする
-        return (new PackingListItemResource($service->update($request->user(), $item, $request->validated())))
+        return (new PackingListItemResource($item))
             ->withMemberNames($item->packingList->loadMemberNames());
     }
 

@@ -37,6 +37,7 @@ class PublicListDetailResource extends PublicListSummaryResource
                 'memo' => $item->memo,
                 'group_id' => $item->group_id,
                 'sort_order' => $item->sort_order,
+                'is_repeating' => $item->is_repeating,
             ]),
         ];
     }
