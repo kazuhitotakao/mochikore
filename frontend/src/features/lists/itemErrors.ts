@@ -39,7 +39,12 @@ export function itemErrorMessage(error: unknown): string {
 
   switch (error.code) {
     case "validation_error":
-      return error.errors.name?.[0] ?? error.errors.memo?.[0] ?? error.message;
+      return (
+        error.errors.name?.[0] ??
+        error.errors.memo?.[0] ??
+        error.errors.insert_after?.[0] ??
+        error.message
+      );
     default:
       return itemAdditionLimitMessage(error) ?? NETWORK_ERROR_MESSAGE;
   }

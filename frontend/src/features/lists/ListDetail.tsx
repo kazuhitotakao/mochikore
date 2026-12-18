@@ -63,6 +63,15 @@ import { scrollToTop, useScrolledDown } from "@/lib/scrollToTop";
 import { useTypingOnTouch } from "@/lib/useTypingOnTouch";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
+import {
+  discardUnsavedItem,
+  retryUnsavedItem,
+  savedAnchorId,
+  useUnsavedItems,
+  type InlineAddition,
+  type UnsavedItem,
+} from "./unsavedItems";
+import { UnsavedItemRow } from "./UnsavedItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
 import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
@@ -436,6 +445,17 @@ export function ListDetail({
   const [pastedText, setPastedText] = useState<string | null>(null);
   // D-134：画面の下の空きを押したときに、一覧の下の追加欄を開く
   const addItemRow = useRef<AddItemRowHandle>(null);
+  const inlineEditor = useRef<AddItemRowHandle>(null);
+  const [inlineAddition, setInlineAddition] = useState<
+    (InlineAddition & { shownAfter?: number }) | null
+  >(null);
+  const pendingAdds = useUnsavedItems(list.id, {
+    onSaved: handleAdded,
+    onFailed: (failure) => {
+      if (redirectIfAuthError(failure)) return;
+      if (isNotFound(failure)) router.refresh();
+    },
+  });
   // D-134：スマホで入力している間（キーボードが出ている間）は、画面の下の帯を隠す（SC-07 だけ）。
   // 固定した帯がキーボードの上に浮いて、入力欄や持ち物に重なるのを防ぐ
   const typingOnTouch = useTypingOnTouch(!combined);
@@ -867,12 +887,52 @@ export function ListDetail({
     );
   }
 
-  function handleAdded(item: PackingListItem) {
-    // API-10：新しい持ち物は全体の末尾に入る。D-149：保存は裏で送るので、読み直し（共同編集・使い回した画面、D-148）で先に届いていたら足さない
-    setItems((current) =>
-      current.some((existing) => existing.id === item.id)
-        ? current
-        : [...current, item],
+  function handleAdded(item: PackingListItem, afterId?: number) {
+    // D-149：読み直しで先に届いた場合は、二重に項目を足したり順番を変更したりしない。
+    setItems((current) => {
+      if (current.some((existing) => existing.id === item.id)) return current;
+      if (afterId === undefined) return [...current, item];
+      const anchor = current.find((existing) => existing.id === afterId);
+      if (!anchor || anchor.group_id !== item.group_id)
+        return [...current, item].sort(byListOrder);
+      // D-241：他の行の値も API-10 の挿入と同じにして、次の追加や並べ替えに使えるようにする。
+      return [
+        ...current.map((existing) =>
+          existing.group_id === item.group_id &&
+          byListOrder(existing, anchor) > 0
+            ? { ...existing, sort_order: existing.sort_order + 2 }
+            : existing,
+        ),
+        item,
+      ].sort(byListOrder);
+    });
+    clearEmptyGroupCheck(item.group_id);
+  }
+
+  function openInlineAddition(item: PackingListItem) {
+    if (item.group_id === null) return;
+    const groupId = item.group_id;
+    // タップで出たキーボードを保つため、改行を処理している間に入力欄を描いてフォーカスする。
+    flushSync(() =>
+      setInlineAddition({
+        groupId,
+        after: item.id,
+        // D-122：追加分が未チェックの側へ移っても、入力中の欄は元の項目の下に保つ。
+        shownAfter:
+          isRepeatGroup(groupId) && sinksInRepeat(item) ? item.id : undefined,
+      }),
+    );
+    inlineEditor.current?.focusEditor();
+  }
+
+  function renderPendingAddition(row: UnsavedItem) {
+    return (
+      <UnsavedItemRow
+        key={row.key}
+        item={row}
+        onRetry={() => retryUnsavedItem(list.id, row.key)}
+        onDiscard={() => discardUnsavedItem(list.id, row.key)}
+      />
     );
   }
 
@@ -1627,6 +1687,46 @@ export function ListDetail({
     groupId: number | null,
     sectionItems: PackingListItem[],
   ) {
+    const placement =
+      inlineAddition && inlineAddition.groupId === groupId
+        ? inlineAddition
+        : null;
+    const afterId =
+      placement && (placement.shownAfter ?? savedAnchorId(placement.after));
+    const rowsByAnchor = new Map<number, UnsavedItem[]>();
+    if (groupId !== null) {
+      for (const row of pendingAdds) {
+        if (row.insertion?.groupId !== groupId) continue;
+        const id = savedAnchorId(row.insertion.anchor.previous);
+        const rows = rowsByAnchor.get(id) ?? [];
+        rows.push(row);
+        rowsByAnchor.set(id, rows);
+      }
+    }
+    const unmatchedRows = [...rowsByAnchor.entries()].flatMap(([id, rows]) =>
+      sectionItems.some((item) => item.id === id) ? [] : rows,
+    );
+    const editor = placement && (
+      <li key="inline-add">
+        <AddItemRow
+          ref={inlineEditor}
+          listId={list.id}
+          pinned={false}
+          inline={{
+            ...placement,
+            onAdvance: (after) => setInlineAddition({ ...placement, after }),
+            onClose: (restoreFocus) => {
+              if (restoreFocus && afterId !== null) {
+                flushSync(() => setInlineAddition(null));
+                document.getElementById(itemCheckboxId(afterId))?.focus();
+              } else {
+                setInlineAddition(null);
+              }
+            },
+          }}
+        />
+      </li>
+    );
     return (
       <SortableContext
         items={sectionItems}
@@ -1643,7 +1743,7 @@ export function ListDetail({
           }
           className={`flex flex-col ${groupId !== null ? "pl-7" : ""}`}
         >
-          {sectionItems.map((item) => (
+          {sectionItems.flatMap((item) => [
             <ItemRow
               key={item.id}
               item={item}
@@ -1657,6 +1757,7 @@ export function ListDetail({
               deleteError={unsavedChanges.deleteErrors.get(item.id) ?? null}
               onToggleCheck={handleToggleCheck}
               onEdit={handleEditItem}
+              onContinueInGroup={openInlineAddition}
               onDelete={handleDeleteItem}
               onRetryEdit={(target) => retryItemEdit(list.id, target.id)}
               onDiscardEdit={(target) => discardItemEdit(list.id, target.id)}
@@ -1674,8 +1775,14 @@ export function ListDetail({
                   : undefined
               }
               {...swipeProps(`item-${item.id}`)}
-            />
-          ))}
+            />,
+            ...(rowsByAnchor.get(item.id) ?? []).map(renderPendingAddition),
+            ...(item.id === afterId ? [editor] : []),
+          ])}
+          {unmatchedRows.map(renderPendingAddition)}
+          {placement &&
+            !sectionItems.some((item) => item.id === afterId) &&
+            editor}
         </AnimatedItemList>
       </SortableContext>
     );
@@ -2183,7 +2290,8 @@ export function ListDetail({
         // D-124：まとめ表示ではリスト名が h2 なので、グループは1段下げる
         headingLevel={combined ? 3 : 2}
       >
-        {renderItems(groupId, shownItems)}
+        {(!collapsed || shownItems.length > 0) &&
+          renderItems(groupId, shownItems)}
         {groupId === null && (
           // 利用者の指示で、空の未分類にも追加の行を残す。未保存の行は件数に含めない。
           // D-134：追加欄はふだん閉じ、一覧の下の空きを押すと開く。
@@ -2192,7 +2300,7 @@ export function ListDetail({
           <AddItemRow
             ref={addItemRow}
             listId={list.id}
-            onAdded={handleAdded}
+            pendingRows={pendingAdds.filter((row) => !row.insertion)}
             pinned={visibleItems.length === 0}
             onPasteLines={setPastedText}
             // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く
@@ -2203,6 +2311,11 @@ export function ListDetail({
     );
   }
 
+  const unmatchedAdds = pendingAdds.filter(
+    (row) =>
+      row.insertion &&
+      !groups.some((group) => group.id === row.insertion?.groupId),
+  );
   const footerVisible = selecting || notice || reorderError || groupCheckError;
 
   // SC-07-5・D-134：「よく使う項目から追加」（形は savedItemsButton.tsx）。SC-07 では画面の下の帯の右端、
@@ -2666,6 +2779,11 @@ export function ListDetail({
                 )}
               </SortableContext>
               {renderSection(null, "未分類")}
+              {unmatchedAdds.length > 0 && (
+                <ul aria-label="追加先が見つからない項目">
+                  {unmatchedAdds.map(renderPendingAddition)}
+                </ul>
+              )}
               {!draggingGroup && (
                 <DragOverlay adjustScale={false}>
                   {draggingItem && (

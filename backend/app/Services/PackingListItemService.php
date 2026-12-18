@@ -27,31 +27,55 @@ class PackingListItemService
     ) {}
 
     /**
-     * API-10 持ち物の追加。未分類（group_id は NULL）で全体の末尾に入れる。
+     * API-10 持ち物の追加。D-241：位置が指定されたときだけ同じグループ内へ挿入する。
+     *
+     * @param  array{group_id: int, item_id: int}|null  $position
      */
-    public function add(User $user, PackingList $list, string $name, ?string $memo = null): PackingListItem
+    public function add(User $user, PackingList $list, string $name, ?string $memo = null, ?array $position = null): PackingListItem
     {
         // D-97・D-119：持ち物を増やすので、足した本人（所有者か共同編集のメンバー）の1時間の件数に数える
-        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($user, $list, $name, $memo) {
+        return $this->additionLimiter->attempt($user->id, 1, fn () => DB::transaction(function () use ($user, $list, $name, $memo, $position) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
             $this->ensureRoom($locked, 1);
 
-            // API-10：削除していない持ち物の最大値＋1。削除済みの番号は詰めない（D-31）
+            $anchor = $position === null ? null : $this->makeRoomAfter($locked, $user, $position);
+            // 末尾に足す場合は削除済みの番号を詰めない（D-31）。
             $item = $locked->items()->make([
                 'name' => $name,
                 'memo' => $memo,
-                'sort_order' => (int) $locked->items()->max('sort_order') + 1,
+                'sort_order' => $anchor === null
+                    ? (int) $locked->items()->max('sort_order') + 1
+                    : $anchor->sort_order + 1,
             ]);
+            $item->group_id = $anchor?->group_id;
             // D-223：足した本人を、最後に追加・変えた人にする
             $item->edited_by = $user->id;
             $item->save();
 
-            // increment は updated_at も新しくするので、追加したリストは一覧の上に戻る（D-24）
-            $locked->increment('grouping_revision');
+            $this->privateGroups->recordChange($locked, $user, $anchor === null || ! $anchor->isPrivate());
 
-            // is_checked・group_id などのDBの既定値を、応答にもそのまま返すため読み直す
-            return $item->refresh();
+            // DB の既定値を読み直し、通知判定に使うグループの公開範囲はロック中の値を保つ。
+            return $item->refresh()->setRelation('group', $anchor?->group);
         }));
+    }
+
+    /** @param array{group_id: int, item_id: int} $position */
+    private function makeRoomAfter(PackingList $locked, User $user, array $position): PackingListItem
+    {
+        $groupItems = $locked->items()->where('group_id', $position['group_id']);
+        $anchor = (clone $groupItems)->visibleTo($user)->with('group')->find($position['item_id']);
+        if ($anchor === null) {
+            throw ValidationException::withMessages([
+                'insert_after' => [__('validation.item_insert_position')],
+            ]);
+        }
+
+        // 同順の項目は ID 順なので、元の項目より後ろの同順の項目にも挿入する1件分の余白を作る。
+        $groupItems->where(fn ($query) => $query->where('sort_order', '>', $anchor->sort_order)
+            ->orWhere(fn ($same) => $same->where('sort_order', $anchor->sort_order)->where('id', '>', $anchor->id)))
+            ->toBase()->increment('sort_order', 2);
+
+        return $anchor;
     }
 
     /**

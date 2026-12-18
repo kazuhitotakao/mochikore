@@ -7,6 +7,7 @@ use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
 use App\Models\PackingListMember;
 use App\Models\User;
+use App\Services\ListChangeNotifier;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -61,6 +62,30 @@ class PrivateGroupTest extends ListApiTestCase
         $this->app['auth']->forgetGuards();
 
         return parent::actingAsUser($user);
+    }
+
+    public function test_本人のグループへの挿入は本人にだけ保存し、ほかのメンバーへ知らせない(): void
+    {
+        $this->mock(ListChangeNotifier::class, fn ($mock) => $mock->shouldNotReceive('notify'));
+        $before = $this->list->updated_at;
+        $body = [
+            'name' => '自分用の追加',
+            'insert_after' => ['group_id' => $this->secret->id, 'item_id' => $this->medicine->id],
+        ];
+        $url = "/api/lists/{$this->list->id}/items";
+
+        $this->actingAsUser($this->owner)->postJson($url, $body)
+            ->assertUnprocessable()->assertJsonValidationErrors('insert_after');
+        $this->actingAsUser($this->member)->postJson($url, $body)
+            ->assertCreated()->assertJsonPath('data.group_id', $this->secret->id);
+
+        $this->assertSame(4, $this->list->fresh()->grouping_revision);
+        $this->assertEquals($before, $this->list->fresh()->updated_at);
+        $this->assertDatabaseHas('packing_list_private_revisions', [
+            'packing_list_id' => $this->list->id, 'user_id' => $this->member->id, 'revision' => 1,
+        ]);
+        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")
+            ->assertOk()->assertJsonMissing(['name' => '自分用の追加']);
     }
 
     private function privateGroup(User $user, string $name, int $sortOrder, ?PackingList $list = null): PackingListGroup

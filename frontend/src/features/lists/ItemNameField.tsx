@@ -36,7 +36,7 @@ export function ItemNameField({ ref, onEnterKey, onChange, ...props }: Props) {
         return;
       }
       event.preventDefault();
-      onEnter.current();
+      if (!event.isComposing) onEnter.current();
     }
     field.addEventListener("beforeinput", stopLineBreak);
     return () => field.removeEventListener("beforeinput", stopLineBreak);
