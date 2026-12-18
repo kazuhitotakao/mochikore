@@ -104,6 +104,7 @@ import {
 import { SelectMark } from "@/features/lists/SelectionList";
 import { ShowCheckedToggle } from "@/features/lists/ShowCheckedToggle";
 import { RepeatGroupsToggle } from "@/features/lists/RepeatGroupsToggle";
+import { repeatItemVisibility } from "@/features/lists/repeatItemVisibility";
 import { useHiddenRepeatGroups } from "@/features/lists/useHiddenRepeatGroups";
 import { RepeatBadge } from "@/features/lists/RepeatBadge";
 import { listPagePath } from "@/features/combined-views/returnPath";
@@ -427,13 +428,11 @@ export function GroupingEditor({
       .filter((group) => group.checkMode === "repeat")
       .map((group) => group.key),
   );
-  // D-231（利用者が案から選んだ）：SC-07 で繰り返し利用のグループを隠していたら、ここでも丸ごと（中の項目も）隠して始め、
+  // D-231（利用者が案から選んだ）：SC-07 で繰り返し利用を隠していたら、ここでも同じ状態で始め、
   // 「←」の行の切り替えで変えられる。チェック済みの表示と同じく、切り替えた分は戻った SC-07 にも残る
   // （値は SC-07・SC-20 と同じくこの端末に覚える、D-195）。隠した丸も下書きには残し、所属・順番はそのまま保存する（D-95 と同じ）
   const repeatVisibility = useHiddenRepeatGroups(listId);
   const hidesRepeatGroups = repeatVisibility.hidden && repeatKeys.size > 0;
-  const inHiddenGroup = (item: PackingListItem) =>
-    hidesRepeatGroups && repeatKeys.has(draft.assignment[item.id] ?? "");
   const shownGroups = hidesRepeatGroups
     ? draft.groups.filter((group) => !repeatKeys.has(group.key))
     : draft.groups;
@@ -451,23 +450,29 @@ export function GroupingEditor({
   // D-186：消した項目（保存前）は、出さない・数えない・所属を送らない
   const deletedIds = new Set(draft.deleted);
   const liveItems = state.items.filter((item) => !deletedIds.has(item.id));
+  const { individualCount: repeatItemCount, isHidden: isRepeatHidden } =
+    repeatItemVisibility(
+      liveItems,
+      (item) => repeatKeys.has(draft.assignment[item.id] ?? ""),
+      repeatVisibility.hidden,
+    );
   const inOrder = new Set(draft.order);
   const orderedItems = [
     ...draft.order.flatMap((id) => itemById.get(id) ?? []),
     ...liveItems.filter((item) => !inOrder.has(item.id)),
   ];
   const shownItems = orderedItems.filter(
-    (item) => (showChecked || !item.is_checked) && !inHiddenGroup(item),
+    (item) => (showChecked || !item.is_checked) && !isRepeatHidden(item),
   );
   // D-232（利用者が案から選んだ）：繰り返し利用のグループの持ち物も、通常と同じく「チェック済みを表示」で隠す・出し、件数に数える
-  // （SC-07 の見出しごとの切り替えは、ここには置かない）。隠した繰り返し利用の丸（D-231）の分は押しても出ないので数えない
+  // （SC-07 の見出しごとの切り替えは、ここには置かない）。↻で隠した分は四角から出せないので数えない。
   const checkedCount = liveItems.filter(
-    (item) => item.is_checked && !inHiddenGroup(item),
+    (item) => item.is_checked && !isRepeatHidden(item),
   ).length;
   // SC-09-2・14：「←」の右の表示の切り替え。それぞれ、切り替えるものがあるときだけ出す
   const hasCollapseSwitch = shownGroups.length > 0;
   const hasCheckedSwitch = checkedCount > 0;
-  const hasRepeatToggle = repeatKeys.size > 0;
+  const hasRepeatToggle = repeatKeys.size > 0 || repeatItemCount > 0;
   // D-231：アイコンと「すべてたたむ」は1行に並べるが、幅359px以下では収まらない（320px で約20px はみ出した）ので、
   // そのときだけ前と同じくアイコンを上、「すべてたたむ」を下に重ねる（D-73）
   const stackOnNarrow =
@@ -1337,8 +1342,9 @@ export function GroupingEditor({
                 <div className="flex items-center">
                   {hasRepeatToggle && (
                     <RepeatGroupsToggle
-                      shown={!hidesRepeatGroups}
-                      count={repeatKeys.size}
+                      shown={!repeatVisibility.hidden}
+                      groupCount={repeatKeys.size}
+                      itemCount={repeatItemCount}
                       disabled={busy || draggingId !== null || hasSelection}
                       className={`shrink-0 ${stackOnNarrow ? NARROW_UPPER : ""}`}
                       onToggle={() =>
