@@ -1,4 +1,4 @@
-// D-122：繰り返し利用の持ち物の行に出す「前回 11/23・2日前」。日付は日本時間で数える（D-89）
+// D-122・D-244：繰り返し利用の項目の行に出す前回のチェック（「今日」「2日前」）。日付は日本時間で数える（D-89）
 
 const TOKYO_PARTS = new Intl.DateTimeFormat("en-US", {
   timeZone: "Asia/Tokyo",
@@ -33,17 +33,14 @@ export function msUntilNextTokyoDay(now: Date): number {
   return DAY_MS - ((now.getTime() + TOKYO_OFFSET_MS) % DAY_MS);
 }
 
-// 行に出す前回の日付。幅の狭いスマホでは date と ago を2行に分け、広い画面では「・」でつないで1行にする
-export type LastChecked = { date: string; ago: string | null };
-
 /**
- * 「前回 今日」、または「前回 11/23」と「2日前」。今年でなければ年も出す。チェックしたことがなければ null。
+ * 「今日」か「2日前」。D-244（利用者の指示）：日付そのものは出さない。チェックしたことがなければ null。
  */
 export function lastChecked(
   lastCheckedAt: string | null,
   // 日本時間の今日（tokyoDayKey の形）
   todayKey: string,
-): LastChecked | null {
+): string | null {
   if (lastCheckedAt === null) return null;
 
   const checked = tokyoDay(new Date(lastCheckedAt));
@@ -54,13 +51,7 @@ export function lastChecked(
       86_400_000,
   );
   // 端末の時計がずれていて先の日付になったときも、今日として出す
-  if (days <= 0) return { date: "前回 今日", ago: null };
-
-  const date =
-    checked.year === year
-      ? `${checked.month}/${checked.day}`
-      : `${checked.year}/${checked.month}/${checked.day}`;
-  return { date: `前回 ${date}`, ago: `${days}日前` };
+  return days <= 0 ? "今日" : `${days}日前`;
 }
 
 /**

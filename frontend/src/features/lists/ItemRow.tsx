@@ -20,7 +20,6 @@ import { RowMenu, type RowMenuItem } from "@/components/RowMenu";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { RESERVED_GROUP_NAME } from "@/features/grouping/validation";
 import type { PackingListItem } from "@/types/api";
-import type { LastChecked } from "./lastChecked";
 import { ItemNameField } from "./ItemNameField";
 import { MemoField } from "./MemoField";
 import { RepeatBadge } from "./RepeatBadge";
@@ -51,8 +50,8 @@ export const FIRST_LINE =
 
 type Props = {
   item: PackingListItem;
-  // D-122：繰り返し利用の項目に出す「前回 11/23・2日前」。出さないときは null
-  lastChecked?: LastChecked | null;
+  // D-122・D-244：繰り返し利用の項目に出す前回のチェック（「今日」「2日前」）。出さないときは null
+  lastChecked?: string | null;
   // D-243：項目ごとに繰り返し利用を切り替える。渡さなければ、行に切り替えと印を出さない
   onToggleRepeat?: (item: PackingListItem) => void;
   savingRepeat: boolean;
@@ -497,29 +496,17 @@ export function ItemRow({
               )}
             </div>
           )}
-          {onToggleRepeat && item.is_repeating && !editing && (
-            <span className={firstLine}>
-              <RepeatBadge />
-            </span>
-          )}
-          {/* D-122：繰り返し利用の項目は、名前の右に前回チェックした日を小さく出す。
+          {/* D-122・D-244：繰り返し利用の項目は、名前の右に前回のチェック（「今日」「2日前」）を小さく出す。
                 名前を入力している間は、入力欄を広く使うので出さない。
                 サーバーとブラウザで日付の境目がずれても、ブラウザの表示を使う */}
           {lastChecked && !editing && (
-            // 幅の狭いスマホでは日付と「n日前」を2行に重ねて名前の幅を残し、640px以上では「・」でつないで1行にする
             <span className={firstLine}>
               <span
                 id={lastCheckedId}
-                suppressHydrationWarning
-                className="flex shrink-0 flex-col items-end text-xs leading-4 whitespace-nowrap text-muted sm:flex-row large:text-sm large:leading-5 xlarge:text-base xlarge:leading-6"
+                className="shrink-0 text-xs whitespace-nowrap text-muted large:text-sm xlarge:text-base"
               >
-                <span suppressHydrationWarning>{lastChecked.date}</span>
-                {lastChecked.ago && (
-                  <span suppressHydrationWarning>
-                    <span className="hidden sm:inline">・</span>
-                    {lastChecked.ago}
-                  </span>
-                )}
+                <span className="sr-only">前回のチェック：</span>
+                <span suppressHydrationWarning>{lastChecked}</span>
               </span>
             </span>
           )}
@@ -536,6 +523,13 @@ export function ItemRow({
                 <span className="sr-only">{person.label}</span>
                 {person.name}
               </span>
+            </span>
+          )}
+
+          {/* D-244（利用者の指示）：くり返しの印は行の右端に置く。前回のチェックや表示名の有無・長さが違っても、印が縦にそろう */}
+          {onToggleRepeat && item.is_repeating && !editing && (
+            <span className={firstLine}>
+              <RepeatBadge />
             </span>
           )}
 
