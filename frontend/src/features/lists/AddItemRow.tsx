@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import {
   useEffect,
   useId,
@@ -19,10 +18,7 @@ import {
   focusWithoutReveal,
   keepAboveKeyboard,
 } from "@/lib/keepAboveKeyboard";
-import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { trimLikeLaravel } from "@/features/auth/validation";
-import type { PackingListItem } from "@/types/api";
-import { isNotFound } from "./itemErrors";
 import { ItemNameField } from "./ItemNameField";
 import { FIRST_LINE, ITEM_NAME_FIELD } from "./ItemRow";
 import { MemoField } from "./MemoField";
@@ -31,7 +27,9 @@ import {
   addUnsavedItem,
   discardUnsavedItem,
   retryUnsavedItem,
-  useUnsavedItems,
+  type AdditionAnchor,
+  type InlineAddition,
+  type UnsavedItem,
 } from "./unsavedItems";
 import { UnsavedItemRow } from "./UnsavedItemRow";
 import {
@@ -45,6 +43,7 @@ import {
 export type AddItemRowHandle = {
   openFromTap: (event: MouseEvent<HTMLElement>) => void;
   openFromButton: (event: MouseEvent<HTMLElement>) => void;
+  focusEditor: () => void;
   // D-161：「まとめて追加」のダイアログを閉じた後。insert を渡したら（「分けずに1件として貼る」）追加欄に貼る
   finishPaste: (insert?: string) => void;
 };
@@ -52,7 +51,11 @@ export type AddItemRowHandle = {
 type Props = {
   ref?: Ref<AddItemRowHandle>;
   listId: number;
-  onAdded: (item: PackingListItem) => void;
+  pendingRows?: UnsavedItem[];
+  inline?: InlineAddition & {
+    onAdvance: (anchor: AdditionAnchor) => void;
+    onClose: (restoreFocus: boolean) => void;
+  };
   // D-142（利用者の指示）：見える持ち物がないとき（0件・すべてチェック済みで隠している）は、追加欄を出したままにする。
   // 欄の外を押す・空のままEnter・Escでも閉じない。グループをたたんで見えないだけのときは含めない（呼び出し側が決める）
   pinned: boolean;
@@ -97,13 +100,12 @@ function menuOrSwipeIsOpen(): boolean {
 export function AddItemRow({
   ref,
   listId,
-  onAdded,
+  pendingRows = [],
+  inline,
   pinned,
   trailing,
   onPasteLines,
 }: Props) {
-  const router = useRouter();
-  const redirectIfAuthError = useAuthErrorRedirect();
   // D-124：まとめ表示（SC-20）では同じ画面に追加欄が複数並ぶので、ラベル・説明のIDを部品ごとに分ける
   const nameId = useId();
   const hintId = useId();
@@ -124,20 +126,10 @@ export function AddItemRow({
   const [name, setName] = useState("");
   const [memo, setMemo] = useState("");
   const [error, setError] = useState<string | null>(null);
-  // D-149：確定して、まだ保存できていない持ち物（保存中・失敗した）。保存は unsavedItems が確定した順に裏で送り、
-  // 保存できたら onAdded で一覧へ移す。画面を離れて戻っても残る
-  const unsaved = useUnsavedItems(listId, {
-    onSaved: onAdded,
-    onFailed: (failure) => {
-      if (redirectIfAuthError(failure)) return;
-      // リストが消えた・メンバーから外された。読み直すと「ページが見つかりません」になる
-      if (isNotFound(failure)) router.refresh();
-    },
-  });
   // D-142：見える持ち物がない間は、開いていなくても出す。確定して保存を待っている行（D-149）も見える項目なので、
   // その行があるときは出したままにしない（空のリストで入力して欄外へ移ると、保存が終わるまで行の下に空の追加欄が残っていた）
-  const keepShown = pinned && unsaved.length === 0;
-  const shown = open || keepShown;
+  const keepShown = pinned && pendingRows.length === 0;
+  const shown = inline !== undefined || open || keepShown;
   // 入力エラーを出す欄。通信の失敗・件数の上限など欄に関係しないエラーは、確定した行の下に出す（D-149、UnsavedItemRow）
   const [errorField, setErrorField] = useState<"name" | "memo">("name");
   // SC-07-13：入力している間だけ、名前を直すときと同じ入力欄の見た目にする
@@ -205,6 +197,10 @@ export function AddItemRow({
   // 指の端末では Safari に画面を動かさせず、位置は keepAboveKeyboard が決める（onFocus）
   function openEditor() {
     flushSync(() => setOpen(true));
+    focusEditor();
+  }
+
+  function focusEditor() {
     focusWithoutReveal(inputRef.current);
     // パソコンでは、開いた欄を下の帯と右下の「＋」に隠れない所まで出す（D-154）
     if (!window.matchMedia("(pointer: coarse)").matches) revealOnDesktop();
@@ -257,6 +253,7 @@ export function AddItemRow({
   useImperativeHandle(ref, () => ({
     openFromTap,
     openFromButton,
+    focusEditor,
     finishPaste,
   }));
 
@@ -286,6 +283,12 @@ export function AddItemRow({
     setError(null);
     setFocused(false);
     setMemoFocused(false);
+    if (inline) {
+      inline.onClose(
+        focusZone && !window.matchMedia("(pointer: coarse)").matches,
+      );
+      return;
+    }
     // D-142：見える持ち物がない間は閉じずに出したままにする（入力を捨てるだけ）。キーボード（Enter・Esc）で
     // 閉じようとしたときは、指で操作する端末ではカーソルを外してキーボードを下げる。パソコンではカーソルを残す
     if (keepShown) {
@@ -356,7 +359,8 @@ export function AddItemRow({
     setName("");
     setMemo("");
     setError(null);
-    addUnsavedItem(listId, submitted, submittedMemo);
+    const next = addUnsavedItem(listId, submitted, submittedMemo, inline);
+    if (inline && next !== undefined) inline.onAdvance(next);
 
     if (reason === "blur") {
       // D-134：入力して欄外を押したときは、行を出して閉じる（保存は裏で続ける）
@@ -374,6 +378,7 @@ export function AddItemRow({
 
   // Enter（スマホの「改行」）で確定する。keydown で受け取れなかった改行（ItemNameField が止める）も同じ
   function handleEnter() {
+    if (composing.current) return;
     // D-134：空のままのEnterは、送らずに閉じる（V-08 の必須エラーは出さない）。保存中の行があっても閉じる（D-149）。
     // D-141：メモを書いているときの空のEnterは閉じずに、名前の必須エラーを出す（save で確かめる）
     if (
@@ -446,9 +451,9 @@ export function AddItemRow({
   // 保存できるまでは一覧（items）に入れないので、件数・ドラッグ・選ぶ表示・共同編集の読み直しの対象にならない
   // 未分類の入れ物（GroupSection の UngroupedSection）は一覧と追加欄の間を gap-1（4px）空けるので、上を詰めて下を空け、
   // 保存できて一覧へ移ったときと、行も追加欄も同じ位置にする
-  const unsavedRows = unsaved.length > 0 && (
+  const unsavedRows = pendingRows.length > 0 && (
     <ul className="-mt-1 mb-1 flex flex-col">
-      {unsaved.map((row) => (
+      {pendingRows.map((row) => (
         <UnsavedItemRow
           key={row.key}
           item={row}

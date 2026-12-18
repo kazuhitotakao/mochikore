@@ -3,6 +3,7 @@
 namespace Tests\Feature\Lists;
 
 use App\Models\PackingList;
+use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
 use App\Models\User;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -75,6 +76,56 @@ class StorePackingListItemTest extends ListApiTestCase
         }
 
         $this->assertSame(2, $this->list->items()->where('name', '靴下')->count());
+    }
+
+    public function test_同じグループで元の項目の直後に順に追加する(): void
+    {
+        $group = PackingListGroup::factory()->for($this->list)->create();
+        $items = PackingListItem::factory()->for($this->list)->for($group, 'group')
+            ->createMany([
+                ['name' => 'A', 'sort_order' => 1],
+                ['name' => 'B', 'sort_order' => 1],
+                ['name' => 'C', 'sort_order' => 2],
+            ]);
+        $other = PackingListItem::factory()->for($this->list)->create(['sort_order' => 2]);
+        $anchorId = $items[0]->id;
+
+        foreach (['追加1', '追加2'] as $name) {
+            $response = $this->actingAsUser($this->user)
+                ->postJson("/api/lists/{$this->list->id}/items", [
+                    'name' => $name,
+                    'memo' => '追加メモ',
+                    'insert_after' => ['group_id' => $group->id, 'item_id' => $anchorId],
+                ])->assertCreated()
+                ->assertJsonPath('data.group_id', $group->id)
+                ->assertJsonPath('data.memo', '追加メモ')
+                ->assertJsonPath('data.is_checked', false);
+            $anchorId = $response->json('data.id');
+        }
+
+        $this->assertSame(['A', '追加1', '追加2', 'B', 'C'], $this->list->items()->where('group_id', $group->id)
+            ->orderBy('sort_order')->orderBy('id')->pluck('name')->all());
+        $this->assertSame(2, $other->fresh()->sort_order);
+        $this->assertSame(2, $this->list->fresh()->grouping_revision);
+    }
+
+    public function test_無効な位置では未分類に振り替えず何も追加しない(): void
+    {
+        $group = PackingListGroup::factory()->for($this->list)->create();
+        $moved = PackingListItem::factory()->for($this->list)->create();
+        $url = "/api/lists/{$this->list->id}/items";
+
+        $this->actingAsUser($this->user)->postJson($url, [
+            'name' => '追加',
+            'insert_after' => ['group_id' => $group->id, 'item_id' => $moved->id],
+        ])->assertUnprocessable()->assertJsonValidationErrors('insert_after');
+        $this->actingAsUser($this->user)->postJson($url, [
+            'name' => '追加',
+            'insert_after' => ['group_id' => $group->id],
+        ])->assertUnprocessable()->assertJsonValidationErrors('insert_after.item_id');
+
+        $this->assertSame(1, $this->list->items()->count());
+        $this->assertSame(0, $this->list->fresh()->grouping_revision);
     }
 
     public function test_グループは受け取らず、未分類で追加する(): void

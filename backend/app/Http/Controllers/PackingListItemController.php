@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\NotifyListChange;
 use App\Http\Requests\StorePackingListItemRequest;
 use App\Http\Requests\UpdatePackingListItemRequest;
 use App\Http\Resources\PackingListItemResource;
@@ -22,7 +23,15 @@ class PackingListItemController extends Controller
         Gate::authorize('editContents', $list);
 
         // 新しく作ったデータを返すと、Laravelが201にする。D-223：足した人も返し、足した直後から表示名を出せるようにする
-        return (new PackingListItemResource($service->add($request->user(), $list, $request->validated('name'), $request->validated('memo'))))
+        $item = $service->add(
+            $request->user(), $list, $request->validated('name'), $request->validated('memo'), $request->validated('insert_after'),
+        );
+        // D-236：本人だけに見える追加は、共有リストが変わったという合図も出さない。
+        if ($item->isPrivate()) {
+            request()->attributes->set(NotifyListChange::PRIVATE_CHANGE, true);
+        }
+
+        return (new PackingListItemResource($item))
             ->withMemberNames($list->loadMemberNames());
     }
 

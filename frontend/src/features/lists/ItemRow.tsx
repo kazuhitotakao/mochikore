@@ -61,6 +61,7 @@ type Props = {
   // D-150：名前・メモを確定した・削除したとき。保存を待たずに画面を変え、保存と失敗の扱いはリストの側
   // （削除した行は消え、保存中に画面を離れることもあるため）
   onEdit: (item: PackingListItem, body: ItemEditBody) => void;
+  onContinueInGroup: (item: PackingListItem) => void;
   onDelete: (item: PackingListItem) => void;
   // D-150：失敗した編集の「もう一度保存」「取り消す」
   onRetryEdit: (item: PackingListItem) => void;
@@ -94,6 +95,7 @@ export function ItemRow({
   deleteError = null,
   onToggleCheck,
   onEdit,
+  onContinueInGroup,
   onDelete,
   onRetryEdit,
   onDiscardEdit,
@@ -209,13 +211,13 @@ export function ItemRow({
   // SC-07-8：入力を確定したら保存する（API-11）。D-141：変わった項目だけを送り、メモの空欄はメモを消す。
   // D-150（利用者が案から選んだ）：保存を待たずに欄を閉じて書いた内容を出し、保存は裏で送る（ListDetail・unsavedEdits）。
   // 保存中も行はそのまま使え、失敗したら書いた内容のまま行の下に理由と「もう一度保存」「取り消す」を出す
-  function saveEdit() {
+  function saveEdit(): boolean {
     // D-144：名前もメモも空にして確定したら、名前を保存せずにこの持ち物を削除する（確認なし、D-140）。
     // メモが残っているときは、書いたメモを消さないよう今までどおり名前の必須エラーにする（D-141）
     if (trimLikeLaravel(draft) === "" && normalizeMemo(memoDraft) === null) {
       setEditing(false);
       deleteItem();
-      return;
+      return false;
     }
 
     // 行に出している内容（保存中・失敗した編集を含む）と比べる
@@ -225,7 +227,7 @@ export function ItemRow({
     if (!renamed && !memoChanged) {
       setEditing(false);
       setError(null);
-      return;
+      return true;
     }
 
     const invalidName = renamed ? validateItemName(draft) : undefined;
@@ -233,7 +235,7 @@ export function ItemRow({
     if (invalidName || invalidMemo) {
       setErrorField(invalidName ? "name" : "memo");
       setError(invalidName ?? invalidMemo ?? null);
-      return;
+      return false;
     }
 
     setError(null);
@@ -242,6 +244,7 @@ export function ItemRow({
       ...(renamed && { name: draft }),
       ...(memoChanged && { memo: memoDraft }),
     });
+    return true;
   }
 
   // D-141：名前の欄とメモの欄の間を移っただけでは保存しない。2つの欄の外へ移ったら保存する。
@@ -258,11 +261,17 @@ export function ItemRow({
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // 日本語の変換を確定する Enter では保存しない
-    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+      return;
+    if (event.key === "Enter") {
       event.preventDefault();
-      saveEdit();
+      if (!event.repeat) finishName();
     }
     if (event.key === "Escape") cancelEditing();
+  }
+
+  function finishName() {
+    if (saveEdit() && item.group_id !== null) onContinueInGroup(item);
   }
 
   // D-141：メモの欄の Enter は改行。Esc は名前の欄と同じく取りやめる（変換を取り消す Esc は除く）
@@ -394,7 +403,7 @@ export function ItemRow({
                   setError(null);
                 }}
                 onKeyDown={handleKeyDown}
-                onEnterKey={() => saveEdit()}
+                onEnterKey={finishName}
                 onBlur={handleEditBlur}
                 // D-142：長い名前も折り返して全部見えるよう、書いた分だけ縦に伸びる欄にする
                 className={ITEM_NAME_FIELD}

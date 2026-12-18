@@ -17,6 +17,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class NotifyListChange
 {
+    public const PRIVATE_CHANGE = 'mochikore.private_list_change';
+
     public function __construct(private ListChangeNotifier $notifier) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -27,7 +29,7 @@ class NotifyListChange
 
         $response = $next($request);
 
-        if ($response->isSuccessful()) {
+        if ($response->isSuccessful() && ! $request->attributes->get(self::PRIVATE_CHANGE)) {
             foreach ($listIds as $listId) {
                 // 操作した本人の画面は自分で表示を変えるので、配信先から外す
                 $this->notifier->notify($listId, $request->header('X-Socket-ID'));

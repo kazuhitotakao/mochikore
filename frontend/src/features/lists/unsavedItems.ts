@@ -4,6 +4,20 @@ import { clientApi } from "@/lib/api/client";
 import type { PackingListItem } from "@/types/api";
 import { itemErrorMessage } from "./itemErrors";
 
+type PendingAnchor = { savedId?: number; previous: AdditionAnchor };
+export type AdditionAnchor = number | PendingAnchor;
+export type InlineAddition = { groupId: number; after: AdditionAnchor };
+
+// まだ保存していない行や失敗した行も、確定済みの直前の行を起点にする。
+// 後から失敗した行を再試行すれば、保存できた次の行よりも前に戻せる。
+export function savedAnchorId(anchor: AdditionAnchor): number {
+  while (typeof anchor !== "number") {
+    if (anchor.savedId !== undefined) return anchor.savedId;
+    anchor = anchor.previous;
+  }
+  return anchor;
+}
+
 /** D-149：追加欄で確定して、まだ保存できていない持ち物（保存中・失敗した） */
 export type UnsavedItem = {
   // 画面の中だけの印。保存できるまで持ち物の ID はない
@@ -11,13 +25,14 @@ export type UnsavedItem = {
   // 入力したままの名前とメモ（送るときも、もう一度追加するときもこのまま送る）
   name: string;
   memo: string;
+  insertion?: { groupId: number; anchor: PendingAnchor };
   // 失敗したときの理由。null なら保存中
   error: string | null;
 };
 
 type Watcher = {
   onRows: (rows: UnsavedItem[]) => void;
-  onSaved: (item: PackingListItem) => void;
+  onSaved: (item: PackingListItem, afterId?: number) => void;
   onFailed: (failure: unknown) => void;
 };
 
@@ -68,6 +83,8 @@ function enqueue(listId: number, row: UnsavedItem): void {
 // （次に開いたときの読み込み・読み直しで出る）
 async function send(listId: number, row: UnsavedItem): Promise<void> {
   try {
+    const insertion = row.insertion;
+    const afterId = insertion && savedAnchorId(insertion.anchor.previous);
     const item = await clientApi<PackingListItem>(`/lists/${listId}/items`, {
       method: "POST",
       // 前後空白の削除・空欄→null・改行のそろえはLaravelに任せる（V-08・V-33・C-01・D-92）。
@@ -75,9 +92,14 @@ async function send(listId: number, row: UnsavedItem): Promise<void> {
       body: {
         name: row.name,
         ...(trimLikeLaravel(row.memo) !== "" && { memo: row.memo }),
+        ...(insertion && {
+          insert_after: { group_id: insertion.groupId, item_id: afterId },
+        }),
       },
     });
-    for (const watcher of stateOf(listId).watchers) watcher.onSaved(item);
+    if (insertion) insertion.anchor.savedId = item.id;
+    for (const watcher of stateOf(listId).watchers)
+      watcher.onSaved(item, afterId);
     updateRows(listId, (rows) => rows.filter((other) => other.key !== row.key));
   } catch (failure) {
     // D-149（利用者が案から選んだ）：失敗した行は消さずに残し、理由を添えて「もう一度追加」「取り消す」を選んでもらう
@@ -97,16 +119,24 @@ export function addUnsavedItem(
   listId: number,
   name: string,
   memo: string,
-): void {
+  placement?: InlineAddition,
+): AdditionAnchor | undefined {
   lastKey += 1;
   const row: UnsavedItem = {
     key: `unsaved-${lastKey}`,
     name,
     memo,
+    ...(placement && {
+      insertion: {
+        groupId: placement.groupId,
+        anchor: { previous: placement.after },
+      },
+    }),
     error: null,
   };
   updateRows(listId, (rows) => [...rows, row]);
   enqueue(listId, row);
+  return row.insertion?.anchor;
 }
 
 /**
@@ -146,7 +176,7 @@ export function useUnsavedItems(
     const state = stateOf(listId);
     const watcher: Watcher = {
       onRows: setRows,
-      onSaved: (item) => onSaved(item),
+      onSaved: (item, afterId) => onSaved(item, afterId),
       onFailed: (failure) => onFailed(failure),
     };
     state.watchers.add(watcher);
