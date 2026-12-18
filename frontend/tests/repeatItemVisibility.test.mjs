@@ -6,37 +6,29 @@ const items = [
   { name: "牛乳", group: "スーパー", is_repeating: true },
   { name: "卵", group: null, is_repeating: true },
   { name: "ケーキ", group: "スーパー", is_repeating: false },
-  { name: "着替え", group: "保育園セット", is_repeating: false },
+  { name: "着替え", group: "保育園セット", is_repeating: true },
   { name: "タオル", group: "保育園セット", is_repeating: true },
 ];
-const isInRepeatGroup = (item) => item.group === "保育園セット";
+const groupOf = (item) => item.group;
 
-test("同じ切り替えで繰り返しグループの中身と個別設定の項目を隠す", () => {
-  const { individualCount, isHidden } = repeatItemVisibility(
-    items,
-    isInRepeatGroup,
-    true,
-  );
-  assert.equal(individualCount, 2);
+test("繰り返し項目が入っているグループの見出しは、全項目が繰り返しのときだけ隠す", () => {
+  const visibility = repeatItemVisibility(items, groupOf, true);
+
+  assert.equal(visibility.itemCount, 4);
   assert.deepEqual(
-    items.filter((item) => !isHidden(item)),
+    items.filter((item) => !visibility.isHidden(item)),
     [items[2]],
   );
-
-  const shown = repeatItemVisibility(items, isInRepeatGroup, false);
-  assert.deepEqual(
-    items.filter((item) => !shown.isHidden(item)),
-    items,
-  );
+  assert.equal(visibility.hiddenSections.has("保育園セット"), true);
+  assert.equal(visibility.hiddenSections.has("スーパー"), false);
+  assert.equal(visibility.hiddenSections.has("空のグループ"), false);
 });
 
-test("繰り返しグループがなくても未分類の個別設定を隠せる", () => {
-  const { individualCount, isHidden } = repeatItemVisibility(
-    [items[1], items[2]],
-    () => false,
-    true,
+test("↻で表示に戻すと、項目と見出しを元の順番で表示できる", () => {
+  const visibility = repeatItemVisibility(items, groupOf, false);
+  assert.deepEqual(
+    items.filter((item) => !visibility.isHidden(item)),
+    items,
   );
-  assert.equal(individualCount, 1);
-  assert.equal(isHidden(items[1]), true);
-  assert.equal(isHidden(items[2]), false);
+  assert.equal(visibility.hiddenSections.size, 0);
 });

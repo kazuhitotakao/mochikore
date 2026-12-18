@@ -40,8 +40,6 @@ export function PublicListContent({
   const sections = list.groups.map((group) => ({
     id: group.id,
     name: group.name,
-    // D-122：コピーするとこの設定になるので、繰り返し利用のグループには印を出す。前回チェックした日は出さない
-    repeat: group.check_mode === "repeat",
     items: list.items.filter((item) => item.group_id === group.id),
   }));
   const unclassified = list.items.filter((item) => item.group_id === null);
@@ -93,7 +91,6 @@ export function PublicListContent({
               {/* D-73：SC-07と同じく、見出しを薄い緑の背景と太字にし、中の持ち物を1段右に下げる */}
               <SectionHeading
                 name={section.name}
-                repeat={section.repeat}
                 items={section.items}
                 className="bg-brand-soft"
                 selection={selection}
@@ -101,7 +98,6 @@ export function PublicListContent({
               <PublicItems
                 items={section.items}
                 indented
-                repeatGroup={section.repeat}
                 selection={selection}
               />
             </section>
@@ -130,14 +126,11 @@ export function PublicListContent({
 
 function SectionHeading({
   name,
-  repeat = false,
   items,
   className,
   selection,
 }: {
   name: string;
-  // D-122：繰り返し利用のグループか
-  repeat?: boolean;
   items: Item[];
   className: string;
   selection?: PublicListSelection;
@@ -147,14 +140,6 @@ function SectionHeading({
       <span className="text-sm font-normal whitespace-nowrap text-muted">
         （{items.length}件）
       </span>
-      {repeat && (
-        <>
-          {/* 行の途中では件数との間を空け、次の行へ折り返したときは左端にそろえる */}{" "}
-          <span className="inline-block align-middle">
-            <RepeatBadge />
-          </span>
-        </>
-      )}
     </>
   );
 
@@ -196,13 +181,11 @@ function SectionHeading({
 function PublicItems({
   items,
   indented,
-  repeatGroup = false,
   selection,
 }: {
   items: Item[];
   // グループの見出しの下に並べるときは、1段右に下げる
   indented: boolean;
-  repeatGroup?: boolean;
   selection?: PublicListSelection;
 }) {
   return (
@@ -211,9 +194,9 @@ function PublicItems({
         const content = (
           <>
             {item.name}
-            {!repeatGroup && item.is_repeating && (
+            {item.is_repeating && (
               <span className="ml-1.5">
-                <RepeatBadge iconOnly />
+                <RepeatBadge />
               </span>
             )}
             <ItemMemo memo={item.memo} />

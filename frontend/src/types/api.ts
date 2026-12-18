@@ -222,6 +222,7 @@ export type SavedGroup = {
   check_mode: GroupCheckMode;
   // D-172：中の項目の名前（保存した順）。グループ整理（SC-09）で保存したもの・今までに保存したものは空
   items: string[];
+  repeating_item_indexes?: number[];
   category: CategorySummary;
 };
 

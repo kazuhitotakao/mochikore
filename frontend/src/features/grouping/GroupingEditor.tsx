@@ -55,7 +55,6 @@ import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type {
-  GroupCheckMode,
   GroupingSaveResult,
   GroupingState,
   PackingListItem,
@@ -197,7 +196,6 @@ function isTouchTap(event: DragEndEvent): boolean {
 const NARROW_UPPER = "max-[359px]:items-end max-[359px]:pb-1";
 
 // D-231：隠している繰り返し利用の丸に入ったときに添える理由（SC-07 の D-195 と同じ文）
-const HIDDEN_REPEAT_NOTE = "繰り返し利用のグループは隠しています。";
 
 function focusItemChip(itemId: number, targetKey: string | null) {
   requestAnimationFrame(() => {
@@ -290,8 +288,7 @@ type Props = {
   initialState: GroupingState;
   // D-95：SC-07 でチェック済みを表示中に開いたときは true。開いたときの表示で、画面の中でも切り替えられる
   includeChecked: boolean;
-  // D-232：SC-07 で見出しの「チェック済みを表示」で出していた繰り返し利用のグループ。ここでは使わず、戻った SC-07 へ渡す
-  shownGroupIds: number[];
+
   // F-35・D-119：共同編集の配信の接続先。設定がなければ null
   realtime: RealtimeConfig | null;
   // D-124：まとめ表示から開いた SC-07 から来たときの、そのまとめ表示のID。戻った SC-07 の「←」で使う
@@ -304,7 +301,7 @@ export function GroupingEditor({
   listId,
   initialState,
   includeChecked,
-  shownGroupIds,
+
   realtime,
   combinedViewId,
 }: Props) {
@@ -423,22 +420,7 @@ export function GroupingEditor({
   });
   // D-95：出さないチェック済みも下書きには残し、今の所属のまま保存する（API-30 は全有効持ち物の所属を受け取る）
   // 切り替えても下書き（所属・丸・名前）は変えないので、隠した後に戻しても動かした所属が残る
-  const repeatKeys = new Set(
-    draft.groups
-      .filter((group) => group.checkMode === "repeat")
-      .map((group) => group.key),
-  );
-  // D-231（利用者が案から選んだ）：SC-07 で繰り返し利用を隠していたら、ここでも同じ状態で始め、
-  // 「←」の行の切り替えで変えられる。チェック済みの表示と同じく、切り替えた分は戻った SC-07 にも残る
-  // （値は SC-07・SC-20 と同じくこの端末に覚える、D-195）。隠した丸も下書きには残し、所属・順番はそのまま保存する（D-95 と同じ）
   const repeatVisibility = useHiddenRepeatGroups(listId);
-  const hidesRepeatGroups = repeatVisibility.hidden && repeatKeys.size > 0;
-  const shownGroups = hidesRepeatGroups
-    ? draft.groups.filter((group) => !repeatKeys.has(group.key))
-    : draft.groups;
-  const allGroupsCollapsed =
-    shownGroups.length > 0 &&
-    shownGroups.every((group) => collapsedGroups.has(group.key));
   // D-180：下書きの全体の順番で並べる。順番にない持ち物（取り込みの途中など）は最後に出す。
   // D-183：足した項目（保存前）も、下書きの順番にある分を同じく並べる
   const itemById = new Map(state.items.map((item) => [item.id, item]));
@@ -450,29 +432,36 @@ export function GroupingEditor({
   // D-186：消した項目（保存前）は、出さない・数えない・所属を送らない
   const deletedIds = new Set(draft.deleted);
   const liveItems = state.items.filter((item) => !deletedIds.has(item.id));
-  const { individualCount: repeatItemCount, isHidden: isRepeatHidden } =
-    repeatItemVisibility(
-      liveItems,
-      (item) => repeatKeys.has(draft.assignment[item.id] ?? ""),
-      repeatVisibility.hidden,
-    );
   const inOrder = new Set(draft.order);
   const orderedItems = [
     ...draft.order.flatMap((id) => itemById.get(id) ?? []),
     ...liveItems.filter((item) => !inOrder.has(item.id)),
   ];
+  const {
+    itemCount: repeatItemCount,
+    isHidden: isRepeatHidden,
+    hiddenSections,
+  } = repeatItemVisibility(
+    orderedItems,
+    (item) => draft.assignment[item.id],
+    repeatVisibility.hidden,
+  );
+  const shownGroups = draft.groups.filter(
+    (group) => !hiddenSections.has(group.key),
+  );
+  const allGroupsCollapsed =
+    shownGroups.length > 0 &&
+    shownGroups.every((group) => collapsedGroups.has(group.key));
   const shownItems = orderedItems.filter(
     (item) => (showChecked || !item.is_checked) && !isRepeatHidden(item),
   );
-  // D-232（利用者が案から選んだ）：繰り返し利用のグループの持ち物も、通常と同じく「チェック済みを表示」で隠す・出し、件数に数える
-  // （SC-07 の見出しごとの切り替えは、ここには置かない）。↻で隠した分は四角から出せないので数えない。
   const checkedCount = liveItems.filter(
     (item) => item.is_checked && !isRepeatHidden(item),
   ).length;
   // SC-09-2・14：「←」の右の表示の切り替え。それぞれ、切り替えるものがあるときだけ出す
   const hasCollapseSwitch = shownGroups.length > 0;
   const hasCheckedSwitch = checkedCount > 0;
-  const hasRepeatToggle = repeatKeys.size > 0 || repeatItemCount > 0;
+  const hasRepeatToggle = repeatItemCount > 0;
   // D-231：アイコンと「すべてたたむ」は1行に並べるが、幅359px以下では収まらない（320px で約20px はみ出した）ので、
   // そのときだけ前と同じくアイコンを上、「すべてたたむ」を下に重ねる（D-73）
   const stackOnNarrow =
@@ -556,7 +545,7 @@ export function GroupingEditor({
 
   // SC-09-5「よく使うグループに保存」：丸の今の名前を、このリストのカテゴリーでその場で保存する（API-40）。
   // 画面を離れるときの下書きの保存は待たない。同じ名前がすでにあれば、既存の候補が返る（D-102）
-  async function saveAsFavorite(name: string, checkMode: GroupCheckMode) {
+  async function saveAsFavorite(name: string) {
     if (savingFavorite) return;
 
     setSavingFavorite(true);
@@ -566,7 +555,7 @@ export function GroupingEditor({
       const saved = await clientApi<SavedGroup>("/saved-groups", {
         method: "POST",
         // D-122：チェックの動きも一緒に覚える
-        body: { name, category_id: categoryId, check_mode: checkMode },
+        body: { name, category_id: categoryId, check_mode: "normal" },
       });
       // D-176：「よく使う項目から追加」（SC-08）で覚えた候補は古くなったので捨てる
       forgetSavedCandidates();
@@ -971,16 +960,12 @@ export function GroupingEditor({
     focusLater(undoButtonId);
   }
 
-  function addGroup(
-    name: string,
-    checkMode: GroupCheckMode,
-    isPrivate: boolean,
-  ) {
+  function addGroup(name: string, isPrivate: boolean) {
     newGroupCount.current += 1;
     const key = `new${newGroupCount.current}`;
     const withGroup: Draft = {
       ...draft,
-      groups: [...draft.groups, { key, id: null, name, checkMode, isPrivate }],
+      groups: [...draft.groups, { key, id: null, name, isPrivate }],
     };
     // D-185：項目を「＋ グループを追加」へ動かして開いたときは、作ったグループへその項目を入れる（グループを作るのと同じ1回の変更）。
     // 名前を決めている間にほかのメンバーが消した項目は入れない
@@ -993,10 +978,6 @@ export function GroupingEditor({
         : null;
     changeDraft(placed?.draft ?? withGroup);
     setNameDialog(null);
-    // D-231：繰り返し利用のグループを隠している間に作った繰り返し利用の丸は、作ってすぐ隠れるので理由を知らせる（SC-07 の D-195 と同じ）
-    if (checkMode === "repeat" && repeatVisibility.hidden) {
-      setNotice(`「${name}」を作りました。${HIDDEN_REPEAT_NOTE}`);
-    }
     if (itemIds.length > 0) {
       // D-112：選んだ項目をまとめて入れたときは、置いた後と同じく印を外す
       if (itemIds.some((id) => selectedIds.has(id))) setSelectedIds(new Set());
@@ -1053,27 +1034,14 @@ export function GroupingEditor({
   }
 
   // SC-09-5：名前とチェックの動き（D-122）を下書きで変える
-  function editGroup(
-    key: string,
-    name: string,
-    checkMode: GroupCheckMode,
-    isPrivate: boolean,
-  ) {
-    // D-231：隠している間に繰り返し利用にした丸は、すぐ隠れるので理由を知らせる（SC-07 の D-194・D-195 と同じ文）
-    const becameHiddenRepeat =
-      checkMode === "repeat" &&
-      repeatVisibility.hidden &&
-      draft.groups.find((group) => group.key === key)?.checkMode !== "repeat";
+  function editGroup(key: string, name: string, isPrivate: boolean) {
     changeDraft({
       ...draft,
       groups: draft.groups.map((group) =>
-        group.key === key ? { ...group, name, checkMode, isPrivate } : group,
+        group.key === key ? { ...group, name, isPrivate } : group,
       ),
     });
     setNameDialog(null);
-    if (becameHiddenRepeat) {
-      setNotice(`「${name}」を繰り返し利用にしました。${HIDDEN_REPEAT_NOTE}`);
-    }
   }
 
   // SC-09-5「削除」：SC-07 と同じく中の項目ごと消す（D-186、利用者の指示）。
@@ -1116,7 +1084,7 @@ export function GroupingEditor({
       router,
       listPagePath(`/lists/${listId}`, {
         showChecked,
-        shownGroupIds,
+
         combinedViewId,
       }),
       "replace",
@@ -1200,15 +1168,13 @@ export function GroupingEditor({
           method: "PUT",
           body: {
             base_revision: state.grouping_revision,
-            groups: draft.groups.map(
-              ({ key, id, name, checkMode, isPrivate }) => ({
-                key,
-                id,
-                name,
-                check_mode: checkMode,
-                is_private: isPrivate,
-              }),
-            ),
+            groups: draft.groups.map(({ key, id, name, isPrivate }) => ({
+              key,
+              id,
+              name,
+              check_mode: "normal",
+              is_private: isPrivate,
+            })),
             // D-186：消した項目は所属・順番に入れず、deleted_item_ids で送る
             assignments: liveItems.map((item) => ({
               item_id: item.id,
@@ -1343,7 +1309,6 @@ export function GroupingEditor({
                   {hasRepeatToggle && (
                     <RepeatGroupsToggle
                       shown={!repeatVisibility.hidden}
-                      groupCount={repeatKeys.size}
                       itemCount={repeatItemCount}
                       disabled={busy || draggingId !== null || hasSelection}
                       className={`shrink-0 ${stackOnNarrow ? NARROW_UPPER : ""}`}
@@ -1436,7 +1401,6 @@ export function GroupingEditor({
                   key={group.key}
                   dropKey={group.key}
                   name={group.name}
-                  checkMode={group.checkMode}
                   isPrivate={group.isPrivate}
                   items={itemsIn(group.key)}
                   collapsed={collapsedGroups.has(group.key)}
@@ -1446,9 +1410,7 @@ export function GroupingEditor({
                     setNameDialog({ mode: "rename", key: group.key })
                   }
                   favoriteDisabled={savingFavorite}
-                  onSaveAsFavorite={() =>
-                    void saveAsFavorite(group.name, group.checkMode)
-                  }
+                  onSaveAsFavorite={() => void saveAsFavorite(group.name)}
                   onDelete={() => deleteGroup(group.key)}
                   selection={selectedIds}
                   onSelectItem={toggleSelected}
@@ -1611,7 +1573,6 @@ export function GroupingEditor({
           title="グループを追加"
           submitLabel="追加"
           initialName=""
-          initialCheckMode="normal"
           // D-236：共同編集中のリストだけ選べる。はじめはみんなで共有（上限に達していれば自分だけ）
           privacy={
             state.is_collaborative
@@ -1629,7 +1590,7 @@ export function GroupingEditor({
               candidates={currentCandidates}
               takenNames={otherNames(null, isPrivate)}
               full={isPrivate ? privateFull : sharedFull}
-              onPick={(name, checkMode) => addGroup(name, checkMode, isPrivate)}
+              onPick={(name) => addGroup(name, isPrivate)}
               onRemoved={removeCandidate}
               onRetry={() => setCandidateLoadCount((count) => count + 1)}
             />
@@ -1666,7 +1627,6 @@ export function GroupingEditor({
           title="グループを編集"
           submitLabel="変更"
           initialName={renaming.name}
-          initialCheckMode={renaming.checkMode}
           // D-236：共同編集を終えた後も、自分だけのグループはみんなで共有に戻せるよう欄を出す。
           // 今の設定の側は上限に関係なく選べる
           privacy={
@@ -1679,8 +1639,8 @@ export function GroupingEditor({
               : undefined
           }
           otherNames={(isPrivate) => otherNames(renaming.key, isPrivate)}
-          onSubmit={(name, checkMode, isPrivate) =>
-            editGroup(renaming.key, name, checkMode, isPrivate)
+          onSubmit={(name, isPrivate) =>
+            editGroup(renaming.key, name, isPrivate)
           }
           onCancel={() => setNameDialog(null)}
         />
@@ -1720,7 +1680,6 @@ type GroupCircleProps = {
   dropKey: string;
   name: string;
   // D-122：繰り返し利用のグループには印を付ける
-  checkMode: GroupCheckMode;
   // D-236：「自分だけ」のグループには、名前の後ろに鍵の印を付ける（SC-07 の見出しと同じ）
   isPrivate: boolean;
   items: PackingListItem[];
@@ -1751,7 +1710,6 @@ type GroupCircleProps = {
 function GroupCircle({
   dropKey,
   name,
-  checkMode,
   isPrivate,
   items,
   collapsed,
@@ -1844,21 +1802,12 @@ function GroupCircle({
               />
             )}
             {isPrivate && <span className="sr-only">（自分だけ）</span>}
-            <span className="sr-only">（名前・グループの種類を変更）</span>
+            <span className="sr-only">（名前を変更）</span>
           </button>
           {/* 件数はSC-07の見出しと同じ控えめな14pxにし、名前と見分けやすくする（D-73、利用者の指示） */}
           <span className="inline-block text-sm font-normal whitespace-nowrap text-muted">
             （{items.length}件）
           </span>
-          {/* D-122：繰り返し利用のグループに印を付ける。設定は名前を押して開く「グループを編集」で変える */}
-          {checkMode === "repeat" && (
-            <>
-              {/* 行の途中では件数との間を空け、次の行へ折り返したときは左端にそろえる */}{" "}
-              <span className="inline-block align-middle">
-                <RepeatBadge />
-              </span>
-            </>
-          )}
         </h2>
         {/* 押せる範囲（44px）は保ったまま上下を余白に重ね、名前と持ち物の間を詰める（D-73、利用者の指示） */}
         <div data-no-drag className="-my-2 -mr-2 flex shrink-0 items-center">
@@ -2292,6 +2241,7 @@ function ItemChip({
           </span>
         )}
         <span className="min-w-0">{item.name}</span>
+        {item.is_repeating && <RepeatBadge />}
       </button>
     </li>
   );

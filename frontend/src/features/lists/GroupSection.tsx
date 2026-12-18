@@ -22,11 +22,10 @@ import {
   validateGroupName,
 } from "@/features/grouping/validation";
 import { clientApi } from "@/lib/api/client";
-import type { GroupCheckMode, PackingListGroup } from "@/types/api";
+import type { PackingListGroup } from "@/types/api";
 import { isNotFound, itemErrorMessage } from "./itemErrors";
 import { ITEM_NAME_FIELD } from "./ItemRow";
 import { sectionId } from "./itemSorting";
-import { ShowCheckedToggle } from "./ShowCheckedToggle";
 import { SwipeDeleteRow, swipeActionsOf } from "./SwipeDeleteRow";
 
 type Props = {
@@ -50,23 +49,13 @@ type Props = {
   // D-109：見出しの名前を押して変える。同じリストのほかのグループ名は、同名の確認（V-14）に使う
   otherGroupNames?: readonly string[];
   onRenamed?: (group: PackingListGroup) => void;
-  // D-122：グループの種類。たたむ矢印の左のボタン（通常は「…」、繰り返し利用はくり返しの矢印）のメニュー（D-166）と
-  // 左スワイプ（D-190）の項目を押すと、ダイアログを開かずにその場で通常と繰り返し利用を切り替える（D-194）
-  checkMode?: GroupCheckMode;
-  onToggleCheckMode?: () => void;
+  onRepeatItems?: () => void;
+  repeatingItems?: boolean;
   // D-236：「自分だけ」のグループ。名前の後ろに鍵の印を出し、同じメニュー・左スワイプでみんなで共有と切り替える。
   // 新しく「自分だけ」にできるのは共同編集中のリストだけ（canMakePrivate）。共有に戻すのはいつでもできる
   isPrivate?: boolean;
   canMakePrivate?: boolean;
   onTogglePrivate?: () => void;
-  // D-232（利用者の指示）：繰り返し利用のグループの見出しの「チェック済みを表示」。このグループのチェック済みだけを隠す・出す。
-  // 通常のグループ・チェック済みがないとき・選ぶ表示の間は渡さない（出さない）
-  checkedToggle?: {
-    id: string;
-    on: boolean;
-    count: number;
-    onToggle: () => void;
-  };
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
   // D-172：同じメニューの「よく使うグループに保存」。名前・グループの種類・中の項目を保存するダイアログ（SC-07-27）を開く
@@ -108,12 +97,11 @@ function SortableGroupSection({
   onSwipeDelete = () => {},
   otherGroupNames = [],
   onRenamed = () => {},
-  checkMode = "normal",
-  onToggleCheckMode = () => {},
+  onRepeatItems,
+  repeatingItems = false,
   isPrivate = false,
   canMakePrivate = false,
   onTogglePrivate = () => {},
-  checkedToggle,
   onConvertToItem = () => {},
   onSaveAsFavorite = () => {},
   collapsed = false,
@@ -235,31 +223,22 @@ function SortableGroupSection({
   // スワイプから開いたときは開き直さない
   function headingActions(backToMenu: () => void): RowMenuItem[] {
     return [
-      // D-194（利用者が案から選んだ）：ダイアログを開かず、押すとすぐ通常と繰り返し利用を切り替える。
-      // 言葉は押した後の種類を示す（繰り返し利用のグループでは「通常」に戻す）
-      checkMode === "repeat"
-        ? {
-            key: "kind",
-            label: "通常に戻す",
-            icon: "repeat-off",
-            swipe: {
-              label: "通常",
-              ariaLabel: `${title}を通常のグループに戻す`,
-              tone: "deep",
-            },
-            onSelect: onToggleCheckMode,
-          }
-        : {
-            key: "kind",
-            label: "繰り返し利用にする",
-            icon: "repeat",
-            swipe: {
-              label: "繰り返し",
-              ariaLabel: `${title}を繰り返し利用にする`,
-              tone: "deep",
-            },
-            onSelect: onToggleCheckMode,
-          },
+      ...(onRepeatItems
+        ? [
+            {
+              key: "repeat-items",
+              label: "全項目に繰り返しを設定",
+              icon: "repeat",
+              disabled: repeatingItems,
+              swipe: {
+                label: "繰り返し",
+                ariaLabel: `${title}の全項目に繰り返しを設定`,
+                tone: "deep",
+              },
+              onSelect: onRepeatItems,
+            } satisfies RowMenuItem,
+          ]
+        : []),
       // D-236：押すとすぐ切り替える（グループの種類と同じ）。言葉は押した後の状態を示す
       ...(isPrivate
         ? [
@@ -427,49 +406,15 @@ function SortableGroupSection({
             </span>
           )}
         </Heading>
-        {/* D-122（利用者の指示）：たたむ矢印の左にボタンを置く。通常のグループは「…」、繰り返し利用のグループは、
-              くり返しの矢印の印にする（色だけでなく形でも見分けられる）。
-              D-166：押すと「グループの種類」と「項目にする」のメニューを出す（D-194 で種類はその場で切り替える）。
-              D-172：3つ目に「よく使うグループに保存」（項目の「よく使う項目に保存」と同じしおりのアイコン）。
-              D-190：指の端末ではボタンを出さず（操作は左スワイプ）、繰り返し利用のグループには同じ印を押せない形で出す。
-              D-232（利用者の指示）：印はリスト名の行の繰り返し利用の切り替え（RepeatGroupsToggle）と同じ形・大きさにし、
-              同じく押せる範囲の右に寄せて、右の四角に隙間なく並べる（指の端末の押せない印も同じ位置） */}
-        {checkMode === "repeat" && (
-          <span
-            aria-hidden="true"
-            className="-mr-2 hidden min-h-11 min-w-11 shrink-0 items-center justify-end pointer-coarse:flex"
-          >
-            <RepeatMark />
-          </span>
-        )}
         <RowMenu
-          label={`${title}の操作（グループの種類は${checkMode === "repeat" ? "繰り返し利用" : "通常"}）`}
+          label={`${title}の操作`}
           open={menuOpen}
           onOpenChange={setMenuOpen}
           className="-mr-2 shrink-0"
-          triggerClassName={
-            checkMode === "repeat"
-              ? "group flex min-h-11 min-w-11 shrink-0 items-center justify-end rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-              : "flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-          }
-          trigger={checkMode === "repeat" ? <RepeatMark /> : undefined}
+          triggerClassName="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted press-soft hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           hideOnTouch
           items={headingActions(() => setMenuOpen(true))}
         />
-        {/* D-232（利用者の指示）：繰り返し利用のグループは、チェックすると通常と同じく隠れる。リスト名の行の
-              「チェック済みを表示」と同じ四角を、くり返しの印の右（たたむ矢印の左）に置き、このグループの
-              チェック済みだけを出す・隠す。リスト名の行（くり返しのアイコン → 四角）と同じ順番にそろえる（利用者の指示）。
-              見出しの中の操作なので h2 の外に置き、名前を押す（名前の編集）・つかむ（並べ替え）とは分ける */}
-        {checkedToggle && (
-          <ShowCheckedToggle
-            id={checkedToggle.id}
-            on={checkedToggle.on}
-            count={checkedToggle.count}
-            groupName={title}
-            className="shrink-0"
-            onToggle={checkedToggle.onToggle}
-          />
-        )}
         {/* D-110（利用者の指示）：名前を押すと名前の編集になるので、たたむ操作は右端の矢印に分ける。
               持ち物の行の「…」と同じ列・大きさ（44px）。開いているときは下向き、たたんだときは右向き */}
         <button
@@ -537,16 +482,5 @@ function GroupCheckbox({
       // D-135・D-153：文字の大きさが「中」「大」のときは、持ち物の行と同じくチェック欄も大きくする
       className="size-5 shrink-0 large:size-6 xlarge:size-7"
     />
-  );
-}
-
-// D-122：繰り返し利用のグループの印（パソコンは「…」の代わりのボタン、指の端末は押せない印、D-190）。
-// D-232（利用者の指示）：リスト名の行の繰り返し利用の切り替え（RepeatGroupsToggle の表示中）と同じ、高さ28pxの角丸と
-// 文字の大きさに合わせた矢印にする。見出しは薄い緑の地なので、見出しの四角の表示中（ShowCheckedToggle）と同じく地は白
-function RepeatMark() {
-  return (
-    <span className="flex h-7 items-center rounded-lg bg-background px-1.5 text-brand-deep transition-colors group-pressed:bg-press-soft group-pressed:duration-0">
-      <Icon name="repeat" className="size-5 large:size-6 xlarge:size-7" />
-    </span>
   );
 }

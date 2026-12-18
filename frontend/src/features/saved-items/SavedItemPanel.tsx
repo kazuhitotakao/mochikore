@@ -680,7 +680,11 @@ function GroupCandidateRow({
 }: GroupCandidateRowProps) {
   const row = useRef<HTMLLIElement>(null);
   const contentId = useId();
-  const { name, items } = savedGroup;
+  const {
+    name,
+    items,
+    repeating_item_indexes: repeatingIndexes = [],
+  } = savedGroup;
   // グループ整理（SC-09）で保存したもの・今までに保存したものは中が空なので、開く操作を出さない
   const expandable = items.length > 0;
 
@@ -695,7 +699,7 @@ function GroupCandidateRow({
     <>
       <span className="max-w-full wrap-break-word">{name}</span>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-        {items.length}件{savedGroup.check_mode === "repeat" && <RepeatBadge />}
+        {items.length}件
       </span>
     </>
   );
@@ -770,6 +774,7 @@ function GroupCandidateRow({
                 <span className="size-1.5 rounded-full bg-brand/60" />
               </span>
               <span className="min-w-0 flex-1 wrap-break-word">{itemName}</span>
+              {repeatingIndexes.includes(index) && <RepeatBadge />}
             </li>
           ))}
         </ul>

@@ -20,6 +20,7 @@ class SavedGroupItem extends Model
     {
         return [
             'sort_order' => 'integer',
+            'is_repeating' => 'boolean',
         ];
     }
 }

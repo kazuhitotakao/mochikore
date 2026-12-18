@@ -4,10 +4,9 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadingRows } from "@/components/LoadingRows";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
-import { RepeatBadge } from "@/features/lists/RepeatBadge";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
-import type { GroupCheckMode, SavedGroup } from "@/types/api";
+import type { SavedGroup } from "@/types/api";
 import { forgetSavedCandidate } from "@/features/saved-items/savedCandidates";
 
 // 読み込んだ候補。null は読み込み中
@@ -20,7 +19,7 @@ type Props = {
   // グループが20件のときは押せない（D-57）
   full: boolean;
   // D-122：候補から足したグループは、覚えたチェックの動きで始まる
-  onPick: (name: string, checkMode: GroupCheckMode) => void;
+  onPick: (name: string) => void;
   onRemoved: (savedGroupId: number) => void;
   onRetry: () => void;
 };
@@ -117,9 +116,7 @@ export function SavedGroupCandidates({
                   {/* 指で押しやすいよう、候補と「削除」は高さ44px以上にする（利用者の指示） */}
                   <button
                     type="button"
-                    onClick={() =>
-                      onPick(savedGroup.name, savedGroup.check_mode)
-                    }
+                    onClick={() => onPick(savedGroup.name)}
                     disabled={taken || full}
                     className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left press disabled:opacity-50"
                   >
@@ -128,7 +125,6 @@ export function SavedGroupCandidates({
                       <span className="max-w-full wrap-break-word">
                         {savedGroup.name}
                       </span>
-                      {savedGroup.check_mode === "repeat" && <RepeatBadge />}
                     </span>
                     {/* 色だけでなく文字でも、追加できない理由を示す */}
                     {taken && (

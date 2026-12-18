@@ -34,6 +34,7 @@ use App\Http\Controllers\RealtimeAuthController;
 use App\Http\Controllers\RegisterController;
 use App\Http\Controllers\ReorderGroupsController;
 use App\Http\Controllers\ReorderPackingListItemsController;
+use App\Http\Controllers\RepeatGroupItemsController;
 use App\Http\Controllers\ResetChecksController;
 use App\Http\Controllers\ResetPasswordController;
 use App\Http\Controllers\RestorePackingListItemController;
@@ -158,6 +159,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/lists/{list}/groups/order', ReorderGroupsController::class)->middleware(NotifyListChange::class);
         Route::patch('/groups/{group}/check', UpdateEmptyGroupCheckController::class)->middleware(NotifyListChange::class);
         Route::patch('/groups/{group}', UpdateGroupController::class)->middleware(NotifyListChange::class);
+        Route::post('/groups/{group}/repeat-items', RepeatGroupItemsController::class)->middleware(NotifyListChange::class);
         // API-76・D-166：グループを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
         Route::post('/groups/{group}/convert-to-item', ConvertGroupToItemController::class)->middleware(NotifyListChange::class);
         // 削除済み（SoftDeletes）の持ち物は見つからず、404 になる

@@ -1,13 +1,12 @@
-import type { GroupCheckMode, GroupingState } from "@/types/api";
+import type { GroupingState } from "@/types/api";
 
-// SC-09 グループ整理の下書き（D-59・D-113）。構成・順番・所属と、グループごとのチェックの動き（D-122）、
+// SC-09 グループ整理の下書き（D-59・D-113）。構成・順番・所属と、
 // 項目の全体の順番（D-180）、消した項目（D-186）を持ち、画面を離れるときにまとめて保存する
 
 export type DraftGroup = {
   key: string;
   id: number | null;
   name: string;
-  checkMode: GroupCheckMode;
   // D-236：「自分だけ」のグループ。ほかのメンバーの下書きには、はじめから入らない
   isPrivate: boolean;
 };
@@ -44,7 +43,6 @@ export function draftFrom(state: GroupingState): Draft {
       key: groupKey(group.id),
       id: group.id,
       name: group.name,
-      checkMode: group.check_mode,
       isPrivate: group.is_private,
     })),
     assignment: Object.fromEntries(
@@ -127,7 +125,7 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
       if (twin) {
         mergedKeys.set(group.key, twin.key);
         takenKeys.add(twin.key);
-        kept.push({ ...twin, checkMode: group.checkMode });
+        kept.push(twin);
       } else {
         kept.push(group);
       }
@@ -139,15 +137,12 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
     if (!theirs) continue;
     const before = baseByKey.get(group.key);
     const renamedByMe = before !== undefined && before.name !== group.name;
-    const modeChangedByMe =
-      before !== undefined && before.checkMode !== group.checkMode;
     const privacyChangedByMe =
       before !== undefined && before.isPrivate !== group.isPrivate;
     takenKeys.add(group.key);
     kept.push({
       ...theirs,
       name: renamedByMe ? group.name : theirs.name,
-      checkMode: modeChangedByMe ? group.checkMode : theirs.checkMode,
       isPrivate: privacyChangedByMe ? group.isPrivate : theirs.isPrivate,
     });
   }
