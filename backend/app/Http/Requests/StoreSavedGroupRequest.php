@@ -40,6 +40,11 @@ class StoreSavedGroupRequest extends FormRequest
             'items' => ['bail', 'sometimes', 'array', 'list', 'max:'.SavedGroup::MAX_ITEMS],
             // V-08：項目名は追加（API-10）と同じ。同じ名前も別の項目として持つ（D-29）
             'items.*' => ['bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
+            'repeating_item_indexes' => ['bail', 'sometimes', 'array', 'list', 'max:'.SavedGroup::MAX_ITEMS],
+            'repeating_item_indexes.*' => [
+                'bail', 'required', 'integer:strict', 'distinct:strict',
+                Rule::in(array_keys((array) $this->input('items', []))),
+            ],
         ];
     }
 
@@ -70,6 +75,9 @@ class StoreSavedGroupRequest extends FormRequest
             'items.*.string' => __('validation.string', $item),
             'items.*.max' => __('validation.max.string', [...$item, 'max' => 100]),
             'items.*.not_regex' => __('validation.not_regex', $item),
+            'repeating_item_indexes.*.integer' => __('validation.saved_group.items'),
+            'repeating_item_indexes.*.in' => __('validation.saved_group.items'),
+            'repeating_item_indexes.*.distinct' => __('validation.saved_group.items'),
             'name.required' => __('validation.saved_group.required'),
             'name.not_in' => __('validation.saved_group.reserved'),
             'check_mode.required' => __('validation.check_mode'),

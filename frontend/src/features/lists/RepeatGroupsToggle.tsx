@@ -3,7 +3,6 @@ import { Icon } from "@/components/Icon";
 type Props = {
   // 繰り返し利用を出しているか
   shown: boolean;
-  groupCount: number;
   itemCount: number;
   // その画面だけの余白の調整
   className?: string;
@@ -14,27 +13,21 @@ type Props = {
 
 /**
  * D-195（利用者が案から選んだ）：リストの内容（SC-07）のリスト名の行と、まとめ表示（SC-20）の各リストの見出しで、
- * 「チェック済みを表示」（ShowCheckedToggle、D-139）の左に置く、繰り返し利用のグループと項目の表示の切り替え。
+ * 「チェック済みを表示」（ShowCheckedToggle、D-139）の左に置く、繰り返し利用の項目の表示の切り替え。
  * 同じ形（高さ28pxの角丸、押せる範囲44px）にし、表示中は薄い緑の地に緑のくり返しの矢印、
  * 隠している間は灰色の斜線を引いた矢印だけを出す（D-194 の「通常に戻す」と同じ）。
- * 読み上げとマウスを乗せたときはグループ・項目の数を伝え、オン・オフは role="switch" で伝える。
+ * 読み上げとマウスを乗せたときは項目の数を伝え、オン・オフは role="switch" で伝える。
  * 画面の表示だけを変え、通信はしない。
  * D-231（利用者が案から選んだ）：項目を整理（SC-09）の「←」の行にも置き、SC-07 と同じ値を切り替える。
  */
 export function RepeatGroupsToggle({
   shown,
-  groupCount,
   itemCount,
   className = "",
   disabled = false,
   onToggle,
 }: Props) {
-  const label =
-    groupCount && itemCount
-      ? `繰り返し利用を表示（グループ${groupCount}個・項目${itemCount}件）`
-      : groupCount
-        ? `繰り返し利用のグループを表示（${groupCount}個）`
-        : `繰り返し利用の項目を表示（${itemCount}件）`;
+  const label = `繰り返し利用の項目を表示（${itemCount}件）`;
   return (
     <button
       type="button"

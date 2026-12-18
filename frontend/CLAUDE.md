@@ -21,7 +21,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 表示の処理の中で更新系APIを呼ばない。SC-04・SC-13は画面を開いた後に呼ぶ。
 - `params`・`searchParams`・`cookies()` は `await` する（Next.js 16で必須）。
 - 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末にキャッシュしない。例外は、開いている間だけメモリに持つもの（Next.js の `staleTimes` の画面、`features/lists/listSnapshot.ts`・`unsavedItems.ts`・`unsavedEdits.ts`・`useOwnListSearch.ts` の最後の検索、`features/saved-items/savedCandidates.ts`。D-148〜D-150・D-176・D-206）と、次の localStorage だけ（画面の作り 1）。
-- localStorage に覚えてよいのは、たたんだグループ・リスト（`features/lists/useCollapsedGroups.ts`）、繰り返し利用のグループ・個別項目を隠すか（`features/lists/useHiddenRepeatGroups.ts`）、まとめ表示の表示方法と比率（`features/combined-views/useCombinedLayout.ts`）、文字の大きさ（`lib/textSize.ts`）、テキストでコピーの形式（`features/lists/TextExportDialog.tsx`）、最後の画面（`lib/lastScreenMemory.ts`）、SC-05 で公開リストの入口を画面の下の帯に出していたか（`lib/publicBar.ts`、D-209）だけ。読み書きは `lib/deviceMemory.ts` を通し、名前などの中身は入れない（画面の作り 1）。
+- localStorage に覚えてよいのは、たたんだグループ・リスト（`features/lists/useCollapsedGroups.ts`）、繰り返し利用の項目を隠すか（`features/lists/useHiddenRepeatGroups.ts`）、まとめ表示の表示方法と比率（`features/combined-views/useCombinedLayout.ts`）、文字の大きさ（`lib/textSize.ts`）、テキストでコピーの形式（`features/lists/TextExportDialog.tsx`）、最後の画面（`lib/lastScreenMemory.ts`）、SC-05 で公開リストの入口を画面の下の帯に出していたか（`lib/publicBar.ts`、D-209）だけ。読み書きは `lib/deviceMemory.ts` を通し、名前などの中身は入れない（画面の作り 1）。
 - SC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。SC-07 の持ち物の削除は押した時点で確定し、画面から戻す操作（「削除した持ち物」・API-25）は使わない（D-140）。SC-09 の削除は下書きで、「←」で保存する（D-186）。
 - SC-09 の下書きの形と、共同編集でほかのメンバーの変更を取り込む処理は `features/grouping/draft.ts` にまとめる。409 の後も自動では送り直さない（D-59・D-119、画面の作り 14）。
 - 認証が必要な画面へのリンク（`AppLink`）は `prefetch={false}` にする（D-36。先読みで期限を延ばさない）。例外は行き先に `loading.tsx` があるリンク（一覧のリスト・まとめ表示のカード、まとめ表示のリスト名）で、先読みは骨組みまでになり、ページの読み込み（Laravel への送信・期限の延長）は押してから行う（確かめた、D-148）。`loading.tsx` を外すときは `prefetch={false}` に戻す。長押しのプレビュー（SC-05-14）のリンクだけは `prefetch={true}` で画面全体を先に読み（長押しは利用者の操作なので期限を延ばしてよい）、その画面を開いたら `lib/pageReuse.ts` の `rememberPrefetched` で使い回しと同じく裏で読み直す（D-235）。
@@ -90,11 +90,11 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 行の「…」は `components/RowMenu`、指の端末の左スワイプは `features/lists/SwipeDeleteRow`（ボタンは `swipeActionsOf` で「…」と同じ項目から作る）。SC-07・SC-20 とまとめて追加のプレビューで共有し、片方だけ作り直さない（D-168・D-190、画面の作り 7・13）。
 - 項目を動かす先の判定は `itemSorting.ts` の `detectItemTarget`（SC-07 とプレビューで共通、画面の作り 12）。グループは「…」・左スワイプの「グループにする」で作り、項目を重ねてグループにする動きは作らない（D-215）。
 - 項目の名前の欄は `ItemNameField`（1行の `input` にしない）、メモの欄は `MemoField`（D-141・D-142、画面の作り 8）。
-- チェック・名前とメモの編集・1件の削除・グループの種類の保存は、`features/lists/itemSaveQueue.ts` の `enqueueItemSave` で押した順に1つずつ送る（D-146・D-150・D-194、画面の作り 8）。
+- チェック・名前とメモの編集・1件の削除・繰り返し利用の保存は、`features/lists/itemSaveQueue.ts` の `enqueueItemSave` で押した順に1つずつ送る（D-146・D-150・D-194、画面の作り 8）。
 - 「←」の行は `components/PinnedTopRow.tsx`、「←」と見出しだけの画面は `components/PageTopRow.tsx` で作る（D-154・D-193、画面の作り 10）。
 - 押すと開いて1つだけ選ぶ小さなメニュー（並び順・カテゴリー）は `features/lists/ChoiceMenu`、SC-05・SC-21 の検索は `useOwnListSearch` と `OwnListSearchBar` で作る（D-206・D-210、画面の作り 15）。
 - 画面の下に固定した帯を、指の端末で入力中に隠す判定は `lib/useTypingOnTouch.ts`（SC-05・SC-07、D-134・D-209）。
-- チェック済み・繰り返し利用の表示の切り替えは `features/lists/ShowCheckedToggle`・`RepeatGroupsToggle` のアイコン（SC-07・SC-09・SC-20 で共有、D-139・D-195・D-231）。繰り返し利用のグループの見出しの、そのグループだけの切り替えも `ShowCheckedToggle`（`groupName` を渡す、D-232）。繰り返し利用のグループと個別項目を隠すかは `useHiddenRepeatGroups` の同じ値を読み書きする。
+- チェック済み・繰り返し利用の表示の切り替えは `features/lists/ShowCheckedToggle`・`RepeatGroupsToggle` のアイコン（SC-07・SC-09・SC-20 で共有、D-139・D-195・D-231）。繰り返し利用の項目を隠すかは `useHiddenRepeatGroups` の同じ値を読み書きする。
 - 「…」から開いたダイアログを閉じたら、開いた元の「…」へ戻す（`reopenMenu`・`components/menuFocus.ts` の `focusReopenedMenu`、D-189、画面の作り 13）。操作を終えて「…」のボタンへカーソルを戻すときは `focusMenuButton` を使い、`focus()` を直接呼ばない（指・マウスでは移さない）。
 - 公開リスト詳細（SC-11）で自分の公開リストを削除した結果は、戻った先の画面で出す（`features/lists/carriedNotice.ts`。SC-07・SC-10・SC-21 が最初の値として読む、D-230、画面の作り 16）。
 

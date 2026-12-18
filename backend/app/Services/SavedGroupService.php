@@ -21,10 +21,11 @@ class SavedGroupService
      * 新しく作ったものは wasRecentlyCreated が true になり、応答は201、既存なら200になる。
      *
      * @param  list<string>|null  $itemNames
+     * @param  list<int>  $repeatingItemIndexes
      */
-    public function save(User $user, string $name, int $categoryId, GroupCheckMode $checkMode, ?array $itemNames = null): SavedGroup
+    public function save(User $user, string $name, int $categoryId, GroupCheckMode $checkMode, ?array $itemNames = null, array $repeatingItemIndexes = []): SavedGroup
     {
-        return DB::transaction(function () use ($user, $name, $categoryId, $checkMode, $itemNames) {
+        return DB::transaction(function () use ($user, $name, $categoryId, $checkMode, $itemNames, $repeatingItemIndexes) {
             // C-05：99件の人が同時に2件送っても101件にならないよう、本人の行をロックしてから数える。
             // 同じ候補の中の項目を同時に置き換えても、混ざらずにどちらか一方になる
             User::whereKey($user->id)->lockForUpdate()->first();
@@ -62,6 +63,7 @@ class SavedGroupService
                         'saved_group_id' => $savedGroup->id,
                         'name' => $itemName,
                         'sort_order' => $index,
+                        'is_repeating' => $checkMode === GroupCheckMode::Repeat || in_array($index, $repeatingItemIndexes, true),
                     ],
                     $itemNames,
                     array_keys($itemNames),

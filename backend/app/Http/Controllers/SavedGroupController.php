@@ -45,6 +45,7 @@ class SavedGroupController extends Controller
             $request->validated('category_id'),
             GroupCheckMode::from($request->validated('check_mode')),
             $request->validated('items'),
+            $request->validated('repeating_item_indexes', []),
         );
 
         return new SavedGroupResource($savedGroup->load(['category', 'items']));

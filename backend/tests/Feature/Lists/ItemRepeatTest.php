@@ -5,11 +5,97 @@ namespace Tests\Feature\Lists;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
+use App\Models\SavedGroup;
 use App\Models\User;
 use App\Services\ListChangeNotifier;
 
 class ItemRepeatTest extends ListApiTestCase
 {
+    public function test_グループの全項目を一度に繰り返し利用にし、あとから足す項目には設定しない(): void
+    {
+        $date = now()->subDay()->startOfSecond();
+        $list = PackingList::factory()->create(['grouping_revision' => 4, 'updated_at' => $date]);
+        $group = PackingListGroup::factory()->for($list)->create();
+        $checked = PackingListItem::factory()->for($list)->for($group, 'group')->create([
+            'is_checked' => true, 'last_checked_at' => $date,
+        ]);
+        $other = PackingListItem::factory()->for($list)->create();
+        $deleted = PackingListItem::factory()->for($list)->for($group, 'group')->create();
+        $deleted->delete();
+        $member = User::factory()->create();
+        $list->members()->create(['user_id' => $member->id]);
+        $this->mock(ListChangeNotifier::class, fn ($mock) => $mock->shouldReceive('notify')->once()->with($list->id, null));
+
+        $url = "/api/groups/{$group->id}/repeat-items";
+        $this->actingAsUser($member)->postJson($url, ['item_ids' => [$other->id]])->assertUnprocessable();
+        $this->postJson($url)->assertOk()->assertExactJson(['data' => ['item_ids' => [$checked->id]]]);
+        $this->postJson($url)->assertOk();
+
+        $this->assertTrue($checked->refresh()->is_repeating);
+        $this->assertTrue($checked->is_checked);
+        $this->assertTrue($date->equalTo($checked->last_checked_at));
+        $this->assertFalse($other->refresh()->is_repeating);
+        $this->assertFalse($deleted->refresh()->is_repeating);
+        $this->assertSame(4, $list->refresh()->grouping_revision);
+        $this->assertTrue($date->equalTo($list->updated_at));
+        $this->assertSame('normal', $group->refresh()->check_mode->value);
+
+        $newItem = PackingListItem::factory()->for($list)->for($group, 'group')->create();
+        $this->assertFalse($newItem->refresh()->is_repeating);
+        $checked->group_id = null;
+        $checked->save();
+        $this->assertNull($checked->refresh()->group_id);
+        $this->assertTrue($checked->refresh()->is_repeating);
+    }
+
+    public function test_自分だけのグループの一括設定は本人だけができ、共有メンバーへ配信しない(): void
+    {
+        $list = PackingList::factory()->create();
+        $member = User::factory()->create();
+        $list->members()->create(['user_id' => $member->id]);
+        $group = PackingListGroup::factory()->for($list)->create(['private_user_id' => $member->id]);
+        $item = PackingListItem::factory()->for($list)->for($group, 'group')->create();
+        $url = "/api/groups/{$group->id}/repeat-items";
+        $this->mock(ListChangeNotifier::class, fn ($mock) => $mock->shouldNotReceive('notify'));
+
+        $this->actingAsUser($list->user)->postJson($url)->assertNotFound();
+        $this->app['auth']->forgetGuards();
+        $this->actingAsUser($member)->postJson($url)->assertOk()->assertJsonPath('data.item_ids', [$item->id]);
+        $this->assertTrue($item->refresh()->is_repeating);
+    }
+
+    public function test_既存グループの繰り返し利用を復元用の項目や公開内容と保存候補にも引き継ぐ(): void
+    {
+        $list = PackingList::factory()->create();
+        $date = now()->subDays(2)->startOfSecond();
+        $group = PackingListGroup::factory()->for($list)->create(['check_mode' => 'repeat']);
+        $item = PackingListItem::factory()->for($list)->for($group, 'group')->create([
+            'is_checked' => true, 'last_checked_at' => $date,
+        ]);
+        $deleted = PackingListItem::factory()->for($list)->for($group, 'group')->create();
+        $deleted->delete();
+        $normal = PackingListItem::factory()->for($list)->create();
+        $saved = SavedGroup::factory()->for($list->user)->create(['check_mode' => 'repeat']);
+        $saved->items()->create(['name' => '着替え', 'sort_order' => 0]);
+        $this->publish($list);
+
+        $migration = require database_path('migrations/2026_12_18_204759_move_group_repetition_to_items.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertTrue($item->refresh()->is_repeating);
+        $this->assertTrue($item->is_checked);
+        $this->assertTrue($date->equalTo($item->last_checked_at));
+        $this->assertTrue($deleted->refresh()->is_repeating);
+        $this->assertFalse($normal->refresh()->is_repeating);
+        $this->assertSame('normal', $group->refresh()->check_mode->value);
+        $this->assertTrue($saved->items()->sole()->is_repeating);
+        $this->assertSame('normal', $saved->refresh()->check_mode->value);
+        $this->getJson('/api/public/lists/'.$this->publicId($list))->assertOk()
+            ->assertJsonPath('data.groups.0.check_mode', 'normal')
+            ->assertJsonPath('data.items.0.is_repeating', true);
+    }
+
     public function test_共同編集の人が項目の設定だけを変え、前回のチェック日を保持できる(): void
     {
         $list = PackingList::factory()->create();

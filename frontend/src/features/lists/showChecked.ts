@@ -7,19 +7,3 @@ export const SHOW_CHECKED_PARAM = "show_checked";
 export function isShowChecked(value: string | string[] | undefined): boolean {
   return value === "1";
 }
-
-// D-232（利用者が案から選んだ）：繰り返し利用のグループの見出しの「チェック済みを表示」で出しているグループ。
-// リスト名の行の「チェック済みを表示」と同じく、SC-06・SC-09 へ行って戻ったときだけ引き継ぎ、開き直すと隠して始める。
-// グループのIDを「-」でつなぐ（公開ページの戻り先の形 publicSearch.ts に合わせ、「,」「%」を使わない）
-export const SHOWN_GROUPS_PARAM = "shown_groups";
-
-export function shownGroupIdsFrom(
-  value: string | string[] | undefined,
-): number[] {
-  if (typeof value !== "string" || !/^[1-9][0-9]*(-[1-9][0-9]*)*$/.test(value))
-    return [];
-  return value
-    .split("-")
-    .map(Number)
-    .filter((id) => Number.isSafeInteger(id));
-}

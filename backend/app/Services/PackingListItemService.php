@@ -26,6 +26,21 @@ class PackingListItemService
         private PrivateGroupService $privateGroups,
     ) {}
 
+    /** @return array{item_ids: list<int>, private: bool, changed: bool} */
+    public function repeatGroupItems(User $user, PackingListGroup $group): array
+    {
+        return DB::transaction(function () use ($user, $group) {
+            // 項目の移動と同じロックを取り、その時点で見えるグループの中身だけを対象にする。
+            $list = PackingList::whereKey($group->packing_list_id)->accessibleBy($user)->lockForUpdate()->firstOrFail();
+            $target = $list->groups()->visibleTo($user)->whereKey($group->id)->firstOrFail();
+            $items = $list->items()->where('group_id', $target->id);
+            $ids = $items->pluck('id')->all();
+            $changed = $items->where('is_repeating', false)->toBase()->update(['is_repeating' => true]);
+
+            return ['item_ids' => $ids, 'private' => $target->isPrivate(), 'changed' => $changed > 0];
+        });
+    }
+
     /**
      * API-10 持ち物の追加。D-241：位置が指定されたときだけ同じグループ内へ挿入する。
      *
@@ -407,7 +422,11 @@ class PackingListItemService
             'name' => $savedGroups[$id]->name,
             'check_mode' => $savedGroups[$id]->check_mode,
             'items' => $savedGroups[$id]->items
-                ->map(fn (SavedGroupItem $item) => ['name' => $item->name, 'is_checked' => false])
+                ->map(fn (SavedGroupItem $item) => [
+                    'name' => $item->name,
+                    'is_checked' => false,
+                    'is_repeating' => $item->is_repeating || $savedGroups[$id]->check_mode === GroupCheckMode::Repeat,
+                ])
                 ->all(),
         ], $savedGroupIds);
 
@@ -516,6 +535,7 @@ class PackingListItemService
                 'name' => $item['name'],
                 'sort_order' => $nextSortOrder++,
                 'is_checked' => $checked,
+                'is_repeating' => $item['is_repeating'] ?? false,
                 // D-122・D-130：チェック済みで入れる項目は、今チェックしたものとして日時と人を記録する（前回の値はない）
                 'last_checked_at' => $checked ? $now : null,
                 'checked_by' => $checked ? $user->id : null,

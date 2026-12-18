@@ -16,7 +16,7 @@ import {
 import { validateCategory } from "@/features/lists/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
-import type { Category, GroupCheckMode, SavedGroup } from "@/types/api";
+import type { Category, PackingListItem, SavedGroup } from "@/types/api";
 import { forgetSavedCandidates } from "./savedCandidates";
 
 // 画面の上からの並び。Laravel の errors の項目名と同じにして、最初のエラーへカーソルを移す（C-04）
@@ -29,9 +29,9 @@ const TOO_MANY_ITEMS_MESSAGE =
 
 type Props = {
   // 保存するグループ。名前の初期値と、覚えるグループの種類（D-122）
-  group: { id: number; name: string; check_mode: GroupCheckMode };
+  group: { name: string };
   // 中の項目の名前（保存した順。隠れているチェック済みも含む、D-172）
-  itemNames: string[];
+  items: Pick<PackingListItem, "name" | "is_repeating">[];
   categories: Category[];
   // カテゴリーの初期値はこのリストのカテゴリー（SC-07-17 と同じ）
   defaultCategoryId: number;
@@ -44,7 +44,7 @@ type Props = {
 // 開くたびに作り直すので、親は開いている間だけ表示する
 export function SaveGroupDialog({
   group,
-  itemNames,
+  items,
   categories,
   defaultCategoryId,
   onClose,
@@ -84,7 +84,7 @@ export function SaveGroupDialog({
       return;
     }
     // 入力欄では直せないので、フォームの上に出す
-    if (itemNames.length > MAX_SAVED_GROUP_ITEMS) {
+    if (items.length > MAX_SAVED_GROUP_ITEMS) {
       setFormError(TOO_MANY_ITEMS_MESSAGE);
       return;
     }
@@ -98,8 +98,11 @@ export function SaveGroupDialog({
         body: {
           name,
           category_id: categoryId,
-          check_mode: group.check_mode,
-          items: itemNames,
+          check_mode: "normal",
+          items: items.map((item) => item.name),
+          repeating_item_indexes: items.flatMap((item, index) =>
+            item.is_repeating ? [index] : [],
+          ),
         },
       });
       // D-176：「よく使う項目から追加」で覚えた候補は古くなったので捨てる

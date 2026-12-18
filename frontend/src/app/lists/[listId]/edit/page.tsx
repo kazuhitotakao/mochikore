@@ -11,7 +11,7 @@ import {
   combinedViewIdOf,
   listPagePath,
 } from "@/features/combined-views/returnPath";
-import { isShowChecked, shownGroupIdsFrom } from "@/features/lists/showChecked";
+import { isShowChecked } from "@/features/lists/showChecked";
 import { serverApi } from "@/lib/api/server";
 import type { Category, PackingListDetail } from "@/types/api";
 
@@ -52,7 +52,7 @@ export default async function EditListPage(
     ? "/lists"
     : listPagePath(`/lists/${list.id}`, {
         showChecked: isShowChecked(searchParams.show_checked),
-        shownGroupIds: shownGroupIdsFrom(searchParams.shown_groups),
+
         combinedViewId: combinedViewIdOf(searchParams),
       });
 

@@ -46,7 +46,7 @@ Codex用のルートの `AGENTS.md` も同じ内容。片方を直したら、�
 | 招待リンク | `packing_lists.invite_token`。共同編集に誘うリンク。見せるだけの限定公開のリンク（`share_token`、D-114）とは別 |
 | 表示名 | `users.display_name`。会員登録で必ず入れる（D-127）。共同編集のメンバーと、本人が表示名の公開を選んだ一般公開のリストに表示する（D-32） |
 | まとめ表示 | `combined_views` / `CombinedView`、並べるリストは `combined_view_lists`。複数のリストを1つの画面に並べる本人だけのもの。持ち物は写さず、共同編集のメンバーにも見せない（D-124） |
-| グループの種類（D-166 で「チェックの動き」から変えた） | `packing_list_groups.check_mode`。`normal`＝通常（チェックしたら隠す）、`repeat`＝繰り返し利用（チェック済みを隠しているときは、全項目チェック済みのグループは見出しごと隠れる。再表示するとチェック済みをグループの下に並べ、前回チェックした日 `packing_list_items.last_checked_at` を出す。チェックは自動では外れず、利用者が外す。D-101・D-122・D-232） |
+| 繰り返し利用 | `packing_list_items.is_repeating`。項目1件ずつ設定し、グループの見出しから中の項目を一括でオンにできる。チェックは手で外し、前回の日付は `last_checked_at` を使う。上部の ↻ で全項目が隠れるグループは見出しも隠れ、空のグループは表示する。旧グループ設定は項目へ移行する（D-243） |
 | 写真 | `user_avatars` / `UserAvatar`。本人の写真1枚（D-128）。ブラウザで256px四方のJPEGに作り直し、data URLの文字で送る・返す。本人と共同編集のメンバーにだけ見せ、公開リストには出さない |
 | 公開内容 | `public_lists` / `PublicList`（グループは `public_list_groups`、項目は `public_list_items`）。公開した時点の写しと公開専用のIDを持つ。元のリストを編集・削除しても残り、公開した本人が別に削除できる。退会時は残すか削除するかを選ぶ（D-196）。限定公開のリンクは元のリストを見せる |
 | いいね・コピーした人 | `public_list_likes` / `PublicListLike`、`public_list_copies` / `PublicListCopy`。公開内容ごとに1人1行。コピーした人は一度でもコピーした人で、コピーを消しても減らない。誰がしたかは見せない（D-203） |

@@ -66,6 +66,20 @@ class StoreSavedGroupTest extends ListApiTestCase
         $this->assertSame(1, SavedGroup::count());
     }
 
+    public function test_同じ名前の項目も保存順の位置で繰り返し利用を覚える(): void
+    {
+        $body = ['name' => '買い物', 'category_id' => $this->categoryId('買い物'), 'items' => ['牛乳', '牛乳']];
+
+        $this->save($body + ['repeating_item_indexes' => [1]])->assertCreated()
+            ->assertJsonPath('data.repeating_item_indexes', [1]);
+
+        foreach ([[2], [1, 1], ['1'], [null]] as $invalid) {
+            $this->save($body + ['repeating_item_indexes' => $invalid])->assertUnprocessable();
+        }
+        $this->actingAsUser($this->user)->getJson('/api/saved-groups')->assertOk()
+            ->assertJsonPath('data.0.repeating_item_indexes', [1]);
+    }
+
     public function test_チェックの動きも一緒に覚える(): void
     {
         // D-122：候補から足したグループは、覚えた設定で始まる

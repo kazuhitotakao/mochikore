@@ -137,6 +137,7 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   // API-75・76：項目をグループにする・グループを項目にする（D-166）
   { method: "POST", path: /^\/items\/\d+\/convert-to-group$/ },
   { method: "POST", path: /^\/groups\/\d+\/convert-to-item$/ },
+  { method: "POST", path: /^\/groups\/\d+\/repeat-items$/ },
 ];
 
 export function isAllowedRoute(method: string, path: string): boolean {

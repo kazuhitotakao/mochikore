@@ -44,8 +44,7 @@ type Props = {
   listTitle: string;
   // D-94：チェック済みを表示しているか。SC-06・SC-09 へ移るときに表示を引き継ぐのに使う
   showChecked: boolean;
-  // D-232：見出しの「チェック済みを表示」で出している繰り返し利用のグループ。同じく SC-06・公開ページへ移るときに引き継ぐ
-  shownGroupIds: number[];
+
   onChecksReset: () => void;
   // 非表示・たたんだグループの中も含む、チェック済みの持ち物（SC-07、利用者の指示）
   checkedItemIds: number[];
@@ -128,7 +127,7 @@ export function ListMenu({
   listId,
   listTitle,
   showChecked,
-  shownGroupIds,
+
   onChecksReset,
   checkedItemIds,
   onCheckedItemsDeleted,
@@ -269,7 +268,7 @@ export function ListMenu({
   // グループ整理（SC-09）は、「…」の左の「項目を整理」から同じ形で開く（D-184）
   const editHref = listPagePath(`/lists/${listId}/edit`, {
     showChecked,
-    shownGroupIds,
+
     combinedViewId,
   });
   // D-136（利用者の指示）：公開ページ（SC-11）の「←」で公開リスト一覧ではなくこのリストへ戻れるよう、戻り先を渡す。
@@ -281,7 +280,7 @@ export function ListMenu({
           publicListId,
           listPagePath(`/lists/${listId}`, {
             showChecked,
-            shownGroupIds,
+
             combinedViewId,
           }),
         );
