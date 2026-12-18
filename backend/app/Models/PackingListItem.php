@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 /**
  * 持ち物。D-35：削除は一時削除にして、同じ内容画面の間は同じidのまま戻せるようにする。
  */
-#[Fillable(['name', 'memo', 'is_checked', 'sort_order'])]
+#[Fillable(['name', 'memo', 'is_checked', 'is_repeating', 'sort_order'])]
 class PackingListItem extends Model
 {
     /** @use HasFactory<PackingListItemFactory> */
@@ -48,6 +48,7 @@ class PackingListItem extends Model
     {
         return [
             'is_checked' => 'boolean',
+            'is_repeating' => 'boolean',
             // D-122：最後にチェックを付けた日時と、その1つ前。Fillable には入れず、チェックの処理だけが変える
             'last_checked_at' => 'datetime',
             'previous_checked_at' => 'datetime',

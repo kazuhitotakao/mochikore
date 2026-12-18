@@ -319,6 +319,9 @@ export function ListDetail({
     () => (reused && lastSeenList(snapshotAt)) || list,
   );
   const [items, setItems] = useState(initial.items);
+  const [savingRepeatItems, setSavingRepeatItems] = useState<
+    ReadonlySet<number>
+  >(new Set());
   // D-98：グループの順番は見出しを動かして変えるので、画面の状態として持つ
   const [groups, setGroups] = useState(initial.groups);
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
@@ -517,6 +520,7 @@ export function ListDetail({
       draggingGroup ||
       reordering ||
       groupChecking !== undefined ||
+      savingRepeatItems.size > 0 ||
       bulkDeleting ||
       publication.sending,
     onSynced: applyRemoteList,
@@ -548,8 +552,7 @@ export function ListDetail({
     cancelHide: cancelSink,
   } = useDelayedHide(handleSinkDelayEnd);
 
-  // D-122・D-232：繰り返し利用のグループでは、チェック済みを表示すると前回チェックした日も出す。
-  // グループに入っていない持ち物は、いつも通常
+  // D-122・D-232：並べ方とグループごとの表示切り替えには、グループ自身の設定を使う。
   const repeatGroupIds = new Set(
     groups
       .filter((group) => group.check_mode === "repeat")
@@ -648,20 +651,23 @@ export function ListDetail({
   const draggingItem = items.find((item) => item.id === draggingItemId);
   // 「よく使うグループに保存」の対象。ほかのメンバーがグループを消したら、ダイアログも出さない
   const savingGroup = groups.find((group) => group.id === savingGroupId);
-  // D-122：「チェック済みを削除」は通常・未分類の項目だけを対象にする。
-  const checkedItemIds = items
-    .filter((item) => item.is_checked && !isRepeatGroup(item.group_id))
+  // 繰り返し利用の項目は四角で再表示できるようにし、まとめて削除する件数からは外す。
+  const checkedOutsideRepeatGroups = items.filter(
+    (item) => item.is_checked && !isRepeatGroup(item.group_id),
+  );
+  const checkedItemIds = checkedOutsideRepeatGroups
+    .filter((item) => !item.is_repeating)
     .map((item) => item.id);
   // D-132・D-139：通常の空グループは再表示できるようにし、項目の件数には含めない。
-  const hasNormalChecked =
-    checkedItemIds.length > 0 ||
+  const hasCheckedOutsideRepeatGroups =
+    checkedOutsideRepeatGroups.length > 0 ||
     groups.some(
       (group) =>
         group.is_checked &&
         group.check_mode !== "repeat" &&
         !items.some((item) => item.group_id === group.id),
     );
-  if (showChecked && !hasNormalChecked) setShowChecked(false);
+  if (showChecked && !hasCheckedOutsideRepeatGroups) setShowChecked(false);
   // D-232：繰り返し利用のグループごとのチェック済みの件数（見出しの「チェック済みを表示（n件）」）。
   // 出しているグループのチェックが全部外れた・通常に戻した・消えたら、リスト名の行の切り替え（D-139）と同じく、
   // 出すのをやめる（次にチェックしたときは隠れる）
@@ -689,10 +695,10 @@ export function ListDetail({
     ? []
     : [...repeatCheckedCounts.keys()];
   const hasCheckedToShow =
-    hasNormalChecked || visibleCheckedRepeatIds.length > 0;
+    hasCheckedOutsideRepeatGroups || visibleCheckedRepeatIds.length > 0;
   const allCheckedShown =
     hasCheckedToShow &&
-    (!hasNormalChecked || showChecked) &&
+    (!hasCheckedOutsideRepeatGroups || showChecked) &&
     visibleCheckedRepeatIds.every((id) => shownRepeatGroupIds.has(id));
   // D-101・D-232：最後の項目が隠れたら、繰り返し利用でも見出しごと隠す。最後のチェックの猶予は visibleItems で保つ。
   const sectionsWithItems = new Set(items.map((item) => item.group_id));
@@ -1537,6 +1543,47 @@ export function ListDetail({
     });
   }
 
+  function handleToggleItemRepeat(item: PackingListItem) {
+    if (savingRepeatItems.has(item.id)) return;
+    const before = Boolean(item.is_repeating);
+    const next = !before;
+    const showRepeat = (value: boolean) =>
+      setItems((current) =>
+        current.map((candidate) =>
+          candidate.id === item.id
+            ? { ...candidate, is_repeating: value }
+            : candidate,
+        ),
+      );
+
+    setGroupCheckError(null);
+    setSavingRepeatItems((current) => new Set(current).add(item.id));
+    showRepeat(next);
+    // D-146・D-194：チェックやグループの変更と同じ順に送り、失敗したら設定だけを戻す。
+    enqueueItemSave(list.id, async () => {
+      try {
+        await clientApi<PackingListItem>(`/items/${item.id}`, {
+          method: "PATCH",
+          body: { is_repeating: next },
+        });
+        setNotice(
+          checkModeChangedNotice(item.name, next ? "repeat" : "normal", false),
+        );
+      } catch (failure) {
+        showRepeat(before);
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) router.refresh();
+        else setGroupCheckError(checkModeErrorMessage(failure));
+      } finally {
+        setSavingRepeatItems((current) => {
+          const remaining = new Set(current);
+          remaining.delete(item.id);
+          return remaining;
+        });
+      }
+    });
+  }
+
   // まだ送っていないグループの種類の変更。送る前に押し直したら、送る値だけを変える（チェックの pendingItemChecks と同じ）
   const pendingCheckModes = useRef(
     new Map<number, { wanted: GroupCheckMode; before: GroupCheckMode }>(),
@@ -1747,12 +1794,15 @@ export function ListDetail({
             <ItemRow
               key={item.id}
               item={item}
-              // D-122：繰り返し利用のグループだけ、前回チェックした日を出す
               lastChecked={
-                isRepeatGroup(item.group_id)
+                item.is_repeating || isRepeatGroup(groupId)
                   ? lastChecked(item.last_checked_at, today)
                   : null
               }
+              onToggleRepeat={
+                isRepeatGroup(groupId) ? undefined : handleToggleItemRepeat
+              }
+              savingRepeat={savingRepeatItems.has(item.id)}
               unsavedEdit={unsavedChanges.edits.get(item.id)}
               deleteError={unsavedChanges.deleteErrors.get(item.id) ?? null}
               onToggleCheck={handleToggleCheck}
@@ -2346,7 +2396,7 @@ export function ListDetail({
     if (selecting || !hasCheckedToShow) return null;
     const count = visibleCheckedRepeatIds.reduce(
       (total, id) => total + (repeatCheckedCounts.get(id) ?? 0),
-      checkedItemIds.length,
+      checkedOutsideRepeatGroups.length,
     );
     return (
       <ShowCheckedToggle
@@ -2355,7 +2405,7 @@ export function ListDetail({
         count={count}
         className={className}
         onToggle={() => {
-          setShowChecked(hasNormalChecked && !allCheckedShown);
+          setShowChecked(hasCheckedOutsideRepeatGroups && !allCheckedShown);
           if (!hidesRepeatGroups) {
             setShownRepeatGroupIds(
               new Set(allCheckedShown ? [] : visibleCheckedRepeatIds),
@@ -2584,7 +2634,7 @@ export function ListDetail({
                   <div className="flex items-start">
                     <OrganizeItemsLink
                       href={listPagePath(`/lists/${list.id}/grouping`, {
-                        showChecked: hasNormalChecked
+                        showChecked: hasCheckedOutsideRepeatGroups
                           ? showChecked
                           : allCheckedShown,
                         shownGroupIds: [...shownRepeatGroupIds],
@@ -3136,7 +3186,10 @@ function privacyErrorMessage(error: unknown): string {
 function checkModeErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
     return (
-      error.errors.check_mode?.[0] ?? error.errors._form?.[0] ?? error.message
+      error.errors.check_mode?.[0] ??
+      error.errors.is_repeating?.[0] ??
+      error.errors._form?.[0] ??
+      error.message
     );
   }
   return NETWORK_ERROR_MESSAGE;

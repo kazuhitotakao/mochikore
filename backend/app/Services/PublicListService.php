@@ -197,7 +197,7 @@ class PublicListService
         }
 
         // 持ち物は最大2,000件（D-97）なので、まとめて入れる
-        $items = $list->items()->shared()->orderBy('sort_order')->orderBy('id')->get(['name', 'memo', 'group_id', 'sort_order']);
+        $items = $list->items()->shared()->orderBy('sort_order')->orderBy('id')->get(['name', 'memo', 'group_id', 'sort_order', 'is_repeating']);
         foreach ($items->chunk(500) as $chunk) {
             $public->items()->insert($chunk->map(fn ($item) => [
                 'public_list_id' => $public->id,
@@ -206,6 +206,7 @@ class PublicListService
                 // D-141：メモも写す。公開した後に元のメモを変えても、写しは変わらない
                 'memo' => $item->memo,
                 'sort_order' => $item->sort_order,
+                'is_repeating' => $item->is_repeating,
             ])->values()->all());
         }
     }
