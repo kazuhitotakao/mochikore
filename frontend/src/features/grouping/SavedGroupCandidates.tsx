@@ -18,7 +18,6 @@ type Props = {
   takenNames: readonly string[];
   // グループが20件のときは押せない（D-57）
   full: boolean;
-  // D-122：候補から足したグループは、覚えたチェックの動きで始まる
   onPick: (name: string) => void;
   onRemoved: (savedGroupId: number) => void;
   onRetry: () => void;
@@ -28,7 +27,6 @@ type Props = {
  * SC-09-11・12：「グループを追加」の入力欄の下に出す、よく使うグループの候補（F-28、D-102）。
  * このリストのカテゴリーの候補だけを、新しく保存した順に出す。カテゴリーは切り替えない。
  * 押すと、名前を入力して確定したときと同じく丸を下書きに足す（画面を離れるまで保存しない、D-113）。
- * チェックの動きは、上の選ぶ欄ではなく、候補が覚えている設定を使う（D-122）。
  */
 export function SavedGroupCandidates({
   candidates,

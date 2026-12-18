@@ -58,7 +58,7 @@ type Props = {
   onTogglePrivate?: () => void;
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
-  // D-172：同じメニューの「よく使うグループに保存」。名前・グループの種類・中の項目を保存するダイアログ（SC-07-27）を開く
+  // D-172：同じメニューの「よく使うグループに保存」。名前と中の項目（繰り返し利用の設定も、D-243）を保存するダイアログ（SC-07-27）を開く
   onSaveAsFavorite?: (backToMenu: () => void) => void;
   // D-110：見出しの右端の矢印でたたむ・開く。たたんだときに出さない持ち物は、親が children から外す
   collapsed?: boolean;
@@ -124,7 +124,7 @@ function SortableGroupSection({
   const renameInFlight = useRef(false);
   // Enter・Esc で入力を終えたときだけ名前のボタンへカーソルを戻す。欄外を押したときは移った先を保つ
   const focusNameAfterEdit = useRef(false);
-  // D-166（利用者が案から選んだ）：たたむ矢印の左のボタンは、「グループの種類」「項目にする」のメニューを開く
+  // D-166（利用者が案から選んだ）：たたむ矢印の左のボタンは、「全項目に繰り返しを設定」（D-243）「項目にする」などのメニューを開く
   // （持ち物の行の「…」と同じ components/RowMenu、SC-07-10）
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -239,7 +239,7 @@ function SortableGroupSection({
             } satisfies RowMenuItem,
           ]
         : []),
-      // D-236：押すとすぐ切り替える（グループの種類と同じ）。言葉は押した後の状態を示す
+      // D-236：押すとすぐ切り替える。言葉は押した後の状態を示す
       ...(isPrivate
         ? [
             {

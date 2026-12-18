@@ -32,7 +32,6 @@ export function combinedViewIdOf(
 
 /**
  * SC-07・SC-06・SC-09 の行き来に使う URL。チェック済みの表示（D-94）と、開いた元のまとめ表示（D-124）を添える。
- * D-232：繰り返し利用のグループごとのチェック済みの表示も添える
  */
 export function listPagePath(
   path: string,

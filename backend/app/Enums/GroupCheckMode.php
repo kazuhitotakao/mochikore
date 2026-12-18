@@ -2,12 +2,12 @@
 
 namespace App\Enums;
 
-// D-122・D-232：グループごとのチェックの動き。項目自身の設定は別に持つ。
+// D-122：旧グループの種類。D-243 で項目ごとの is_repeating に移した。旧クライアントとの互換用に残し、画面は使わない。
 enum GroupCheckMode: string
 {
     // チェックしたら隠す（D-94）
     case Normal = 'normal';
-    // チェックしたら隠し、表示中は前回のチェック日を出す。チェックは利用者が外す
+    // 旧「繰り返し利用」のグループ。中の項目は移行で is_repeating をオンにした（D-243）
     case Repeat = 'repeat';
 
     /**

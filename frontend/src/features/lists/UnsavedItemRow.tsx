@@ -45,7 +45,7 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
           </span>
           <div className="min-w-0 flex-1">
             <p
-              className={`wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${memo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
+              className={`wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${memo ? "pt-2.5 xsmall:pt-3 large:pt-3 xlarge:pt-4" : ""}`}
             >
               {name}
             </p>

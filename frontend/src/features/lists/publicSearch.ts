@@ -49,7 +49,7 @@ export function publicListDetailHref(
   return `${PUBLIC_LISTS_PATH}/${id}?${new URLSearchParams({ from })}`;
 }
 
-// D-136：自分のリストの内容（SC-07）。チェック済みの表示（show_checked、D-232 のグループごとの shown_groups）と開いた元のまとめ表示（from）だけを添えられる
+// D-136：自分のリストの内容（SC-07）。チェック済みの表示（show_checked）と開いた元のまとめ表示（from）だけを添えられる
 const OWN_LIST_PATH = /^\/lists\/[1-9][0-9]*(\?[A-Za-z0-9_=&-]*)?$/;
 
 /**

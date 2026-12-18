@@ -413,7 +413,7 @@ export function ListDetail({
     list.id,
     groups.map((group) => group.id),
   );
-  // D-195：繰り返し利用のグループを隠しているか。この端末のブラウザにリストごとに覚え、まとめ表示とも同じ値を使う
+  // D-195・D-243：繰り返し利用の項目を隠しているか。この端末のブラウザにリストごとに覚え、まとめ表示とも同じ値を使う
   const repeatVisibility = useHiddenRepeatGroups(list.id);
   // SC-07-17：よく使う項目に保存しようとしている持ち物。null なら保存のダイアログを出さない
   const [savingItem, setSavingItem] = useState<PackingListItem | null>(null);
@@ -943,7 +943,7 @@ export function ListDetail({
     setGroups((current) =>
       current.map((group) => ({ ...group, is_checked: false })),
     );
-    // D-122・D-130：前回の日付とチェックした人は残る（繰り返し利用のグループで「前回」と一緒に出す）
+    // D-122・D-130：前回の日付とチェックした人は残る（繰り返し利用の項目で「前回」と一緒に出す）
     setItems((current) =>
       current.map((item) => ({ ...item, is_checked: false })),
     );
@@ -1181,7 +1181,7 @@ export function ListDetail({
     setItems(moved);
     setReordering(true);
     setReorderError(null);
-    // D-122：チェック済みの持ち物を、チェック済みを隠しているグループへ出すと隠れる（D-232：繰り返し利用のグループも）。
+    // D-122：チェック済みの持ち物を、チェック済みを隠しているグループへ出すと隠れる。
     // 置いた直後に消えると分かりにくいので、チェックしたときと同じく少しだけ見せてから隠す（D-94）
     const movedItem = move && moved.find((item) => item.id === move.item_id);
     if (movedItem && isCheckedHidden(movedItem)) {
@@ -1374,7 +1374,7 @@ export function ListDetail({
     new Map<number, { wanted: boolean; before: boolean }>(),
   );
 
-  // D-236（利用者の指示）：見出しの「…」・左スワイプで、みんなで共有と自分だけを切り替える。グループの種類（D-194）と同じく
+  // D-236（利用者の指示）：見出しの「…」・左スワイプで、みんなで共有と自分だけを切り替える。
   // 押した瞬間に鍵の印を変えて画面下に知らせ、保存（API-44）は同じ列で裏で送る。失敗したら押す前に戻して理由を出す
   function handleTogglePrivate(groupId: number) {
     const group = groups.find((candidate) => candidate.id === groupId);
@@ -1546,7 +1546,6 @@ export function ListDetail({
     if (!group) return;
     const checked = !group.is_checked;
     const version = emptyGroupCheckVersions.current.get(groupId) ?? 0;
-    // D-122：繰り返し利用のグループは隠さないので、チェック済みを表示しているときと同じ動きにする
     const shown = showChecked;
     const undoing = group.is_checked && isGroupWaitingToHide(groupId);
     if (group.is_checked && !shown && !undoing) return;
@@ -2049,7 +2048,7 @@ export function ListDetail({
   // スマホでは、そのリストを見ている間は画面の上に残し、どのリストの持ち物かが分かるようにする。
   // 個人用のリストには印を付けない（SC-05・SC-07 と同じ）。
   // D-125：分割表示では、上下それぞれの上に固定する。たたむと見出しだけになり、もう一方が残りの高さを使う。
-  // D-135・D-153：文字の大きさに合わせる。小は高さ48px・文字18px、中（初め）は56px・20px、大は64px・24px
+  // D-135・D-153：文字の大きさに合わせる。小は高さ48px・文字16px、中（初め）は48px・18px、大は64px・24px
   // D-139（利用者の指示）：一覧の上に専用の行を作らず、リスト名の行の右端にチェック欄と同じ四角を置く。表示の切り替えで通信しない。
   // 選ぶ表示（「選んで削除」など）の間は、選ぶ対象が変わらないよう出さない（D-100）
   function renderShowCheckedToggle(className: string) {
@@ -2124,7 +2123,7 @@ export function ListDetail({
         </div>
         <div className="-mr-2 flex shrink-0 items-center">
           {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる。
-            D-195：繰り返し利用のグループの表示の切り替えも同じ条件で、その左に置く */}
+            D-195：繰り返し利用の項目の表示の切り替えも同じ条件で、その左に置く */}
           {!frame.collapsed &&
             renderRepeatGroupsToggle("shrink-0 translate-y-px")}
           {!frame.collapsed &&
@@ -2353,7 +2352,7 @@ export function ListDetail({
                   {meta.title}
                 </h1>
                 {/* D-139：リスト名の1行目の字面（行の真ん中より少し下）にそろえて1.5px下げ、押せる範囲（44px）は上下の余白に重ねる。
-                    D-195：繰り返し利用のグループの表示の切り替えは、そのすぐ左に並べる */}
+                    D-195：繰り返し利用の項目の表示の切り替えは、そのすぐ左に並べる */}
                 {(repeatGroupsToggle || showCheckedToggle) && (
                   <div className="-my-1.5 flex shrink-0 translate-y-[1.5px]">
                     {repeatGroupsToggle}
@@ -2534,10 +2533,10 @@ export function ListDetail({
                   result.items.filter(isRepeatHidden).length;
                 applyAddedWithGroups(result);
                 setPanelOpen(false);
-                // D-195：隠している繰り返し利用のグループに入った項目は見えないので、知らせる
+                // D-195・D-243：足した項目が繰り返し利用で隠れているときは見えないので、知らせる
                 if (intoHiddenRepeat > 0) {
                   setNotice(
-                    `追加した追加した繰り返し利用の${intoHiddenRepeat}件は隠れています。`,
+                    `追加した繰り返し利用の${intoHiddenRepeat}件は隠れています。`,
                   );
                 }
               }}
