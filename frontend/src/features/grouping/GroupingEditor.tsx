@@ -554,7 +554,7 @@ export function GroupingEditor({
     try {
       const saved = await clientApi<SavedGroup>("/saved-groups", {
         method: "POST",
-        // D-122：チェックの動きも一緒に覚える
+        // D-243：check_mode は旧設定の互換用で、いつも normal を送る
         body: { name, category_id: categoryId, check_mode: "normal" },
       });
       // D-176：「よく使う項目から追加」（SC-08）で覚えた候補は古くなったので捨てる
@@ -1033,7 +1033,7 @@ export function GroupingEditor({
     return null;
   }
 
-  // SC-09-5：名前とチェックの動き（D-122）を下書きで変える
+  // SC-09-5：名前と共有の設定（D-236）を下書きで変える
   function editGroup(key: string, name: string, isPrivate: boolean) {
     changeDraft({
       ...draft,
@@ -1623,7 +1623,6 @@ export function GroupingEditor({
       )}
       {renaming && (
         <GroupNameDialog
-          // D-122：名前のほかにチェックの動きも変えられるので、「名前を変更」から「グループを編集」にした
           title="グループを編集"
           submitLabel="変更"
           initialName={renaming.name}
@@ -1679,7 +1678,6 @@ type GroupCircleProps = {
   // ドラッグで置いたときの移し先
   dropKey: string;
   name: string;
-  // D-122：繰り返し利用のグループには印を付ける
   // D-236：「自分だけ」のグループには、名前の後ろに鍵の印を付ける（SC-07 の見出しと同じ）
   isPrivate: boolean;
   items: PackingListItem[];
@@ -1785,7 +1783,7 @@ function GroupCircle({
     >
       <div className="flex items-start justify-between gap-2">
         <h2 className="min-w-0 font-bold wrap-break-word text-brand-deep">
-          {/* D-109・D-122：名前を押すと「グループを編集」（名前とチェックの動き）を開く。
+          {/* D-109・D-122：名前を押すと「グループを編集」を開く。
               短く押したときだけ開き、長押し（0.3秒）して動かしたときは丸の並べ替えにする */}
           <button
             type="button"

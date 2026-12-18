@@ -45,7 +45,7 @@ export const ITEM_NAME_FIELD =
   "field min-h-9 min-w-0 flex-1 px-2 py-[4.5px] large:min-h-10 large:text-lg xlarge:text-xl";
 
 // D-141：メモがある行・編集中の行は、チェック欄・前回の日付・チェックした人を、名前の1行目の高さ（「…」と同じ
-// 高さ。文字の大きさが小は44px、中は52px、大は60px）の中で上下の中央に置き、名前の1行目にそろえる
+// 高さ。文字の大きさが小と中は44px、大は60px）の中で上下の中央に置き、名前の1行目にそろえる
 export const FIRST_LINE =
   "flex shrink-0 items-center h-11 large:h-13 xlarge:h-15";
 
@@ -53,7 +53,7 @@ type Props = {
   item: PackingListItem;
   // D-122：繰り返し利用の項目に出す「前回 11/23・2日前」。出さないときは null
   lastChecked?: LastChecked | null;
-  // 繰り返しグループ内では見出しの印を使い、行には切り替えを出さない。
+  // D-243：項目ごとに繰り返し利用を切り替える。渡さなければ、行に切り替えと印を出さない
   onToggleRepeat?: (item: PackingListItem) => void;
   savingRepeat: boolean;
   // D-150：まだ保存できていない名前・メモの編集（保存中・失敗した）。行には書いた内容を出す
@@ -141,7 +141,7 @@ export function ItemRow({
   const lastCheckedId = useId();
   const personId = useId();
   // D-130：共同編集のリストで、チェックした人の表示名を出す（自分の分も出す）。
-  // 外した持ち物には出さないが、繰り返し利用のグループでは「前回」の日付と一緒に、前回チェックした人を残す。
+  // 外した持ち物には出さないが、繰り返し利用の項目では「前回」の日付と一緒に、前回チェックした人を残す。
   // D-223（利用者が案から選んだ）：チェックしていない持ち物には、最後に追加した人・名前かメモを変えた人を出す（自分の分も出す）。
   // 「前回」の日付を出す持ち物は、日付と組の前回チェックした人だけにする（追加・変えた人と取り違えないため）
   const person = item.is_checked
@@ -476,8 +476,9 @@ export function ItemRow({
                 type="button"
                 onClick={() => startEditing("name")}
                 // D-135・D-153：小14pxと中16pxは行の高さ48pxを保つ。大20pxは行の高さ64px（D-219）。
-                // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く
-                className={`block w-full cursor-grab text-left wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 large:pt-3 xlarge:pt-4" : ""}`}
+                // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く。
+                // 小は1行の高さが4px低いので、上の余白を2px足してチェック欄とそろえる
+                className={`block w-full cursor-grab text-left wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 xsmall:pt-3 large:pt-3 xlarge:pt-4" : ""}`}
               >
                 {shown.name}
               </button>

@@ -49,7 +49,6 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
         renderId={renderId}
         categories={categories}
         initialShowChecked={isShowChecked(searchParams.show_checked)}
-        // D-232：見出しの「チェック済みを表示」で出していた繰り返し利用のグループ（SC-06・SC-09 から戻ったときだけ）
         // SC-07-4・D-73：「…」を「←」と同じ行に置くので、「←」と通知も ListDetail の中に並べる
         backLink={
           <BackLink

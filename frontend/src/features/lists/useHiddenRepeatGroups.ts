@@ -3,7 +3,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { readStored, subscribeStored, writeStored } from "@/lib/deviceMemory";
 
-// D-195（利用者が案から選んだ）：繰り返し利用のグループと項目を隠しているかを、この端末のブラウザにリストごとに覚える
+// D-195（利用者が案から選んだ）：繰り返し利用の項目（D-243）を隠しているかを、この端末のブラウザにリストごとに覚える
 // （グループをたたむ D-110 と同じ覚え方。別の端末・共同編集のほかのメンバーとは共有しない）。
 // 初めは表示なので、隠しているときだけ値を置く。リストの内容（SC-07）とまとめ表示（SC-20）で同じ値を使う
 const KEY_PREFIX = "mochikore:hidden-repeat-groups:";
