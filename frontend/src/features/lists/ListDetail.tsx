@@ -435,8 +435,12 @@ export function ListDetail({
   // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、
   // チェック済みの表示（SC-07-20）は、開け閉めしても消えない（D-94）
   const [panelOpen, setPanelOpen] = useState(false);
-  // D-161：追加欄に貼り付けた2行以上の文。「まとめて追加」のダイアログを開いている間だけ持つ
-  const [pastedText, setPastedText] = useState<string | null>(null);
+  // D-161：追加欄に貼り付けた2行以上の文。「まとめて追加」のダイアログを開いている間だけ持つ。
+  // D-247：groupId は貼り付けた追加欄のグループ（null は一覧の下の追加欄）
+  const [pasted, setPasted] = useState<{
+    text: string;
+    groupId: number | null;
+  } | null>(null);
   // D-134：画面の下の空きを押したときに、一覧の下の追加欄を開く
   const addItemRow = useRef<AddItemRowHandle>(null);
   const inlineEditor = useRef<AddItemRowHandle>(null);
@@ -792,7 +796,8 @@ export function ListDetail({
 
   // API-74・D-161：貼り付けた文からまとめて追加できた。
   function handlePasted(result: PasteItemsResult) {
-    flushSync(() => setPastedText(null));
+    const row = pastedRowRef();
+    flushSync(() => setPasted(null));
     applyAddedWithGroups(result);
     const hidden = result.items.filter(isCheckedHidden).length;
     setNotice(
@@ -800,7 +805,12 @@ export function ListDetail({
         ? `${result.items.length}件を追加しました。${hidden > 0 ? `チェック済みの${hidden}件は隠れています。` : ""}`
         : `グループを${result.groups.length}つ作りました。`,
     );
-    addItemRow.current?.finishPaste();
+    row.current?.finishPaste();
+  }
+
+  // D-247：貼り付けた追加欄（一覧の下か、グループの中か）。ダイアログを閉じた後の続きは、その欄で行う
+  function pastedRowRef() {
+    return pasted?.groupId == null ? addItemRow : inlineEditor;
   }
 
   // API-11 の成功後に呼ばれる。保存できた値で更新するので、隠す・戻すのも保存できてから（D-94）
@@ -1442,6 +1452,8 @@ export function ListDetail({
         ? inlineAddition
         : null;
     const afterId = placement && savedAnchorId(placement.after);
+    const placementGroupName =
+      placement && groups.find((group) => group.id === placement.groupId)?.name;
     const rowsByAnchor = new Map<number, UnsavedItem[]>();
     if (groupId !== null) {
       for (const row of pendingAdds) {
@@ -1461,6 +1473,15 @@ export function ListDetail({
           ref={inlineEditor}
           listId={list.id}
           pinned={false}
+          // D-247（利用者が案から選んだ）：グループの中の追加欄でも、2行以上を貼り付けたら「まとめて追加」を開き、
+          // このグループに入れる。API-74 は入れ先を名前で探すので、見えているグループに同じ名前が2つあるとき
+          // （みんなで共有と自分だけ、D-236）は開かず、今までどおり1行で貼る（別のグループに入れないため）
+          onPasteLines={
+            groups.filter((group) => group.name === placementGroupName)
+              .length === 1
+              ? (text) => setPasted({ text, groupId: placement.groupId })
+              : undefined
+          }
           inline={{
             ...placement,
             onAdvance: (after) => setInlineAddition({ ...placement, after }),
@@ -2011,7 +2032,7 @@ export function ListDetail({
             listId={list.id}
             pendingRows={pendingAdds.filter((row) => !row.insertion)}
             pinned={visibleItems.length === 0}
-            onPasteLines={setPastedText}
+            onPasteLines={(text) => setPasted({ text, groupId: null })}
             // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く
             trailing={combined ? savedItemsButton : undefined}
           />
@@ -2497,10 +2518,13 @@ export function ListDetail({
           )}
 
           {/* SC-07-26・D-161：追加欄に2行以上を貼り付けたときの「まとめて追加」。保存できてから一覧に出す（API-74） */}
-          {pastedText !== null && (
+          {pasted !== null && (
             <PasteItemsDialog
               listId={list.id}
-              text={pastedText}
+              text={pasted.text}
+              intoGroupName={
+                groups.find((group) => group.id === pasted.groupId)?.name
+              }
               groupNames={groups.map((group) => group.name)}
               sharedGroupCount={
                 groups.filter((group) => !group.is_private).length
@@ -2508,14 +2532,16 @@ export function ListDetail({
               itemCount={items.length}
               onAdded={handlePasted}
               onPasteAsOne={() => {
-                const text = asOneLine(pastedText);
+                const text = asOneLine(pasted.text);
+                const row = pastedRowRef();
                 // ダイアログを先に閉じてから追加欄へカーソルを移す（開いている間はほかへカーソルを移せない）
-                flushSync(() => setPastedText(null));
-                addItemRow.current?.finishPaste(text);
+                flushSync(() => setPasted(null));
+                row.current?.finishPaste(text);
               }}
               onCancel={() => {
-                flushSync(() => setPastedText(null));
-                addItemRow.current?.finishPaste();
+                const row = pastedRowRef();
+                flushSync(() => setPasted(null));
+                row.current?.finishPaste();
               }}
             />
           )}
