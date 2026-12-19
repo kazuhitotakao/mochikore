@@ -90,6 +90,7 @@ import { keepsCheckRecord, opensRecheckWindow } from "./checkRecord";
 import { enqueueItemSave } from "./itemSaveQueue";
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
+import { countNewlyRepeating } from "./newlyRepeating";
 import {
   moveItemToGroup,
   reorderVisibleGroups,
@@ -1371,14 +1372,16 @@ export function ListDetail({
           },
         );
         const ids = new Set(result.item_ids);
+        // D-246（利用者が案から選んだ）：知らせる件数は、新しく繰り返し利用になった項目だけ
+        const changed = countNewlyRepeating(items, ids);
         setItems((current) =>
           current.map((item) =>
             ids.has(item.id) ? { ...item, is_repeating: true } : item,
           ),
         );
-        if (ids.size > 0) {
+        if (changed > 0) {
           setNotice(
-            `${ids.size}件を繰り返し利用にしました。${repeatHidden ? "繰り返し利用の項目は隠しています。" : ""}`,
+            `${changed}件を繰り返し利用にしました。${repeatHidden ? "繰り返し利用の項目は隠しています。" : ""}`,
           );
         }
       } catch (failure) {
