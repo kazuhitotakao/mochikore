@@ -23,6 +23,8 @@ class PackingListGroupResource extends JsonResource
             'check_mode' => $this->check_mode,
             // D-236：本人の「自分だけ」のグループか
             'is_private' => $this->isPrivate(),
+            // D-250：非表示にしたグループか
+            'is_hidden' => (bool) $this->is_hidden,
         ];
     }
 }

@@ -146,7 +146,7 @@ class PrivateGroupTest extends ListApiTestCase
         $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")->assertOk()
             ->assertJsonPath('data.groups', [[
                 'id' => $this->shared->id, 'name' => 'スーパー', 'sort_order' => 0, 'is_checked' => false,
-                'check_mode' => 'normal', 'is_private' => false,
+                'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false,
             ]])
             ->assertJsonPath('data.items.*.name', ['牛乳', 'パン'])
             ->assertDontSee('人に見せない');
@@ -209,7 +209,7 @@ class PrivateGroupTest extends ListApiTestCase
     {
         $this->actingAsUser($this->member)->patchJson("/api/groups/{$this->shared->id}", ['is_private' => true])->assertOk()
             ->assertExactJson(['data' => [
-                'id' => $this->shared->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => true,
+                'id' => $this->shared->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => true, 'is_hidden' => false,
             ]]);
         $this->assertSame($this->member->id, $this->shared->fresh()->private_user_id);
         // ほかのメンバーから見える所が変わったので、みんなの版と更新日時を進める（D-24・D-59）

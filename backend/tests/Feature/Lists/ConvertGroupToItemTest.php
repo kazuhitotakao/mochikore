@@ -80,7 +80,7 @@ class ConvertGroupToItemTest extends ListApiTestCase
         // 見出しの項目は、チェックなし・メモなしで、グループに入っていない項目の最後（削除していない項目の最大値＋1）
         $response->assertJsonPath('data.item', [
             'id' => $created->id, 'name' => 'スーパー', 'memo' => null, 'group_id' => null,
-            'sort_order' => 6, 'is_checked' => false, 'is_repeating' => false, 'last_checked_at' => null,
+            'sort_order' => 6, 'is_checked' => false, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null,
             // D-130・D-223：個人用のリストでは、チェックした人・項目にした人を返さない
             'checked_by' => null, 'edited_by' => null,
         ]);

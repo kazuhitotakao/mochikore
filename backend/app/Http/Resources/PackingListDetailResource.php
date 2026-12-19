@@ -49,6 +49,8 @@ class PackingListDetailResource extends JsonResource
                 'check_mode' => $group->check_mode,
                 // D-236：本人の「自分だけ」のグループか（ほかのメンバーの「自分だけ」は返さない）
                 'is_private' => $group->isPrivate(),
+                // D-250：非表示にしたグループか。中の項目もまとめて隠れる
+                'is_hidden' => $group->is_hidden,
             ]),
             'items' => $this->items->map(fn (PackingListItem $item) => [
                 'id' => $item->id,
@@ -59,6 +61,8 @@ class PackingListDetailResource extends JsonResource
                 'sort_order' => $item->sort_order,
                 'is_checked' => $item->is_checked,
                 'is_repeating' => $item->is_repeating,
+                // D-250：非表示にした項目か
+                'is_hidden' => $item->is_hidden,
                 'last_checked_at' => $item->last_checked_at,
                 // D-130：最後にチェックを付けた人。自分の分も返し、外しても残す（繰り返し利用の「前回」に添える）
                 'checked_by' => PackingListItemResource::checkedBy($item, $names),

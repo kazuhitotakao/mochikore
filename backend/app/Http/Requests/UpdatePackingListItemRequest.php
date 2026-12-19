@@ -35,6 +35,8 @@ class UpdatePackingListItemRequest extends FormRequest
             // V-09：JSON の true/false だけ。0/1・"true"・null は変換せずに拒否する
             'is_checked' => ['bail', 'sometimes', 'required', 'boolean:strict'],
             'is_repeating' => ['bail', 'sometimes', 'required', 'boolean:strict'],
+            // V-44・D-250：非表示。JSON の true/false だけ
+            'is_hidden' => ['bail', 'sometimes', 'required', 'boolean:strict'],
         ];
     }
 
@@ -45,6 +47,6 @@ class UpdatePackingListItemRequest extends FormRequest
      */
     protected function editableFields(): array
     {
-        return ['name', 'memo', 'is_checked', 'is_repeating'];
+        return ['name', 'memo', 'is_checked', 'is_repeating', 'is_hidden'];
     }
 }

@@ -50,7 +50,7 @@ class UpdateGroupNameTest extends ListApiTestCase
         // 前後の空白は標準の TrimStrings が削る
         $this->rename('  食品  ')
             ->assertOk()
-            ->assertExactJson(['data' => ['id' => $this->group->id, 'name' => '食品', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => false]]);
+            ->assertExactJson(['data' => ['id' => $this->group->id, 'name' => '食品', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false]]);
 
         $this->assertSame('食品', $this->group->fresh()->name);
         $this->getJson("/api/lists/{$this->list->id}")->assertOk()->assertJsonPath('data.groups.0.name', '食品');

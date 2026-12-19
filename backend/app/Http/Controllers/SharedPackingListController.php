@@ -23,8 +23,9 @@ class SharedPackingListController extends Controller
         // D-236：「自分だけ」のグループと中の項目は、リンクを知っている人にも見せない
         $list->load([
             'category',
-            'groups' => fn ($query) => $query->shared()->orderBy('sort_order')->orderBy('id'),
-            'items' => fn ($query) => $query->shared()->orderBy('sort_order')->orderBy('id'),
+            // D-250：非表示の項目・グループはリンクに出さない（見えている分だけ）
+            'groups' => fn ($query) => $query->shared()->shown()->orderBy('sort_order')->orderBy('id'),
+            'items' => fn ($query) => $query->shared()->shown()->orderBy('sort_order')->orderBy('id'),
         ]);
 
         return new PublicPackingListDetailResource($list);

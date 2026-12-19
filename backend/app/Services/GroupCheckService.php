@@ -15,9 +15,10 @@ class GroupCheckService
     {
         DB::transaction(function () use ($group, $checked) {
             // D-106：所属変更・復元と同じ親をロックし、0件かを確かめ直す。
+            // D-250：非表示の項目だけが入ったグループは、画面では空のグループとして見えるので、空として扱う
             $list = PackingList::whereKey($group->packing_list_id)->lockForUpdate()->firstOrFail();
             $target = $list->groups()->whereKey($group->id)->firstOrFail();
-            if ($list->items()->where('group_id', $target->id)->exists()) {
+            if ($list->items()->where('group_id', $target->id)->where('is_hidden', false)->exists()) {
                 throw ValidationException::withMessages([
                     'is_checked' => [__('validation.empty_group.has_items')],
                 ]);

@@ -37,12 +37,12 @@ class ShowGroupingTest extends ListApiTestCase
                     // D-102：SC-09 がこのカテゴリーのよく使うグループを読むのに使う
                     'category' => ['id' => $this->categoryId('買い物'), 'name' => '買い物'],
                     'groups' => [
-                        ['id' => $first->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => false],
-                        ['id' => $second->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false],
+                        ['id' => $first->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
+                        ['id' => $second->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
                     ],
                     'items' => [
-                        ['id' => $milk->id, 'name' => '牛乳', 'memo' => null, 'group_id' => null, 'sort_order' => 2, 'is_checked' => false, 'is_repeating' => false, 'last_checked_at' => null],
-                        ['id' => $egg->id, 'name' => '卵', 'memo' => null, 'group_id' => $first->id, 'sort_order' => 4, 'is_checked' => true, 'is_repeating' => false, 'last_checked_at' => null],
+                        ['id' => $milk->id, 'name' => '牛乳', 'memo' => null, 'group_id' => null, 'sort_order' => 2, 'is_checked' => false, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null],
+                        ['id' => $egg->id, 'name' => '卵', 'memo' => null, 'group_id' => $first->id, 'sort_order' => 4, 'is_checked' => true, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null],
                     ],
                 ],
             ]);

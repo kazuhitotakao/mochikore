@@ -142,7 +142,8 @@ class ItemTransferService
             // 限定公開のリンクからの取り込みでは、「自分だけ」のグループの項目をどれも選べない（リンクに出していないため）
             $query = $from->items();
             if ($from instanceof PackingList) {
-                $mode === self::IMPORT ? $query->shared() : $query->visibleTo($user);
+                // D-250：限定公開のリンクに出していない非表示の項目も選べない
+                $mode === self::IMPORT ? $query->shared()->shown() : $query->visibleTo($user);
                 $query->with('group');
             }
             $items = $query->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();

@@ -63,6 +63,7 @@ import type {
 import {
   addedItemKey,
   draftFrom,
+  groupKey,
   isAddedItem,
   rebaseDraft,
   rebaseHistory,
@@ -143,6 +144,7 @@ function addedItem(id: number, name: string): PackingListItem {
     sort_order: 0,
     is_checked: false,
     is_repeating: false,
+    is_hidden: false,
     last_checked_at: null,
   };
 }
@@ -437,26 +439,46 @@ export function GroupingEditor({
     ...draft.order.flatMap((id) => itemById.get(id) ?? []),
     ...liveItems.filter((item) => !inOrder.has(item.id)),
   ];
+  // D-250（利用者が案から選んだ）：非表示のグループと、非表示の項目・非表示のグループの項目は、SC-07 と同じく出さない。
+  // 下書きには残し、今の所属・順番のまま保存する（API-30 は全部のグループと全有効持ち物を受け取る）。戻すのは SC-07 で行う
+  const hiddenGroupKeys = new Set(
+    state.groups
+      .filter((group) => group.is_hidden)
+      .map((group) => groupKey(group.id)),
+  );
+  const isHiddenEntry = (item: PackingListItem) => {
+    const assigned = draft.assignment[item.id];
+    return (
+      item.is_hidden ||
+      (assigned !== undefined &&
+        assigned !== null &&
+        hiddenGroupKeys.has(assigned))
+    );
+  };
   const {
     itemCount: repeatItemCount,
     isHidden: isRepeatHidden,
     hiddenSections,
   } = repeatItemVisibility(
-    orderedItems,
+    orderedItems.filter((item) => !isHiddenEntry(item)),
     (item) => draft.assignment[item.id],
     repeatVisibility.hidden,
   );
   const shownGroups = draft.groups.filter(
-    (group) => !hiddenSections.has(group.key),
+    (group) =>
+      !hiddenSections.has(group.key) && !hiddenGroupKeys.has(group.key),
   );
   const allGroupsCollapsed =
     shownGroups.length > 0 &&
     shownGroups.every((group) => collapsedGroups.has(group.key));
   const shownItems = orderedItems.filter(
-    (item) => (showChecked || !item.is_checked) && !isRepeatHidden(item),
+    (item) =>
+      (showChecked || !item.is_checked) &&
+      !isRepeatHidden(item) &&
+      !isHiddenEntry(item),
   );
   const checkedCount = liveItems.filter(
-    (item) => item.is_checked && !isRepeatHidden(item),
+    (item) => item.is_checked && !isRepeatHidden(item) && !isHiddenEntry(item),
   ).length;
   // SC-09-2・14：「←」の右の表示の切り替え。それぞれ、切り替えるものがあるときだけ出す
   const hasCollapseSwitch = shownGroups.length > 0;
@@ -1045,13 +1067,18 @@ export function GroupingEditor({
   }
 
   // SC-09-5「削除」：SC-07 と同じく中の項目ごと消す（D-186、利用者の指示）。
-  // 隠れているチェック済みと、この画面で足した項目も含める。下書きなので「元に戻す」で戻せ、確かめない
+  // 隠れているチェック済みと、この画面で足した項目も含める。下書きなので「元に戻す」で戻せ、確かめない。
+  // D-250：非表示の項目は消さず、SC-07 のグループの削除と同じく未分類へ移す（非表示のまま）
   function deleteGroup(key: string) {
     if (busy) return;
     const name = draft.groups.find((group) => group.key === key)?.name ?? "";
-    const itemIds = Object.entries(draft.assignment)
+    const inGroup = Object.entries(draft.assignment)
       .filter(([, groupKeyValue]) => groupKeyValue === key)
       .map(([itemId]) => Number(itemId));
+    const keptIds = new Set(
+      inGroup.filter((id) => itemById.get(id)?.is_hidden === true),
+    );
+    const itemIds = inGroup.filter((id) => !keptIds.has(id));
     if (addingTo === key) setAddingTo(undefined);
     setCollapsedGroups((current) => {
       const next = new Set(current);
@@ -1063,6 +1090,12 @@ export function GroupingEditor({
         {
           ...draft,
           groups: draft.groups.filter((group) => group.key !== key),
+          assignment: Object.fromEntries(
+            Object.entries(draft.assignment).map(([itemId, value]) => [
+              itemId,
+              keptIds.has(Number(itemId)) ? null : value,
+            ]),
+          ),
         },
         itemIds,
       ),

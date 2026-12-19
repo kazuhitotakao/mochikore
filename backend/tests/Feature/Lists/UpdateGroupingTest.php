@@ -101,13 +101,13 @@ class UpdateGroupingTest extends ListApiTestCase
                 'is_collaborative' => false,
                 'category' => ['id' => $this->list->category->id, 'name' => $this->list->category->name],
                 'groups' => [
-                    ['id' => $supermarket->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => false],
-                    ['id' => $pharmacy->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false],
+                    ['id' => $supermarket->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
+                    ['id' => $pharmacy->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
                 ],
                 'items' => [
-                    ['id' => $this->items['A']->id, 'name' => 'A', 'memo' => null, 'group_id' => $supermarket->id, 'sort_order' => 1, 'is_checked' => true, 'is_repeating' => false, 'last_checked_at' => null],
-                    ['id' => $this->items['B']->id, 'name' => 'B', 'memo' => null, 'group_id' => $pharmacy->id, 'sort_order' => 2, 'is_checked' => false, 'is_repeating' => false, 'last_checked_at' => null],
-                    ['id' => $this->items['C']->id, 'name' => 'C', 'memo' => null, 'group_id' => null, 'sort_order' => 3, 'is_checked' => false, 'is_repeating' => false, 'last_checked_at' => null],
+                    ['id' => $this->items['A']->id, 'name' => 'A', 'memo' => null, 'group_id' => $supermarket->id, 'sort_order' => 1, 'is_checked' => true, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null],
+                    ['id' => $this->items['B']->id, 'name' => 'B', 'memo' => null, 'group_id' => $pharmacy->id, 'sort_order' => 2, 'is_checked' => false, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null],
+                    ['id' => $this->items['C']->id, 'name' => 'C', 'memo' => null, 'group_id' => null, 'sort_order' => 3, 'is_checked' => false, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null],
                 ],
                 'group_key_map' => ['g1' => $supermarket->id, 'g2' => $pharmacy->id],
             ],

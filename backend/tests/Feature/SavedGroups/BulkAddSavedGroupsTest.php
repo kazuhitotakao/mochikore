@@ -91,7 +91,7 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
         $added = $this->list->items()->where('sort_order', '>', 4)->orderBy('sort_order')->get();
         $item = fn (int $index, int $groupId, int $sortOrder) => [
             'id' => $added[$index]->id, 'name' => $added[$index]->name, 'memo' => null, 'group_id' => $groupId,
-            'sort_order' => $sortOrder, 'is_checked' => false, 'is_repeating' => $index === 0, 'last_checked_at' => null,
+            'sort_order' => $sortOrder, 'is_checked' => false, 'is_repeating' => $index === 0, 'is_hidden' => false, 'last_checked_at' => null,
             // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
             'checked_by' => null, 'edited_by' => null,
         ];
@@ -100,8 +100,8 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
             'data' => [
                 'grouping_revision' => 4,
                 'groups' => [
-                    ['id' => $created[0]->id, 'name' => 'いつもの', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false],
-                    ['id' => $created[1]->id, 'name' => '洗面用具', 'sort_order' => 2, 'check_mode' => 'normal', 'is_private' => false],
+                    ['id' => $created[0]->id, 'name' => 'いつもの', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
+                    ['id' => $created[1]->id, 'name' => '洗面用具', 'sort_order' => 2, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
                 ],
                 'items' => [
                     $item(0, $created[0]->id, 5),

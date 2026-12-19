@@ -113,6 +113,8 @@ class PackingListService
      * どちらも名前・説明文・カテゴリー・グループ・持ち物を同じ項目名で持つ。
      * D-236：元のリストの「自分だけ」のグループと中の項目は写さない。自分の複製（API-50）だけは、$viewer の「自分だけ」も写す。
      * 写したグループは「みんなで共有」になる（新しいリストは本人だけのもの）。
+     * D-250：限定公開のリンクからのコピー（API-49）は、リンクに出していない非表示の項目・グループを写さない。
+     * 自分の複製（API-50）は非表示のものも写し、非表示のまま始める（利用者が選んだ）。
      */
     private function copyLocked(User $user, PackingList|PublicList $original, string $title, ?int $sourceListId, ?User $viewer = null): PackingList
     {
@@ -123,7 +125,7 @@ class PackingListService
         // D-61：親をロックしてから読むことで、分類の保存途中をコピーしない
         $visible = function ($query) use ($original, $viewer) {
             if ($original instanceof PackingList) {
-                $viewer === null ? $query->shared() : $query->visibleTo($viewer);
+                $viewer === null ? $query->shared()->shown() : $query->visibleTo($viewer);
             }
             $query->orderBy('sort_order')->orderBy('id');
         };
@@ -148,6 +150,8 @@ class PackingListService
                 'name' => $group->name,
                 'sort_order' => $group->sort_order,
                 'check_mode' => $group->check_mode,
+                // D-250：自分の複製では非表示のまま写す（公開リスト・リンクからのコピーには非表示のものがない）
+                'is_hidden' => $original instanceof PackingList && $group->is_hidden,
             ])->id;
         }
 
@@ -159,6 +163,7 @@ class PackingListService
                 'sort_order' => $item->sort_order,
                 'is_checked' => false,
                 'is_repeating' => $item->is_repeating,
+                'is_hidden' => $original instanceof PackingList && $item->is_hidden,
             ]);
             // D-223：写した本人を、最後に追加・変えた人にする（元の項目の人は写さない）
             $newItem->edited_by = $user->id;

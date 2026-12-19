@@ -60,6 +60,8 @@ type Props = {
   onConvertToItem?: () => void;
   // D-172：同じメニューの「よく使うグループに保存」。名前と中の項目（繰り返し利用の設定も、D-243）を保存するダイアログ（SC-07-27）を開く
   onSaveAsFavorite?: (backToMenu: () => void) => void;
+  // D-250：同じメニュー・左スワイプの「非表示」。見出しも中の項目も一覧から外すのは親。渡さなければ出さない
+  onHide?: () => void;
   // D-110：見出しの右端の矢印でたたむ・開く。たたんだときに出さない持ち物は、親が children から外す
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
@@ -104,6 +106,7 @@ function SortableGroupSection({
   onTogglePrivate = () => {},
   onConvertToItem = () => {},
   onSaveAsFavorite = () => {},
+  onHide,
   collapsed = false,
   onToggleCollapsed = () => {},
   headingLevel = 2,
@@ -299,6 +302,22 @@ function SortableGroupSection({
         },
         onSelect: () => onSaveAsFavorite(backToMenu),
       },
+      // D-250（利用者が案から選んだ）：左スワイプでは削除のすぐ前に置く。一覧の下の「非表示」から戻せる
+      ...(onHide
+        ? [
+            {
+              key: "hide",
+              label: "非表示にする",
+              icon: "eye-off",
+              swipe: {
+                label: "非表示",
+                ariaLabel: `${title}を非表示にする`,
+                tone: "deep",
+              },
+              onSelect: onHide,
+            } satisfies RowMenuItem,
+          ]
+        : []),
     ];
   }
 

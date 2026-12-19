@@ -158,7 +158,9 @@ export function TransferItemsDialog<R extends ItemImportResult>({
     let active = true;
     clientApi<GroupingState>(`/lists/${destination}/grouping`)
       .then((result) => {
-        if (active) setGroups(result.groups);
+        // D-250：非表示のグループは入れ先に出さない（入れると移し先で見えなくなるため）
+        if (active)
+          setGroups(result.groups.filter((group) => !group.is_hidden));
       })
       .catch((failure: unknown) => {
         if (!active || redirectIfAuthError(failure)) return;
