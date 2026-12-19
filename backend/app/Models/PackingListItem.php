@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 /**
  * 持ち物。D-35：削除は一時削除にして、同じ内容画面の間は同じidのまま戻せるようにする。
  */
-#[Fillable(['name', 'memo', 'is_checked', 'is_repeating', 'sort_order'])]
+#[Fillable(['name', 'memo', 'is_checked', 'is_repeating', 'is_hidden', 'sort_order'])]
 class PackingListItem extends Model
 {
     /** @use HasFactory<PackingListItemFactory> */
@@ -51,6 +51,8 @@ class PackingListItem extends Model
         return [
             'is_checked' => 'boolean',
             'is_repeating' => 'boolean',
+            // D-250：非表示にした項目。共同編集のメンバーにも同じに隠す
+            'is_hidden' => 'boolean',
             // D-122：最後にチェックを付けた日時と、その1つ前。Fillable には入れず、チェックの処理だけが変える
             'last_checked_at' => 'datetime',
             'previous_checked_at' => 'datetime',
@@ -127,5 +129,17 @@ class PackingListItem extends Model
     public function scopeShared(Builder $query): void
     {
         $query->whereDoesntHave('group', fn (Builder $group) => $group->whereNotNull('private_user_id'));
+    }
+
+    /**
+     * D-250：非表示にしていない項目で、非表示のグループにも入っていないもの（画面に見えている分）に絞る。
+     * 公開・限定公開のリンク・未チェックの数・チェック済みの削除は、見えている分だけを扱う。
+     *
+     * @param  Builder<$this>  $query
+     */
+    public function scopeShown(Builder $query): void
+    {
+        $query->where('is_hidden', false)
+            ->whereDoesntHave('group', fn (Builder $group) => $group->where('is_hidden', true));
     }
 }

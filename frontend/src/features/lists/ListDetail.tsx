@@ -21,6 +21,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -72,6 +73,8 @@ import {
 import { UnsavedItemRow } from "./UnsavedItemRow";
 import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
+import { HiddenEntriesSection, type HiddenEntry } from "./HiddenEntriesSection";
+import { shownContents } from "./shownContents";
 import {
   rememberInvitation,
   rememberMemberCount,
@@ -333,7 +336,9 @@ export function ListDetail({
   const [initial] = useState(
     () => (reused && lastSeenList(snapshotAt)) || list,
   );
-  const [items, setItems] = useState(initial.items);
+  // D-250：状態は非表示の項目・グループも含む全部を持つ（allItems・allGroups）。並べ替えの保存（API-19・36）と
+  // 開き直し用の控えだけが全部を使い、一覧・件数・操作は非表示を除いた items・groups を使う
+  const [allItems, setItems] = useState(initial.items);
   const [savingRepeatItems, setSavingRepeatItems] = useState<
     ReadonlySet<number>
   >(new Set());
@@ -341,7 +346,16 @@ export function ListDetail({
     null,
   );
   // D-98：グループの順番は見出しを動かして変えるので、画面の状態として持つ
-  const [groups, setGroups] = useState(initial.groups);
+  const [allGroups, setGroups] = useState(initial.groups);
+  // D-250（利用者が案から選んだ）：非表示の項目・グループは、この画面の一覧・件数・操作にないものとして扱い、
+  // 一覧のいちばん下の「非表示」にだけ出す。非表示のグループの項目も一緒に隠れる
+  const { groups, items } = useMemo(
+    () => shownContents(allGroups, allItems),
+    [allGroups, allItems],
+  );
+  // D-250：一覧の下の「非表示」を開いているか。画面の中だけで持ち、開き直したらたたんで始める（D-238 と同じ）
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+  const hiddenToggleId = useId();
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
   // グループの見出しを動かしている間は DragOverlay を置かない（SC-09 と同じ）。置いたままだと、
   // 離したときの動きの間だけ元のグループが透明になり、一度消えてから移動先に出る（利用者の指示）
@@ -825,13 +839,25 @@ export function ListDetail({
     const row = pastedRowRef();
     flushSync(() => setPasted(null));
     applyAddedWithGroups(result);
-    const hidden = result.items.filter(isCheckedHidden).length;
+    const intoHidden = result.items.filter(inHiddenGroup).length;
+    const hidden = result.items.filter(
+      (item) => isCheckedHidden(item) && !inHiddenGroup(item),
+    ).length;
     setNotice(
       result.items.length > 0
-        ? `${result.items.length}件を追加しました。${hidden > 0 ? `チェック済みの${hidden}件は隠れています。` : ""}`
+        ? `${result.items.length}件を追加しました。${hidden > 0 ? `チェック済みの${hidden}件は隠れています。` : ""}${hiddenGroupNotice(intoHidden)}`
         : `グループを${result.groups.length}つ作りました。`,
     );
     row.current?.finishPaste();
+  }
+
+  // D-250：貼り付け（API-74）・よく使うグループ（API-34）は、同じ名前の非表示のグループにも入れる（Laravel が名前で探す）。
+  // 入った項目は見えないので、知らせる
+  function inHiddenGroup(item: PackingListItem) {
+    return (
+      item.group_id !== null &&
+      allGroups.some((group) => group.id === item.group_id && group.is_hidden)
+    );
   }
 
   // D-247：貼り付けた追加欄（一覧の下か、グループの中か）。ダイアログを閉じた後の続きは、その欄で行う
@@ -923,7 +949,8 @@ export function ListDetail({
   // D-148：画面に出している内容を覚えておき、使い回した画面を開き直したときに、そこから始める（メモリだけ）。
   // D-198：自分のリスト一覧（SC-05）も、戻ったときにここから件数・名前・新しく作ったリストを出す
   useEffect(() => {
-    const mark = contentMarkOf(meta, groups, items);
+    // D-250：非表示は更新日時を変えない（D-25 のチェックと同じ）ので、中身の印には全部を入れて、隠しても変えない
+    const mark = contentMarkOf(meta, allGroups, allItems);
     const changed =
       contentMark.current !== null && contentMark.current !== mark;
     contentMark.current = mark;
@@ -931,8 +958,8 @@ export function ListDetail({
       snapshotAt,
       {
         ...list,
-        items,
-        groups,
+        items: allItems,
+        groups: allGroups,
         title: meta.title,
         description: meta.description,
         category: meta.category,
@@ -955,8 +982,8 @@ export function ListDetail({
     snapshotAt,
     list,
     initial,
-    items,
-    groups,
+    allItems,
+    allGroups,
     meta,
     isPublic,
     publicListId,
@@ -991,7 +1018,7 @@ export function ListDetail({
   // 押した瞬間に一覧から外し、削除（API-12）はチェック・編集と同じ順番で裏で送る。失敗したら元の位置に戻し、
   // その行の下に理由を出す（自動では送り直さない）
   function handleDeleteItem(item: PackingListItem) {
-    const index = items.findIndex((existing) => existing.id === item.id);
+    const index = allItems.findIndex((existing) => existing.id === item.id);
     // 消す持ち物の、まだ送っていない名前・メモの編集は送らない
     discardItemEdit(list.id, item.id);
     setDeleteError(list.id, item.id, null);
@@ -1164,7 +1191,10 @@ export function ListDetail({
       return;
     }
     await saveItemOrder(
-      moved.map((item, index) => ({ ...item, sort_order: index + 1 })),
+      withHiddenItems(moved).map((item, index) => ({
+        ...item,
+        sort_order: index + 1,
+      })),
       changedGroup
         ? { item_id: activeItem.id, group_id: targetGroupId }
         : undefined,
@@ -1182,9 +1212,10 @@ export function ListDetail({
     );
     if (!activeGroup || !overGroup || activeGroup === overGroup) return;
 
-    const before = groups;
+    // D-250：非表示のグループの位置も保ち、API-36 には全部のグループのIDを送る
+    const before = allGroups;
     const next = reorderVisibleGroups(
-      groups,
+      allGroups,
       visibleGroups,
       activeGroup.id,
       overGroup.id,
@@ -1210,11 +1241,20 @@ export function ListDetail({
     }
   }
 
+  // D-250：見えている項目を並べ替えた順に、非表示の項目を元の位置のまま戻す（API-19 には全部の項目のIDを送る）
+  function withHiddenItems(movedVisible: PackingListItem[]): PackingListItem[] {
+    const queue = [...movedVisible];
+    const shownIds = new Set(movedVisible.map((item) => item.id));
+    return allItems.map((item) =>
+      shownIds.has(item.id) ? (queue.shift() ?? item) : item,
+    );
+  }
+
   async function saveItemOrder(
     moved: PackingListItem[],
     move?: { item_id: number; group_id: number | null },
   ) {
-    const before = items;
+    const before = allItems;
     setItems(moved);
     setReordering(true);
     setReorderError(null);
@@ -1506,7 +1546,7 @@ export function ListDetail({
           // このグループに入れる。API-74 は入れ先を名前で探すので、見えているグループに同じ名前が2つあるとき
           // （みんなで共有と自分だけ、D-236）は開かず、今までどおり1行で貼る（別のグループに入れないため）
           onPasteLines={
-            groups.filter((group) => group.name === placementGroupName)
+            allGroups.filter((group) => group.name === placementGroupName)
               .length === 1
               ? (text) => setPasted({ text, groupId: placement.groupId })
               : undefined
@@ -1562,6 +1602,12 @@ export function ListDetail({
                 openFromRowMenu(() => setHistoryItem(target), backToMenu)
               }
               onConvertToGroup={handleConvertToGroup}
+              onHide={(target) =>
+                handleSetHidden(
+                  { kind: "item", id: target.id, name: target.name },
+                  true,
+                )
+              }
               sortDisabled={reordering}
               {...swipeProps(`item-${item.id}`)}
             />,
@@ -1578,6 +1624,83 @@ export function ListDetail({
   }
 
   // D-106：持ち物が入ったグループに、空だったときのチェックを残さない。
+  // D-250（利用者が案から選んだ）：項目・グループを非表示にする・戻す。押した瞬間に一覧から外して下の「非表示」へ移し
+  // （戻すときは元の位置に出し）、保存（API-11・44）はチェックと同じ列で裏で送る。保存できたら画面下に知らせ、
+  // 失敗したら元に戻して理由を出す。共同編集のメンバーにも同じに隠れる
+  function handleSetHidden(
+    entry: { kind: "item" | "group"; id: number; name: string },
+    hidden: boolean,
+  ) {
+    const apply = (value: boolean) => {
+      if (entry.kind === "item") {
+        setItems((current) =>
+          current.map((candidate) =>
+            candidate.id === entry.id
+              ? { ...candidate, is_hidden: value }
+              : candidate,
+          ),
+        );
+      } else {
+        setGroups((current) =>
+          current.map((candidate) =>
+            candidate.id === entry.id
+              ? { ...candidate, is_hidden: value }
+              : candidate,
+          ),
+        );
+      }
+    };
+    setGroupCheckError(null);
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body;
+    if (hidden) {
+      // 隠れる行（グループは見出しと中の項目）にカーソルがあれば、一覧の下の「非表示」の開閉のボタンへ移す（D-238 と同じ）
+      const area =
+        entry.kind === "item"
+          ? document.getElementById(itemCheckboxId(entry.id))?.closest("li")
+          : document.getElementById(sectionId(entry.id));
+      if (focusLost || (area && active && area.contains(active)))
+        pendingFocusId.current = hiddenToggleId;
+    } else if (focusLost || active?.closest("[data-hidden-entries]")) {
+      // 戻すと「非表示」の行が消えるので、まだ残っていれば開閉のボタンへ、最後の1件なら戻した項目へ移す
+      const restoredItem =
+        entry.kind === "item"
+          ? entry.id
+          : items.find((item) => item.group_id === entry.id)?.id;
+      pendingFocusId.current =
+        hiddenEntries.length > 1
+          ? hiddenToggleId
+          : restoredItem !== undefined
+            ? itemCheckboxId(restoredItem)
+            : null;
+    }
+    apply(hidden);
+    // D-106：戻した項目が空に見えていたグループに入るので、空のときのチェックの記録を外す（Laravel も外す）
+    if (!hidden && entry.kind === "item") {
+      clearEmptyGroupCheck(
+        allItems.find((item) => item.id === entry.id)?.group_id ?? null,
+      );
+    }
+    enqueueItemSave(list.id, async () => {
+      try {
+        await clientApi<unknown>(
+          entry.kind === "item" ? `/items/${entry.id}` : `/groups/${entry.id}`,
+          { method: "PATCH", body: { is_hidden: hidden } },
+        );
+        setNotice(
+          hidden
+            ? `「${entry.name}」を非表示にしました。`
+            : `「${entry.name}」を表示に戻しました。`,
+        );
+      } catch (failure) {
+        apply(!hidden);
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) router.refresh();
+        else setGroupCheckError(hiddenErrorMessage(failure));
+      }
+    });
+  }
+
   function clearEmptyGroupCheck(groupId: number | null) {
     if (groupId === null) return;
     emptyGroupCheckVersions.current.set(
@@ -1881,7 +2004,23 @@ export function ListDetail({
     const removedGroups = new Set(groupIds);
     // D-150：消した持ち物の、まだ送っていない名前・メモの編集は送らない
     for (const itemId of itemIds) discardItemEdit(list.id, itemId);
-    setItems((current) => current.filter((item) => !removedItems.has(item.id)));
+    // D-250：消したグループに残った項目（送っていない非表示の項目）は、Laravel と同じく未分類へ移す。
+    // D-236：「自分だけ」のグループに残った項目は、Laravel が一緒に消す
+    const privateRemoved = new Set(
+      allGroups
+        .filter((group) => removedGroups.has(group.id) && group.is_private)
+        .map((group) => group.id),
+    );
+    setItems((current) =>
+      current.flatMap((item) => {
+        if (removedItems.has(item.id)) return [];
+        if (item.group_id === null || !removedGroups.has(item.group_id))
+          return [item];
+        return privateRemoved.has(item.group_id)
+          ? []
+          : [{ ...item, group_id: null }];
+      }),
+    );
     setGroups((current) =>
       current.filter((group) => !removedGroups.has(group.id)),
     );
@@ -2014,7 +2153,7 @@ export function ListDetail({
         }}
         // D-109：名前を変えたら、保存できた名前で見出しを書き換える。同名の確認には隠したグループも含める。
         // D-236：同名はみんなで共有どうし・自分だけどうしで確かめる
-        otherGroupNames={groups
+        otherGroupNames={allGroups
           .filter(
             (group) =>
               group.id !== groupId &&
@@ -2049,6 +2188,11 @@ export function ListDetail({
           if (groupId !== null)
             openFromRowMenu(() => setSavingGroupId(groupId), backToMenu);
         }}
+        // D-250：同じメニュー・左スワイプの「非表示」。見出しも中の項目もまとめて一覧の下の「非表示」へ移す
+        onHide={() => {
+          if (groupId !== null)
+            handleSetHidden({ kind: "group", id: groupId, name: title }, true);
+        }}
         collapsed={collapsed}
         onToggleCollapsed={() => {
           if (groupId !== null) collapsedGroups.toggle(groupId);
@@ -2076,6 +2220,39 @@ export function ListDetail({
       </GroupSection>
     );
   }
+
+  // D-250：一覧の下の「非表示」に出す行。リストの並び（グループの順、その中は項目の順、未分類は最後）にそろえる。
+  // 非表示のグループの中の項目は、グループの行にまとめる（1件ずつは出さない）
+  const hiddenEntries: HiddenEntry[] = [
+    ...allGroups.flatMap((group): HiddenEntry[] =>
+      group.is_hidden
+        ? [
+            {
+              kind: "group",
+              id: group.id,
+              name: group.name,
+              itemCount: allItems.filter((item) => item.group_id === group.id)
+                .length,
+            },
+          ]
+        : allItems
+            .filter((item) => item.group_id === group.id && item.is_hidden)
+            .map((item) => ({
+              kind: "item",
+              id: item.id,
+              name: item.name,
+              groupName: group.name,
+            })),
+    ),
+    ...allItems
+      .filter((item) => item.group_id === null && item.is_hidden)
+      .map((item): HiddenEntry => ({
+        kind: "item",
+        id: item.id,
+        name: item.name,
+        groupName: null,
+      })),
+  ];
 
   const unmatchedAdds = pendingAdds.filter(
     (row) =>
@@ -2329,8 +2506,10 @@ export function ListDetail({
                         handleBulkDeleted(itemIds, [], result)
                       }
                       // D-142：「項目を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
+                      // D-250：非表示の項目・グループは見えている分ではないので消さずに残す
                       allItemIds={items.map((item) => item.id)}
                       allGroupIds={groups.map((group) => group.id)}
+                      hiddenCount={hiddenEntries.length}
                       onAllDeleted={handleBulkDeleted}
                       saving={reordering || groupChecking !== undefined}
                       canSelectToDelete={items.length > 0 || groups.length > 0}
@@ -2539,6 +2718,19 @@ export function ListDetail({
                 </DragOverlay>
               )}
             </DndContext>
+
+            {/* D-250：非表示の項目・グループがあるときだけ、一覧のいちばん下にたたんで出す */}
+            {hiddenEntries.length > 0 && (
+              <div data-hidden-entries="">
+                <HiddenEntriesSection
+                  entries={hiddenEntries}
+                  open={hiddenOpen}
+                  onOpenChange={setHiddenOpen}
+                  toggleId={hiddenToggleId}
+                  onRestore={(entry) => handleSetHidden(entry, false)}
+                />
+              </div>
+            )}
           </div>
 
           {/* D-134（利用者の指示）：SC-07 では、一覧の下から画面の下までの空きを押しても追加欄を開く
@@ -2561,11 +2753,12 @@ export function ListDetail({
               intoGroupName={
                 groups.find((group) => group.id === pasted.groupId)?.name
               }
-              groupNames={groups.map((group) => group.name)}
+              // D-250：同じ名前の非表示のグループにも入る（Laravel が名前で探す）ので、名前・数・件数は全部で数える
+              groupNames={allGroups.map((group) => group.name)}
               sharedGroupCount={
-                groups.filter((group) => !group.is_private).length
+                allGroups.filter((group) => !group.is_private).length
               }
-              itemCount={items.length}
+              itemCount={allItems.length}
               onAdded={handlePasted}
               onPasteAsOne={() => {
                 const text = asOneLine(pasted.text);
@@ -2591,14 +2784,20 @@ export function ListDetail({
               onAdded={(result) => {
                 // API-34：項目は選んだ順に末尾へ、よく使うグループは同じ名前のグループの最後か新しいグループに入った（D-172）。
                 // SC-08-6：成功したらパネルを閉じて SC-07 に足す
-                const intoHiddenRepeat =
-                  result.items.filter(isRepeatHidden).length;
+                const intoHiddenGroup =
+                  result.items.filter(inHiddenGroup).length;
+                const intoHiddenRepeat = result.items.filter(
+                  (item) => isRepeatHidden(item) && !inHiddenGroup(item),
+                ).length;
                 applyAddedWithGroups(result);
                 setPanelOpen(false);
-                // D-195・D-243：足した項目が繰り返し利用で隠れているときは見えないので、知らせる
-                if (intoHiddenRepeat > 0) {
+                // D-195・D-243：足した項目が繰り返し利用で隠れているときは見えないので、知らせる。
+                // D-250：非表示のグループに入った項目も同じ
+                if (intoHiddenRepeat > 0 || intoHiddenGroup > 0) {
                   setNotice(
-                    `追加した繰り返し利用の${intoHiddenRepeat}件は隠れています。`,
+                    (intoHiddenRepeat > 0
+                      ? `追加した繰り返し利用の${intoHiddenRepeat}件は隠れています。`
+                      : "") + hiddenGroupNotice(intoHiddenGroup),
                   );
                 }
               }}
@@ -2855,6 +3054,21 @@ function privacyErrorMessage(error: unknown): string {
       error.errors.name?.[0] ??
       error.errors._form?.[0] ??
       error.message
+    );
+  }
+  return NETWORK_ERROR_MESSAGE;
+}
+
+// D-250：非表示のグループに入れた項目の知らせ。入れていなければ空
+function hiddenGroupNotice(count: number): string {
+  return count > 0 ? `非表示のグループに入れた${count}件は隠れています。` : "";
+}
+
+// D-250・V-44：非表示の保存に失敗したとき。入力の違反は Laravel の文を出す
+function hiddenErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === "validation_error") {
+    return (
+      error.errors.is_hidden?.[0] ?? error.errors._form?.[0] ?? error.message
     );
   }
   return NETWORK_ERROR_MESSAGE;

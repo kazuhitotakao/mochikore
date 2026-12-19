@@ -187,8 +187,9 @@ class PublicListService
     private function writeSnapshotContents(PackingList $list, PublicList $public): void
     {
         $groupIds = [];
-        // D-236：「自分だけ」のグループと中の項目は、公開の写しに入れない
-        foreach ($list->groups()->shared()->orderBy('sort_order')->orderBy('id')->get() as $group) {
+        // D-236：「自分だけ」のグループと中の項目は、公開の写しに入れない。
+        // D-250：非表示の項目・グループも入れない（利用者が選んだ：見えている分だけを公開する）
+        foreach ($list->groups()->shared()->shown()->orderBy('sort_order')->orderBy('id')->get() as $group) {
             $groupIds[$group->id] = $public->groups()->create([
                 'name' => $group->name,
                 'sort_order' => $group->sort_order,
@@ -197,7 +198,7 @@ class PublicListService
         }
 
         // 持ち物は最大2,000件（D-97）なので、まとめて入れる
-        $items = $list->items()->shared()->orderBy('sort_order')->orderBy('id')->get(['name', 'memo', 'group_id', 'sort_order', 'is_repeating']);
+        $items = $list->items()->shared()->shown()->orderBy('sort_order')->orderBy('id')->get(['name', 'memo', 'group_id', 'sort_order', 'is_repeating']);
         foreach ($items->chunk(500) as $chunk) {
             $public->items()->insert($chunk->map(fn ($item) => [
                 'public_list_id' => $public->id,
@@ -220,8 +221,8 @@ class PublicListService
             throw new ApiException(ApiErrorCode::ListModerated, 'このリストは運営により非公開になっています。');
         }
 
-        // D-236：写しに入らない「自分だけ」のグループの項目は数えない
-        if (! $locked->items()->shared()->exists()) {
+        // D-236・D-250：写しに入らない「自分だけ」のグループの項目と、非表示の項目は数えない
+        if (! $locked->items()->shared()->shown()->exists()) {
             throw new ApiException(ApiErrorCode::ListHasNoItems, '公開するには項目が1件以上必要です。');
         }
 

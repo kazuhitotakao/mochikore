@@ -36,7 +36,7 @@ class PackingListItemController extends Controller
     }
 
     /**
-     * API-11 項目の名前・メモ・チェック・繰り返し利用の変更。送られた項目だけを変える（C-03）。
+     * API-11 項目の名前・メモ・チェック・繰り返し利用・非表示（D-250）の変更。送られた項目だけを変える（C-03）。
      */
     public function update(UpdatePackingListItemRequest $request, PackingListItem $item, PackingListItemService $service): PackingListItemResource
     {

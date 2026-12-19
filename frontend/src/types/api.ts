@@ -166,6 +166,9 @@ export type PackingListGroup = {
   // D-236：共同編集のリストの「自分だけ」のグループ。ほかのメンバーには、グループも中の項目も返さない。
   // 公開・限定公開の内容には入れないので、公開の画面の型にはない
   is_private: boolean;
+  // D-250：非表示にしたグループ。中の項目もまとめて隠れる。共同編集のメンバーにも同じに隠れ、
+  // 公開・限定公開の内容には入れないので、公開の画面の型にはない
+  is_hidden: boolean;
 };
 
 export type PackingListItem = {
@@ -179,6 +182,8 @@ export type PackingListItem = {
   is_checked: boolean;
   // 項目自身の設定。グループの設定とは別に、移動後も保つ。
   is_repeating: boolean;
+  // D-250：非表示にした項目。共同編集のメンバーにも同じに隠れる。公開・限定公開の内容には入れない
+  is_hidden: boolean;
   // D-122：最後にチェックを付けた日時（UTC）。チェックしたことがなければ null。
   // 項目かグループが繰り返し利用のときに「前回」として出す
   last_checked_at: string | null;
@@ -208,10 +213,14 @@ export type MemberName = {
 // いいね・コピーした人の数と、見ている人がいいねしているか・公開した本人かは API-16 だけが返す（API-48 にはない、D-203）
 export type PublicPackingListDetail = PublicPackingListSummary &
   Partial<PublicReactionCounts & { is_liked: boolean; is_owner: boolean }> & {
-    groups: Omit<PackingListGroup, "is_private">[];
+    groups: Omit<PackingListGroup, "is_private" | "is_hidden">[];
     items: Omit<
       PackingListItem,
-      "is_checked" | "last_checked_at" | "checked_by" | "edited_by"
+      | "is_checked"
+      | "is_hidden"
+      | "last_checked_at"
+      | "checked_by"
+      | "edited_by"
     >[];
   };
 

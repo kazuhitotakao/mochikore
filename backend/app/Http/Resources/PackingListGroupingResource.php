@@ -38,6 +38,8 @@ class PackingListGroupingResource extends JsonResource
                 'check_mode' => $group->check_mode,
                 // D-236：本人の「自分だけ」のグループか（ほかのメンバーの「自分だけ」は返さない）
                 'is_private' => $group->isPrivate(),
+                // D-250：非表示にしたグループか。SC-09 は見出しも中の項目も出さず、保存では今までどおり送る
+                'is_hidden' => $group->is_hidden,
             ]),
             'items' => PackingListItemResource::collection($this->items)->resolve($request),
         ];

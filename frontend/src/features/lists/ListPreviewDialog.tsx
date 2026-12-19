@@ -9,6 +9,7 @@ import { rememberOpeningTitle, type ListStatus } from "@/lib/openingTitle";
 import { rememberPrefetched } from "@/lib/pageReuse";
 import type { PackingListDetail, PackingListItem } from "@/types/api";
 import { lastSeenList, snapshotKey } from "./listSnapshot";
+import { shownContents } from "./shownContents";
 
 type Props = {
   listId: number;
@@ -31,11 +32,13 @@ const bySortOrder = (a: { sort_order: number }, b: { sort_order: number }) =>
   a.sort_order - b.sort_order;
 
 // SC-07 と同じく、名前付きグループの順に並べ、未分類を最後に置く。チェックしていない項目だけを出す（カードの「n件」と同じ、D-187）
+// D-250：非表示の項目・グループは出さない（SC-07 の一覧と同じ）
 function uncheckedSections(list: PackingListDetail): Section[] {
-  const unchecked = list.items
+  const shown = shownContents(list.groups, list.items);
+  const unchecked = shown.items
     .filter((item) => !item.is_checked)
     .sort(bySortOrder);
-  const groups = [...list.groups].sort(bySortOrder);
+  const groups = [...shown.groups].sort(bySortOrder);
   const groupIds = new Set(groups.map((group) => group.id));
   const sections: Section[] = groups.map((group) => ({
     key: `group-${group.id}`,
@@ -225,7 +228,7 @@ export function UncheckedItemsPreview({
   if (sections.length === 0) {
     return (
       <p className="pt-3 text-muted">
-        {list.items.length === 0
+        {shownContents(list.groups, list.items).items.length === 0
           ? "項目はまだありません。"
           : "すべてチェック済みです。"}
       </p>

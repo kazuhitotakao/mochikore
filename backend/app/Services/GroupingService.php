@@ -415,10 +415,10 @@ class GroupingService
     }
 
     /**
-     * API-44 グループの名前・共有を変える（D-109・D-236）。送られた項目だけを変え、持ち物の所属・順番は変えない。
+     * API-44 グループの名前・共有・非表示を変える（D-109・D-236・D-250）。送られた項目だけを変え、持ち物の所属・順番は変えない。
      * check_mode は旧画面との互換用で、repeat が来たら中の項目を繰り返し利用にする（D-248）。
      *
-     * @param  array{name?: string, check_mode?: string, is_private?: bool}  $changes
+     * @param  array{name?: string, check_mode?: string, is_private?: bool, is_hidden?: bool}  $changes
      */
     public function update(User $user, PackingListGroup $group, array $changes): PackingListGroup
     {
@@ -442,6 +442,14 @@ class GroupingService
 
             // 同じ名前・同じ設定のままなら、revision も更新日時も変えない（28-05 の変化なしの保存と同じ）
             if (! $target->isDirty()) {
+                return $target;
+            }
+
+            // D-250：非表示だけの変更は、チェックと同じく版も更新日時も変えない。
+            // 所属・順番は変わらないので、開いたままの SC-09 の保存（API-30）とも食い違わない
+            if (! $target->isDirty(['name', 'check_mode', 'private_user_id'])) {
+                $target->save();
+
                 return $target;
             }
 

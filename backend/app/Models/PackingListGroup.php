@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * リスト内の任意の分類（D-56）。リストの用途であるカテゴリー（Category）とは別物。
  */
-#[Fillable(['name', 'sort_order', 'is_checked', 'check_mode'])]
+#[Fillable(['name', 'sort_order', 'is_checked', 'check_mode', 'is_hidden'])]
 class PackingListGroup extends Model
 {
     /** @use HasFactory<PackingListGroupFactory> */
@@ -41,6 +41,8 @@ class PackingListGroup extends Model
             'sort_order' => 'integer',
             'is_checked' => 'boolean',
             'check_mode' => GroupCheckMode::class,
+            // D-250：非表示にしたグループ。中の項目もまとめて隠れる。共同編集のメンバーにも同じに隠す
+            'is_hidden' => 'boolean',
             // D-236：「自分だけ」のグループの持ち主。Fillable には入れず、作る・切り替える処理だけが変える
             'private_user_id' => 'integer',
         ];
@@ -82,6 +84,16 @@ class PackingListGroup extends Model
     public function scopeShared(Builder $query): void
     {
         $query->whereNull('private_user_id');
+    }
+
+    /**
+     * D-250：非表示にしていないグループに絞る。
+     *
+     * @param  Builder<$this>  $query
+     */
+    public function scopeShown(Builder $query): void
+    {
+        $query->where('is_hidden', false);
     }
 
     /**

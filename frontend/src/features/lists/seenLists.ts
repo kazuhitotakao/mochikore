@@ -4,6 +4,7 @@ import type {
   PackingListSummary,
 } from "@/types/api";
 import { listsSeenSince } from "./listSnapshot";
+import { shownContents } from "./shownContents";
 import { sortLists } from "./listSort";
 
 /**
@@ -89,11 +90,14 @@ function newCard(
   };
 }
 
-// D-187：API-05 と同じく、削除していない項目を数える
+// D-187：API-05 と同じく、削除していない項目を数える。
+// D-250：未チェックの数は API-05 と同じく、非表示の項目・非表示のグループの項目を数えない
 function countsOf(list: PackingListDetail) {
   return {
     items_count: list.items.length,
-    unchecked_items_count: list.items.filter((item) => !item.is_checked).length,
+    unchecked_items_count: shownContents(list.groups, list.items).items.filter(
+      (item) => !item.is_checked,
+    ).length,
   };
 }
 

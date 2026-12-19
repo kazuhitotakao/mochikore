@@ -22,6 +22,7 @@ class UpdateGroupRequest extends FormRequest
      * 同じリストのほかのグループとの同名は、親リストをロックしてから GroupingService で確かめる。
      * V-29・D-122：check_mode は normal・repeat だけ。小文字化などの変換はしない（C-02）。
      * D-236：is_private は「自分だけ」にするか。JSON の true/false だけ。
+     * D-250：is_hidden は非表示にするか。JSON の true/false だけ。
      * どちらも送られたときだけ変える（C-03）。
      *
      * @return array<string, ValidationRule|array<mixed>|string>
@@ -36,6 +37,8 @@ class UpdateGroupRequest extends FormRequest
             'check_mode' => ['bail', 'sometimes', 'required', 'string', Rule::in(GroupCheckMode::values())],
             // D-236：「自分だけ」か。JSON の true/false だけ（C-02）
             'is_private' => ['bail', 'sometimes', 'required', 'boolean:strict'],
+            // V-44・D-250：非表示。JSON の true/false だけ（C-02）
+            'is_hidden' => ['bail', 'sometimes', 'required', 'boolean:strict'],
         ];
     }
 
@@ -67,6 +70,6 @@ class UpdateGroupRequest extends FormRequest
      */
     protected function editableFields(): array
     {
-        return ['name', 'check_mode', 'is_private'];
+        return ['name', 'check_mode', 'is_private', 'is_hidden'];
     }
 }

@@ -78,7 +78,7 @@ class PasteItemsTest extends ListApiTestCase
         $added = $this->list->items()->where('sort_order', '>=', 5)->orderBy('sort_order')->get();
         $item = fn (int $index, string $name, ?int $groupId) => [
             'id' => $added[$index]->id, 'name' => $name, 'memo' => null, 'group_id' => $groupId,
-            'sort_order' => 5 + $index, 'is_checked' => false, 'is_repeating' => false, 'last_checked_at' => null,
+            'sort_order' => 5 + $index, 'is_checked' => false, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null,
             // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
             'checked_by' => null, 'edited_by' => null,
         ];
@@ -87,8 +87,8 @@ class PasteItemsTest extends ListApiTestCase
                 'grouping_revision' => 4,
                 // 新しく作ったグループだけを、送った順に名前付きグループの最後へ（sort_order は続き）
                 'groups' => [
-                    ['id' => $medicine->id, 'name' => '薬', 'sort_order' => 2, 'check_mode' => 'normal', 'is_private' => false],
-                    ['id' => $papers->id, 'name' => '書類', 'sort_order' => 3, 'check_mode' => 'normal', 'is_private' => false],
+                    ['id' => $medicine->id, 'name' => '薬', 'sort_order' => 2, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
+                    ['id' => $papers->id, 'name' => '書類', 'sort_order' => 3, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
                 ],
                 // items → groups の順に、送った順で全体の最後から
                 'items' => [

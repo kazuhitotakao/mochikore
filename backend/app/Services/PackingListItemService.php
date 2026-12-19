@@ -113,7 +113,7 @@ class PackingListItemService
     /**
      * API-11 項目の名前・メモ・チェック・繰り返し利用の変更。
      *
-     * @param  array{name?: string, memo?: string|null, is_checked?: bool, is_repeating?: bool}  $attributes
+     * @param  array{name?: string, memo?: string|null, is_checked?: bool, is_repeating?: bool, is_hidden?: bool}  $attributes
      */
     public function update(User $user, PackingListItem $item, array $attributes): PackingListItem
     {
@@ -135,6 +135,11 @@ class PackingListItemService
                 $item->edited_by = $user->id;
             }
             $item->save();
+
+            // D-106・D-250：非表示の項目を戻すと、空に見えていたグループに項目が入るので、空のときのチェックの記録を外す
+            if ($item->wasChanged('is_hidden') && ! $item->is_hidden && $item->group_id !== null) {
+                $list->groups()->whereKey($item->group_id)->update(['is_checked' => false]);
+            }
 
             // D-249：繰り返し利用の項目は、新しく付けたチェックを履歴に残す。
             // 付けて1分以内に外した（押し間違いとして前の記録へ戻した、D-122）ときは、そのチェックの記録を消す
@@ -241,7 +246,8 @@ class PackingListItemService
             $items = $locked->items()->visibleTo($user)->whereKey($itemIds);
             // 確認画面を出した後でチェックや設定が変わっても、繰り返し利用や未チェックの項目を削除しない。
             if ($checkedOnly) {
-                $items->where('is_checked', true)->where('is_repeating', false)
+                // D-250：非表示の項目・非表示のグループの項目も、見えていないので消さない
+                $items->shown()->where('is_checked', true)->where('is_repeating', false)
                     ->whereDoesntHave('group', fn ($group) => $group->where('check_mode', GroupCheckMode::Repeat));
             }
             $validItems = $items->count() === count($itemIds);

@@ -34,7 +34,8 @@ class PackingListController extends Controller
                 // D-236：ほかのメンバーの「自分だけ」のグループの項目は数えない
                 'items' => fn ($query) => $query->visibleTo($user),
                 // D-187：カードに未チェックの数を出す。1件ずつ数えないよう、一覧と一緒に数える
-                'items as unchecked_items_count' => fn ($query) => $query->visibleTo($user)->where('is_checked', false),
+                // D-250：非表示の項目・非表示のグループの項目は、見えている未チェックに数えない
+                'items as unchecked_items_count' => fn ($query) => $query->visibleTo($user)->shown()->where('is_checked', false),
                 'members',
             ])
             // D-136：公開中かは公開用の写しがあるかで決める。1件ずつ数えないよう、まとめて読む
