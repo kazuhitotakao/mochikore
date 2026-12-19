@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -78,6 +79,16 @@ class PackingListItem extends Model
     public function group(): BelongsTo
     {
         return $this->belongsTo(PackingListGroup::class);
+    }
+
+    /**
+     * D-249：繰り返し利用の項目にチェックを付けた履歴。
+     *
+     * @return HasMany<PackingListItemCheck, $this>
+     */
+    public function checks(): HasMany
+    {
+        return $this->hasMany(PackingListItemCheck::class);
     }
 
     /**

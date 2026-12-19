@@ -72,6 +72,9 @@ type Props = {
   // SC-07-10・17：「よく使う項目に保存」を選んだとき。backToMenu はダイアログを「キャンセル」で閉じたときに
   // この行の「…」を開き直す（D-189）
   onSaveAsFavorite: (item: PackingListItem, backToMenu: () => void) => void;
+  // SC-07-28・D-249：「チェックの履歴」を開く（前回のチェックの「3日前」・「…」）。backToMenu は「…」から開いたときに、
+  // 閉じたらこの行の「…」を開き直す（D-189）。渡さなければ「3日前」を押せる形にしない
+  onShowHistory?: (item: PackingListItem, backToMenu: () => void) => void;
   // D-166：「グループにする」を選んだとき。項目の名前で空のグループを作り、この項目は見出しに変わる
   onConvertToGroup: (item: PackingListItem) => void;
   // 並べ替えの保存中は、続けて動かせないようにする
@@ -101,6 +104,7 @@ export function ItemRow({
   onRetryEdit,
   onDiscardEdit,
   onSaveAsFavorite,
+  onShowHistory,
   onConvertToGroup,
   sortDisabled,
   swipeOpen,
@@ -309,6 +313,18 @@ export function ItemRow({
             } satisfies RowMenuItem,
           ]
         : []),
+      // D-249（利用者が案から選んだ）：前回のチェックがある繰り返し利用の項目だけ。PC の「…」から開けるようにし、
+      // 指の端末では「3日前」を押して開くので、左スワイプのボタンには並べない（swipe なし）
+      ...(onShowHistory && lastChecked
+        ? [
+            {
+              key: "history",
+              label: "チェックの履歴",
+              icon: "history",
+              onSelect: () => onShowHistory(shown, backToMenu),
+            } satisfies RowMenuItem,
+          ]
+        : []),
       {
         key: "save",
         label: "よく使う項目に保存",
@@ -504,13 +520,30 @@ export function ItemRow({
                 サーバーとブラウザで日付の境目がずれても、ブラウザの表示を使う */}
           {lastChecked && !editing && (
             <span className={firstLine}>
-              <span
-                id={lastCheckedId}
-                className="shrink-0 text-xs whitespace-nowrap text-muted large:text-sm xlarge:text-base"
-              >
-                <span className="sr-only">前回のチェック：</span>
-                <span suppressHydrationWarning>{lastChecked}</span>
-              </span>
+              {onShowHistory ? (
+                // SC-07-28・D-249（利用者が案から選んだ）：押すと「チェックの履歴」を開く。押せる範囲は44px四方にする（D-73）。
+                // 名前と同じく、ここをつかんでも並べ替えられる
+                <button
+                  type="button"
+                  aria-label={`前回のチェック：${lastChecked}。チェックの履歴`}
+                  aria-haspopup="dialog"
+                  onClick={() => onShowHistory(shown, () => {})}
+                  className="tap-target shrink-0 cursor-grab rounded text-xs whitespace-nowrap text-muted hover:text-foreground large:text-sm xlarge:text-base"
+                >
+                  <span id={lastCheckedId}>
+                    <span className="sr-only">前回のチェック：</span>
+                    <span suppressHydrationWarning>{lastChecked}</span>
+                  </span>
+                </button>
+              ) : (
+                <span
+                  id={lastCheckedId}
+                  className="shrink-0 text-xs whitespace-nowrap text-muted large:text-sm xlarge:text-base"
+                >
+                  <span className="sr-only">前回のチェック：</span>
+                  <span suppressHydrationWarning>{lastChecked}</span>
+                </span>
+              )}
             </span>
           )}
 

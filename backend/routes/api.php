@@ -16,6 +16,7 @@ use App\Http\Controllers\ForgotPasswordController;
 use App\Http\Controllers\ImportItemsController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\InviteLinkController;
+use App\Http\Controllers\ItemCheckHistoryController;
 use App\Http\Controllers\ListHideController;
 use App\Http\Controllers\ListMemberController;
 use App\Http\Controllers\ListOrderController;
@@ -165,6 +166,8 @@ Route::middleware('auth:sanctum')->group(function () {
         // 削除済み（SoftDeletes）の持ち物は見つからず、404 になる
         Route::patch('/items/{item}', [PackingListItemController::class, 'update'])->middleware(NotifyListChange::class);
         Route::delete('/items/{item}', [PackingListItemController::class, 'destroy'])->middleware(NotifyListChange::class);
+        // API-91・D-249：チェックの履歴。読むだけなので配信しない
+        Route::get('/items/{item}/check-history', ItemCheckHistoryController::class);
         // 削除済みの持ち物を読み込めるよう withTrashed を付ける。完全に削除されたものは404
         Route::post('/items/{item}/restore', RestorePackingListItemController::class)->withTrashed()->middleware(NotifyListChange::class);
         // API-75・D-166：項目の名前で空のグループを作り、項目は見出しに変わる

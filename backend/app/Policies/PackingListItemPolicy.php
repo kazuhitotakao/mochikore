@@ -19,4 +19,13 @@ class PackingListItemPolicy
             ? Response::allow()
             : Response::denyAsNotFound();
     }
+
+    /**
+     * D-249：チェックの履歴を読む（API-91）。中身を変える操作と同じ人（所有者と共同編集のメンバー）が見られ、
+     * ほかのメンバーの「自分だけ」のグループの項目は、存在しない項目と同じ404にする（D-236）。
+     */
+    public function view(User $user, PackingListItem $item): Response
+    {
+        return $this->editContents($user, $item);
+    }
 }

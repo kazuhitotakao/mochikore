@@ -80,6 +80,7 @@ import {
 } from "./listPublications";
 import { lastSeenList, rememberList, snapshotKey } from "./listSnapshot";
 import { ItemRow, itemCheckboxId } from "./ItemRow";
+import { CheckHistoryDialog } from "./CheckHistoryDialog";
 import {
   bulkDeleteErrorMessage,
   isNotFound,
@@ -454,6 +455,9 @@ export function ListDetail({
     close();
     back?.();
   }
+  // SC-07-28・D-249：チェックの履歴を見ている項目。null ならダイアログを出さない。行の「…」から開いたときは、
+  // 閉じたら（「閉じる」・Esc・外枠）その行の「…」を開き直す（D-189）。「3日前」から開いたときは開き直さない
+  const [historyItem, setHistoryItem] = useState<PackingListItem | null>(null);
   // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、
   // チェック済みの表示（SC-07-20）は、開け閉めしても消えない（D-94）
   const [panelOpen, setPanelOpen] = useState(false);
@@ -1554,6 +1558,9 @@ export function ListDetail({
               onSaveAsFavorite={(target, backToMenu) =>
                 openFromRowMenu(() => setSavingItem(target), backToMenu)
               }
+              onShowHistory={(target, backToMenu) =>
+                openFromRowMenu(() => setHistoryItem(target), backToMenu)
+              }
               onConvertToGroup={handleConvertToGroup}
               sortDisabled={reordering}
               {...swipeProps(`item-${item.id}`)}
@@ -2622,6 +2629,16 @@ export function ListDetail({
                 // SC-07-27・共通4：保存できたら知らせる。グループそのものは変わらない（D-66）
                 setNotice("保存しました");
               }}
+            />
+          )}
+
+          {historyItem && (
+            <CheckHistoryDialog
+              key={historyItem.id}
+              listId={list.id}
+              itemId={historyItem.id}
+              itemName={historyItem.name}
+              onClose={() => cancelRowMenuDialog(() => setHistoryItem(null))}
             />
           )}
 
