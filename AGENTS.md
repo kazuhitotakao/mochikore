@@ -116,6 +116,7 @@ npx eslint .
 npx prettier --check .
 npx next typegen
 npx tsc --noEmit
+node --test tests/*.test.mjs
 
 # backend（/workspace/backend）
 ./vendor/bin/pint --test
