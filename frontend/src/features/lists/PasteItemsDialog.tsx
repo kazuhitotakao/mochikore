@@ -50,6 +50,8 @@ type Props = {
   listId: number;
   // 貼り付けた文（まだどこにも入れていない）
   text: string;
+  // D-247：グループの中の追加欄に貼り付けたときの、そのグループの名前。見出しのない行はこのグループに入れる
+  intoGroupName?: string;
   // 今あるグループの名前。同じ名前（完全一致）の見出しはそのグループの最後に入る
   groupNames: readonly string[];
   // D-236：みんなで共有のグループの数。新しく作るグループはみんなで共有になり、上限はみんなで共有のグループで数える
@@ -73,6 +75,7 @@ type Props = {
 export function PasteItemsDialog({
   listId,
   text,
+  intoGroupName,
   groupNames,
   sharedGroupCount,
   itemCount,
@@ -86,7 +89,7 @@ export function PasteItemsDialog({
   const titleId = useId();
   const summaryId = useId();
   const [draft, setDraft] = useState<PasteDraft>(() =>
-    draftFromRows(parsePastedText(text)),
+    draftFromRows(parsePastedText(text), intoGroupName),
   );
   // 操作を出している行（「…」を押した行）と、名前を変えている行
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -179,7 +182,8 @@ export function PasteItemsDialog({
         : itemCount + adding > MAX_ITEMS_PER_LIST
           ? ITEM_LIMIT_MESSAGE
           : null;
-  const empty = adding === 0 && payload.groups.length === 0;
+  // D-247：今あるグループの見出しだけが残っても（中の行を全部外したとき）、足すものはない
+  const empty = adding === 0 && newGroups === 0;
 
   function changeDraft(update: (current: PasteDraft) => PasteDraft) {
     setError(null);

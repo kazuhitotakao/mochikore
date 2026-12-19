@@ -35,11 +35,26 @@ export type PasteDraft = {
 
 /**
  * 読み取った行をプレビューの形にする。最初の見出しより前と「未分類」の見出しの後の項目はグループに入れない。
- * 同じ見出しが2回出たら1つのグループにまとめる（送る中の同名は V-34 で断られるため）
+ * 同じ見出しが2回出たら1つのグループにまとめる（送る中の同名は V-34 で断られるため）。
+ * D-247（利用者が案から選んだ）：グループの中の追加欄に貼り付けたときは、そのグループの名前を intoGroupName に渡す。
+ * 最初の見出しより前の項目はそのグループに入れる（同じ名前の見出しの後の項目も、同じグループにまとまる）
  */
-export function draftFromRows(rows: readonly PasteRow[]): PasteDraft {
+export function draftFromRows(
+  rows: readonly PasteRow[],
+  intoGroupName?: string,
+): PasteDraft {
   const draft: PasteDraft = { groups: [], ungrouped: [] };
   let current: PasteGroup | null = null;
+  if (intoGroupName !== undefined) {
+    // 行の番号（1から）と重ならない番号にする
+    current = {
+      id: rows.length + 1,
+      name: intoGroupName,
+      truncated: false,
+      items: [],
+    };
+    draft.groups.push(current);
+  }
   for (const [index, row] of rows.entries()) {
     // dnd-kit は 0 の ID をうまく扱えないので、1から数える
     const id = index + 1;
