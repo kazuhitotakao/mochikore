@@ -38,6 +38,7 @@ class PackingListItem extends Model
 
     /**
      * D-122：チェックを付けてからこの秒数のうちに1件ずつ外したら、押し間違いとして付ける前の日時へ戻す。
+     * D-245：1件ずつ外してからこの秒数のうちに付け直したら、外したのを取り消したとみなし、前の記録を残す。
      */
     public const CHECK_CORRECTION_SECONDS = 60;
 
@@ -55,6 +56,8 @@ class PackingListItem extends Model
             // D-130：最後にチェックを付けた人と、その1つ前（日時と組で持つ）。Fillable には入れず、チェックの処理だけが変える
             'checked_by' => 'integer',
             'previous_checked_by' => 'integer',
+            // D-245：1件ずつチェックを外した日時。Fillable には入れず、チェックの処理だけが変える。APIには返さない
+            'unchecked_at' => 'datetime',
             // D-223：最後に追加した人・名前かメモを変えた人。Fillable には入れず、追加と名前・メモの変更の処理だけが変える
             'edited_by' => 'integer',
             'sort_order' => 'integer',
