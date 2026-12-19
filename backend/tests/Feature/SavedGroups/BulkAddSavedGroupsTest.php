@@ -78,8 +78,9 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
             ->all();
     }
 
-    public function test_名前付きグループの最後に覚えた種類で作り、中の項目を未チェックで入れる(): void
+    public function test_名前付きグループの最後に作り、中の項目を未チェックで入れる(): void
     {
+        // D-248：repeat が残っていた候補から足しても、グループは normal で作り、中の項目を繰り返し利用にする
         $repeat = $this->savedGroup('いつもの', ['ハンカチ'], checkMode: GroupCheckMode::Repeat);
         $clothes = PackingListGroup::factory()->for($this->list)->create(['name' => '衣類', 'sort_order' => 0]);
         PackingListItem::factory()->for($this->list)->create(['name' => 'シャツ', 'group_id' => $clothes->id, 'sort_order' => 4]);
@@ -99,7 +100,7 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
             'data' => [
                 'grouping_revision' => 4,
                 'groups' => [
-                    ['id' => $created[0]->id, 'name' => 'いつもの', 'sort_order' => 1, 'check_mode' => 'repeat', 'is_private' => false],
+                    ['id' => $created[0]->id, 'name' => 'いつもの', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false],
                     ['id' => $created[1]->id, 'name' => '洗面用具', 'sort_order' => 2, 'check_mode' => 'normal', 'is_private' => false],
                 ],
                 'items' => [

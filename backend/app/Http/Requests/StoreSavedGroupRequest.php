@@ -21,7 +21,7 @@ class StoreSavedGroupRequest extends FormRequest
     /**
      * V-21：名前は V-14（グループ名）、カテゴリーは V-05 と同じ条件。予約名「未分類」は使えない。
      * 同じカテゴリーの同名と100件の上限は SavedGroupService で確かめる。
-     * V-29・D-122：チェックの動き（normal・repeat）も一緒に覚える。
+     * V-29：check_mode（normal・repeat）は旧画面との互換用で受け取る。repeat は中の項目の設定に置き換える（D-248）。
      * D-172：リストの内容（SC-07）から保存するときは、中の項目の名前（V-08）を保存した順に送る。
      * グループ整理（SC-09）は送らない（同じ名前の候補の中の項目は変えない）。
      *
