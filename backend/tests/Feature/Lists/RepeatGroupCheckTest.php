@@ -13,6 +13,7 @@ use Illuminate\Testing\TestResponse;
 /**
  * D-122 繰り返し利用のグループ：チェックを付けた日時（前回の日付）を覚える。チェックは自動では外さず、利用者が外す。
  * 外しても日時は残し、付けてから1分以内に1件ずつ外したときだけ、押し間違いとして付ける前の日時へ戻す。
+ * D-245：1件ずつ外してから1分以内に付け直したら、外したのを取り消したとみなし、前の日時を残す。
  */
 class RepeatGroupCheckTest extends ListApiTestCase
 {
@@ -276,6 +277,131 @@ class RepeatGroupCheckTest extends ListApiTestCase
             $this->assertFalse($items[$name]['is_checked']);
             $this->assertSame($checkedAt->toJSON(), $items[$name]['last_checked_at']);
         }
+    }
+
+    public function test_外してから1分以内に付け直すと、前回の日付を残す(): void
+    {
+        $before = $this->at('2026-11-22 09:00:00');
+        $this->check($this->milk)->assertOk();
+
+        // 3日後に外して、30秒後に付け直す（外したのを取り消した）
+        $this->at('2026-11-25 10:00:00');
+        $this->check($this->milk, false)->assertOk()->assertJsonPath('data.last_checked_at', $before->toJSON());
+        $this->at('2026-11-25 10:00:30');
+        $this->check($this->milk)->assertOk()
+            ->assertJsonPath('data.is_checked', true)
+            ->assertJsonPath('data.last_checked_at', $before->toJSON())
+            ->assertJsonMissingPath('data.unchecked_at');
+
+        $milk = $this->milk->fresh();
+        $this->assertSame($this->user->id, $milk->checked_by);
+        $this->assertNull($milk->previous_checked_at);
+        $this->assertNull($milk->unchecked_at);
+
+        // もう一度外して、ちょうど1分後に付け直しても残す
+        $this->at('2026-11-25 10:00:40');
+        $this->check($this->milk, false)->assertOk();
+        $this->at('2026-11-25 10:01:40');
+        $this->check($this->milk)->assertOk()->assertJsonPath('data.last_checked_at', $before->toJSON());
+    }
+
+    public function test_外してから1分を過ぎて付け直すと、今の日時を記録する(): void
+    {
+        $before = $this->at('2026-11-22 09:00:00');
+        $this->check($this->milk)->assertOk();
+
+        $this->at('2026-11-25 10:00:00');
+        $this->check($this->milk, false)->assertOk();
+        $checkedAt = $this->at('2026-11-25 10:01:01');
+        $this->check($this->milk)->assertOk()->assertJsonPath('data.last_checked_at', $checkedAt->toJSON());
+
+        // すぐ外すと、付け間違いとして前の日付に戻る（D-122）
+        $this->check($this->milk, false)->assertOk()->assertJsonPath('data.last_checked_at', $before->toJSON());
+    }
+
+    public function test_付け間違いを取り消した後の付け直しは、今の日時を記録する(): void
+    {
+        $before = $this->at('2026-11-22 09:00:00');
+        $this->check($this->milk)->assertOk();
+        $this->at('2026-11-22 18:00:00');
+        $this->check($this->milk, false)->assertOk();
+
+        // 付けてすぐ外す（付け間違いの取り消し）。その後の付け直しは、外してから1分以内でも新しいチェック
+        $this->at('2026-11-25 10:00:00');
+        $this->check($this->milk)->assertOk();
+        $this->at('2026-11-25 10:00:10');
+        $this->check($this->milk, false)->assertOk()->assertJsonPath('data.last_checked_at', $before->toJSON());
+        $checkedAt = $this->at('2026-11-25 10:00:20');
+        $this->check($this->milk)->assertOk()->assertJsonPath('data.last_checked_at', $checkedAt->toJSON());
+    }
+
+    public function test_共同編集のメンバーが1分以内に付け直したときも、前回の日付と付けた人を残す(): void
+    {
+        $member = User::factory()->create();
+        $this->list->members()->create(['user_id' => $member->id]);
+        $before = $this->at('2026-11-22 09:00:00');
+        $this->check($this->milk)->assertOk();
+
+        // 所有者が外した直後に、メンバーが付け直す。経過はサーバーの時刻で数える
+        $this->at('2026-11-25 10:00:00');
+        $this->check($this->milk, false)->assertOk();
+        $this->at('2026-11-25 10:00:30');
+        $this->app['auth']->forgetGuards();
+        $this->actingAsUser($member)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true])
+            ->assertOk()
+            ->assertJsonPath('data.is_checked', true)
+            ->assertJsonPath('data.last_checked_at', $before->toJSON());
+        $this->assertSame($this->user->id, $this->milk->fresh()->checked_by);
+    }
+
+    public function test_まとめて外した後は、1分以内に付け直しても今の日時を記録する(): void
+    {
+        $this->at('2026-11-22 09:00:00');
+        $this->bulkCheck([$this->milk, $this->egg], true)->assertOk();
+
+        // 卵は1件ずつ外した直後に、見出しからまとめて外す（次に使う準備）
+        $this->at('2026-11-25 10:00:00');
+        $this->check($this->egg, false)->assertOk();
+        $this->at('2026-11-25 10:00:10');
+        $this->bulkCheck([$this->milk, $this->egg], false)->assertOk();
+        $this->assertNull($this->egg->fresh()->unchecked_at);
+
+        $checkedAt = $this->at('2026-11-25 10:00:20');
+        $this->check($this->milk)->assertOk()->assertJsonPath('data.last_checked_at', $checkedAt->toJSON());
+        $this->check($this->egg)->assertOk()->assertJsonPath('data.last_checked_at', $checkedAt->toJSON());
+    }
+
+    public function test_1件ずつ外した後にまとめて付けると、1分以内でも今の日時を記録する(): void
+    {
+        $this->at('2026-11-22 09:00:00');
+        $this->check($this->milk)->assertOk();
+
+        $this->at('2026-11-25 10:00:00');
+        $this->check($this->milk, false)->assertOk();
+        $checkedAt = $this->at('2026-11-25 10:00:30');
+        $this->bulkCheck([$this->milk, $this->egg], true)->assertOk()
+            ->assertJsonPath('data.0.name', '牛乳')
+            ->assertJsonPath('data.0.last_checked_at', $checkedAt->toJSON())
+            ->assertJsonMissingPath('data.0.unchecked_at');
+        $this->assertNull($this->milk->fresh()->unchecked_at);
+    }
+
+    public function test_チェックを全部外した後は、1分以内に付け直しても今の日時を記録する(): void
+    {
+        $this->at('2026-11-22 09:00:00');
+        $this->check($this->milk)->assertOk();
+        $this->check($this->miso)->assertOk();
+
+        // 牛乳は1件ずつ外した直後に、「チェックを全部外す」（次に使う準備）
+        $this->at('2026-11-25 10:00:00');
+        $this->check($this->milk, false)->assertOk();
+        $this->at('2026-11-25 10:00:10');
+        $this->actingAsUser($this->user)->postJson("/api/lists/{$this->list->id}/reset-checks")->assertNoContent();
+        $this->assertNull($this->milk->fresh()->unchecked_at);
+
+        $checkedAt = $this->at('2026-11-25 10:00:20');
+        $this->check($this->milk)->assertOk()->assertJsonPath('data.last_checked_at', $checkedAt->toJSON());
+        $this->check($this->miso)->assertOk()->assertJsonPath('data.last_checked_at', $checkedAt->toJSON());
     }
 
     public function test_並べ替えで通常のグループへ移しても、前の日のチェックと日付を保つ(): void

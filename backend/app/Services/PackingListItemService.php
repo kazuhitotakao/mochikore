@@ -134,6 +134,8 @@ class PackingListItemService
      * ただし付けてから1分以内に外したら、押し間違いとして付ける前の日時へ戻す。
      * 経過はサーバーの時刻で数え、共同編集でほかのメンバーが外したときも同じにする。
      * D-130：付けた人も日時と組で覚える。外しても残し（繰り返し利用の「前回」に添える）、1分以内の戻しでは一緒に戻す。
+     * D-245（利用者が案から選んだ）：外してから1分以内に付け直したら、外したのを取り消したとみなし、
+     * 前の記録（日時と人）を残す（「3日前」が「今日」に変わらない）。経過の数え方は D-122 と同じ。
      */
     private function recordCheck(User $user, PackingListItem $item, bool $checked): void
     {
@@ -142,16 +144,24 @@ class PackingListItemService
             return;
         }
 
+        $since = now()->subSeconds(PackingListItem::CHECK_CORRECTION_SECONDS);
         if ($checked) {
-            $item->previous_checked_at = $item->last_checked_at;
-            $item->previous_checked_by = $item->checked_by;
-            $item->last_checked_at = now();
-            $item->checked_by = $user->id;
-        } elseif ($item->last_checked_at?->gte(now()->subSeconds(PackingListItem::CHECK_CORRECTION_SECONDS))) {
+            if (! $item->unchecked_at?->gte($since)) {
+                $item->previous_checked_at = $item->last_checked_at;
+                $item->previous_checked_by = $item->checked_by;
+                $item->last_checked_at = now();
+                $item->checked_by = $user->id;
+            }
+            $item->unchecked_at = null;
+        } elseif ($item->last_checked_at?->gte($since)) {
             $item->last_checked_at = $item->previous_checked_at;
             $item->checked_by = $item->previous_checked_by;
             $item->previous_checked_at = null;
             $item->previous_checked_by = null;
+            // 付け間違いを取り消しただけなので、この後の付け直しは新しいチェックとして記録する
+            $item->unchecked_at = null;
+        } else {
+            $item->unchecked_at = now();
         }
     }
 
@@ -377,11 +387,14 @@ class PackingListItemService
                     'previous_checked_by' => DB::raw('checked_by'),
                     'checked_by' => $user->id,
                     'is_checked' => true,
+                    // D-245：まとめて付けたときは、外してからの時間に関係なく新しいチェックとして記録する
+                    'unchecked_at' => null,
                 ]);
             } else {
                 // D-122・D-130：グループ単位でまとめて外すときは、付けてからの時間に関係なく日時と付けた人を残す
-                // （1分以内の押し間違いとして戻すのは、1件ずつ外したときだけ）
-                $list->items()->whereKey($itemIds)->update(['is_checked' => false]);
+                // （1分以内の押し間違いとして戻すのは、1件ずつ外したときだけ）。
+                // D-245：まとめて外すのは次に使う準備なので、1件ずつ外した日時を消し、この後のチェックは新しく記録する
+                $list->items()->whereKey($itemIds)->update(['is_checked' => false, 'unchecked_at' => null]);
             }
 
             return $list->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();

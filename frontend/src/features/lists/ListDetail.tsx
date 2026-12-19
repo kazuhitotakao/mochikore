@@ -86,6 +86,7 @@ import {
   itemAdditionLimitMessage,
   itemErrorMessage,
 } from "./itemErrors";
+import { keepsCheckRecord, opensRecheckWindow } from "./checkRecord";
 import { enqueueItemSave } from "./itemSaveQueue";
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
@@ -188,6 +189,26 @@ function checkedLocally(
     last_checked_at: checked ? new Date().toISOString() : item.last_checked_at,
     checked_by: checked ? null : item.checked_by,
   };
+}
+
+// D-245（利用者が案から選んだ）：1件ずつ押したチェック。外してから1分以内の付け直しは、前回のチェックとチェックした人を
+// 変えずに出す（保存しても変わらない。「今日」を一度出してから戻さない）。外した時刻は recentUnchecks に覚える
+function toggledLocally(
+  item: PackingListItem,
+  recentUnchecks: Map<number, number>,
+): PackingListItem {
+  const checked = !item.is_checked;
+  const now = Date.now();
+  const keepRecord =
+    checked && keepsCheckRecord(recentUnchecks.get(item.id), now);
+  if (!checked && opensRecheckWindow(item.last_checked_at, now)) {
+    recentUnchecks.set(item.id, now);
+  } else {
+    recentUnchecks.delete(item.id);
+  }
+  return keepRecord
+    ? { ...item, is_checked: true }
+    : checkedLocally(item, checked);
 }
 
 // 保存に失敗したとき、押す前のチェック・前回の日付・チェックした人に戻す
@@ -933,6 +954,7 @@ export function ListDetail({
 
   function handleChecksReset() {
     groupCheckUndo.current.clear();
+    recentUnchecks.current.clear();
     for (const group of groups) {
       cancelGroupHide(group.id);
       emptyGroupCheckVersions.current.set(
@@ -1627,6 +1649,7 @@ export function ListDetail({
       // 1件ずつ付けて隠れるのを待っている持ち物も、外したらすぐ戻す
       if (!checked) for (const item of changedItems) cancelHide(item.id);
     }
+    for (const id of targetIds) recentUnchecks.current.delete(id);
     setItems((current) =>
       current.map((item) =>
         targetIds.has(item.id) ? checkedLocally(item, checked) : item,
@@ -1683,6 +1706,9 @@ export function ListDetail({
   const pendingItemChecks = useRef(
     new Map<number, { wanted: boolean; before: PackingListItem }>(),
   );
+  // D-245：1件ずつ外した時刻（項目の ID → 時刻）。1分以内の付け直しで、前回のチェックを変えずに出すために覚える。
+  // まとめて付ける・外す（見出しのチェック・チェックを全部外す）と消す（その後のチェックは新しく記録される）
+  const recentUnchecks = useRef(new Map<number, number>());
 
   // SC-07-7・F-06・D-146（利用者の指示）：チェックを押した瞬間に表示を変え、隠す・下へ動かすのもすぐ始める（D-94・D-122）。
   // 保存（API-11）は裏で送り、失敗したら押す前の状態に戻して画面下に理由を出す。
@@ -1690,7 +1716,7 @@ export function ListDetail({
   function handleToggleCheck(item: PackingListItem) {
     const checked = !item.is_checked;
     setGroupCheckError(null);
-    handleChanged(checkedLocally(item, checked));
+    handleChanged(toggledLocally(item, recentUnchecks.current));
     const pending = pendingItemChecks.current.get(item.id);
     if (pending) {
       pending.wanted = checked;
