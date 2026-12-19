@@ -80,17 +80,17 @@ class StoreSavedGroupTest extends ListApiTestCase
             ->assertJsonPath('data.0.repeating_item_indexes', [1]);
     }
 
-    public function test_チェックの動きも一緒に覚える(): void
+    public function test_repeatを送っても、候補はnormalで覚える(): void
     {
-        // D-122：候補から足したグループは、覚えた設定で始まる
+        // D-248：check_mode は旧画面との互換用。繰り返し利用は中の項目に持つ（D-243）
         $this->save(['name' => 'いつもの買い物', 'category_id' => $this->categoryId('買い物'), 'check_mode' => 'repeat'])
             ->assertCreated()
-            ->assertJsonPath('data.check_mode', 'repeat');
+            ->assertJsonPath('data.check_mode', 'normal');
 
-        $this->assertSame(GroupCheckMode::Repeat, SavedGroup::sole()->check_mode);
+        $this->assertSame(GroupCheckMode::Normal, SavedGroup::sole()->check_mode);
     }
 
-    public function test_同じ名前を別の設定で保存し直すと、増やさずに新しい設定で上書きする(): void
+    public function test_同じ名前をrepeatで保存し直しても、増やさずnormalのまま返す(): void
     {
         $existing = SavedGroup::factory()->for($this->user)->create([
             'name' => 'いつもの買い物',
@@ -100,10 +100,10 @@ class StoreSavedGroupTest extends ListApiTestCase
         $this->save(['name' => 'いつもの買い物', 'category_id' => $this->categoryId('買い物'), 'check_mode' => 'repeat'])
             ->assertOk()
             ->assertJsonPath('data.id', $existing->id)
-            ->assertJsonPath('data.check_mode', 'repeat');
+            ->assertJsonPath('data.check_mode', 'normal');
 
         $this->assertSame(1, SavedGroup::count());
-        $this->assertSame(GroupCheckMode::Repeat, $existing->fresh()->check_mode);
+        $this->assertSame(GroupCheckMode::Normal, $existing->fresh()->check_mode);
     }
 
     /**
@@ -254,15 +254,16 @@ class StoreSavedGroupTest extends ListApiTestCase
 
     public function test_同じ名前を保存し直すと、中の項目も新しい内容で上書きする(): void
     {
-        // D-172：確認なしで上書きする（D-122 のチェックの動きの上書きと同じ）
+        // D-172：確認なしで上書きする。D-248：repeat を送ると、中の項目をすべて繰り返し利用で覚える
         $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
         $existing->items()->createMany([['name' => '石けん', 'sort_order' => 0], ['name' => 'タオル', 'sort_order' => 1]]);
 
         $this->save(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり'), 'check_mode' => 'repeat', 'items' => ['歯ブラシ', '歯みがき粉']])
             ->assertOk()
             ->assertJsonPath('data.id', $existing->id)
-            ->assertJsonPath('data.check_mode', 'repeat')
-            ->assertJsonPath('data.items', ['歯ブラシ', '歯みがき粉']);
+            ->assertJsonPath('data.check_mode', 'normal')
+            ->assertJsonPath('data.items', ['歯ブラシ', '歯みがき粉'])
+            ->assertJsonPath('data.repeating_item_indexes', [0, 1]);
 
         $this->assertSame(1, SavedGroup::count());
         $this->assertSame(['歯ブラシ', '歯みがき粉'], $this->itemNames($existing));
@@ -282,16 +283,32 @@ class StoreSavedGroupTest extends ListApiTestCase
 
     public function test_中の項目を送らなければ、同じ名前の候補の中の項目は変えない(): void
     {
-        // D-172：グループ整理（SC-09）の保存は名前と種類だけ
+        // D-172：グループ整理（SC-09）の保存は名前だけ
+        $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
+        $existing->items()->createMany([['name' => '石けん', 'sort_order' => 0], ['name' => 'タオル', 'sort_order' => 1]]);
+
+        $response = $this->save(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')])
+            ->assertOk()
+            ->assertJsonPath('data.items', ['石けん', 'タオル']);
+
+        $this->assertArrayNotHasKey('repeating_item_indexes', $response->json('data'));
+        $this->assertSame(['石けん', 'タオル'], $this->itemNames($existing));
+    }
+
+    public function test_中の項目を送らずにrepeatを送ると、覚えている項目を繰り返し利用にする(): void
+    {
+        // D-248：旧画面のグループ整理（SC-09）からの保存。項目の名前と順番は変えない
         $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
         $existing->items()->createMany([['name' => '石けん', 'sort_order' => 0], ['name' => 'タオル', 'sort_order' => 1]]);
 
         $this->save(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり'), 'check_mode' => 'repeat'])
             ->assertOk()
-            ->assertJsonPath('data.check_mode', 'repeat')
-            ->assertJsonPath('data.items', ['石けん', 'タオル']);
+            ->assertJsonPath('data.check_mode', 'normal')
+            ->assertJsonPath('data.items', ['石けん', 'タオル'])
+            ->assertJsonPath('data.repeating_item_indexes', [0, 1]);
 
         $this->assertSame(['石けん', 'タオル'], $this->itemNames($existing));
+        $this->assertSame(GroupCheckMode::Normal, $existing->fresh()->check_mode);
     }
 
     public function test_中の項目は200件まで保存でき、201件なら422で保存しない(): void

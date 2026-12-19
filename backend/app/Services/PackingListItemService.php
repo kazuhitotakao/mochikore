@@ -42,6 +42,22 @@ class PackingListItemService
     }
 
     /**
+     * D-248：旧画面が送る check_mode=repeat を、今の決まり（項目ごとの設定、D-243）に置き換える。
+     * グループの中に今ある項目をまとめて繰り返し利用にする（API-90 と同じく、項目の更新日時・親の版は変えない）。
+     * 親リストをロックした後で呼ぶ。
+     *
+     * @param  list<int>  $groupIds
+     */
+    public function markGroupItemsRepeating(PackingList $locked, array $groupIds): void
+    {
+        if ($groupIds === []) {
+            return;
+        }
+
+        $locked->items()->whereIn('group_id', $groupIds)->where('is_repeating', false)->toBase()->update(['is_repeating' => true]);
+    }
+
+    /**
      * API-10 持ち物の追加。D-241：位置が指定されたときだけ同じグループ内へ挿入する。
      *
      * @param  array{group_id: int, item_id: int}|null  $position
@@ -433,7 +449,8 @@ class PackingListItemService
         $items = array_map(fn (int $id) => ['name' => $savedItems[$id]->name, 'is_checked' => false], $savedItemIds);
         $groups = array_map(fn (int $id) => [
             'name' => $savedGroups[$id]->name,
-            'check_mode' => $savedGroups[$id]->check_mode,
+            // D-248：リストのグループは normal だけで保存する（繰り返し利用は中の項目に持つ）
+            'check_mode' => GroupCheckMode::Normal,
             'items' => $savedGroups[$id]->items
                 ->map(fn (SavedGroupItem $item) => [
                     'name' => $item->name,

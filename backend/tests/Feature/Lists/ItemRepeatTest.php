@@ -96,6 +96,39 @@ class ItemRepeatTest extends ListApiTestCase
             ->assertJsonPath('data.items.0.is_repeating', true);
     }
 
+    public function test_移行の後に残ったrepeatも、同じ決まりで中の項目へ移す(): void
+    {
+        // D-248：D-243 の移行の後に、旧画面から保存された分
+        $list = PackingList::factory()->create();
+        $date = now()->subDays(2)->startOfSecond();
+        $group = PackingListGroup::factory()->for($list)->create(['check_mode' => 'repeat']);
+        $item = PackingListItem::factory()->for($list)->for($group, 'group')->create([
+            'is_checked' => true, 'last_checked_at' => $date,
+        ]);
+        $deleted = PackingListItem::factory()->for($list)->for($group, 'group')->create();
+        $deleted->delete();
+        $normal = PackingListItem::factory()->for($list)->create();
+        $saved = SavedGroup::factory()->for($list->user)->create(['check_mode' => 'repeat']);
+        $saved->items()->create(['name' => '着替え', 'sort_order' => 0]);
+        $this->publish($list);
+
+        $migration = require database_path('migrations/2026_12_19_150110_move_remaining_group_repetition_to_items.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertTrue($item->refresh()->is_repeating);
+        $this->assertTrue($item->is_checked);
+        $this->assertTrue($date->equalTo($item->last_checked_at));
+        $this->assertTrue($deleted->refresh()->is_repeating);
+        $this->assertFalse($normal->refresh()->is_repeating);
+        $this->assertSame('normal', $group->refresh()->check_mode->value);
+        $this->assertTrue($saved->items()->sole()->is_repeating);
+        $this->assertSame('normal', $saved->refresh()->check_mode->value);
+        $this->getJson('/api/public/lists/'.$this->publicId($list))->assertOk()
+            ->assertJsonPath('data.groups.0.check_mode', 'normal')
+            ->assertJsonPath('data.items.0.is_repeating', true);
+    }
+
     public function test_共同編集の人が項目の設定だけを変え、前回のチェック日を保持できる(): void
     {
         $list = PackingList::factory()->create();

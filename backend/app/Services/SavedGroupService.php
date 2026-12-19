@@ -15,7 +15,7 @@ class SavedGroupService
 {
     /**
      * API-40 よく使うグループの保存（F-28）。同じカテゴリーに同じ名前があれば、増やさずにそれを返す（V-21）。
-     * そのとき、チェックの動きが違えば新しい設定で上書きする（D-122）。
+     * D-248：check_mode は旧画面との互換用で、いつも normal で覚える。repeat が来たら、中の項目をすべて繰り返し利用にする。
      * D-172：$itemNames（中の項目の名前、保存した順）を送ったときは、中の項目も丸ごと置き換える。
      * null（グループ整理の保存）なら、新しい候補は中の項目なし、同じ名前の候補は中の項目を変えない。
      * 新しく作ったものは wasRecentlyCreated が true になり、応答は201、既存なら200になる。
@@ -26,6 +26,9 @@ class SavedGroupService
     public function save(User $user, string $name, int $categoryId, GroupCheckMode $checkMode, ?array $itemNames = null, array $repeatingItemIndexes = []): SavedGroup
     {
         return DB::transaction(function () use ($user, $name, $categoryId, $checkMode, $itemNames, $repeatingItemIndexes) {
+            // D-248：旧画面が送る repeat は、中の項目をすべて繰り返し利用にして、候補は normal で覚える
+            $allRepeating = $checkMode === GroupCheckMode::Repeat;
+            $checkMode = GroupCheckMode::Normal;
             // C-05：99件の人が同時に2件送っても101件にならないよう、本人の行をロックしてから数える。
             // 同じ候補の中の項目を同時に置き換えても、混ざらずにどちらか一方になる
             User::whereKey($user->id)->lockForUpdate()->first();
@@ -63,11 +66,14 @@ class SavedGroupService
                         'saved_group_id' => $savedGroup->id,
                         'name' => $itemName,
                         'sort_order' => $index,
-                        'is_repeating' => $checkMode === GroupCheckMode::Repeat || in_array($index, $repeatingItemIndexes, true),
+                        'is_repeating' => $allRepeating || in_array($index, $repeatingItemIndexes, true),
                     ],
                     $itemNames,
                     array_keys($itemNames),
                 ));
+            } elseif ($allRepeating) {
+                // 中の項目を送らない保存（グループ整理から）では、今覚えている項目を繰り返し利用にする
+                $savedGroup->items()->where('is_repeating', false)->update(['is_repeating' => true]);
             }
 
             return $savedGroup;
