@@ -254,7 +254,8 @@ export function CollaborationDialog({
           )}
           {members !== null && (
             <ul className="-mx-1 flex min-h-0 flex-col divide-y divide-line-soft overflow-y-auto overscroll-contain px-1">
-              <li className="flex min-h-11 items-center gap-2 py-1">
+              {/* 一覧がスクロールするほど長いとき、行が縮んで確認のボタンが下の行に重ならないよう、行の高さを保つ（shrink-0） */}
+              <li className="flex min-h-11 shrink-0 items-center gap-2 py-1">
                 {/* D-128：写真（なければ人型）。名前を隣に出すので読ませない */}
                 <Avatar src={members.owner.avatar} size="sm" />
                 <span className="min-w-0 flex-1 wrap-break-word">
@@ -266,7 +267,7 @@ export function CollaborationDialog({
               {members.members.map((member) => (
                 <li
                   key={member.id}
-                  className="flex min-h-11 flex-wrap items-center gap-2 py-1"
+                  className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 py-1"
                 >
                   <Avatar src={member.avatar} size="sm" />
                   <span
