@@ -28,29 +28,30 @@ test("端末の時計がずれて先の日付になっても「今日」にす�
   assert.equal(lastChecked("2026-12-19T03:00:00Z", "2026-12-18"), "今日");
 });
 
-test("チェックの履歴は日付と曜日。今年でなければ年も出す（D-249）", () => {
-  const now = new Date("2026-12-19T03:00:00Z");
+test("チェックの履歴は年・月日・曜日。今年の分も年を出し、月日は2桁（D-249）", () => {
   assert.equal(
-    checkHistoryDateLabel("2026-12-19T03:00:00Z", now),
-    "12/19（土）",
+    checkHistoryDateLabel("2026-12-19T03:00:00Z"),
+    "2026/12/19（土）",
   );
   assert.equal(
-    checkHistoryDateLabel("2026-12-14T03:00:00Z", now),
-    "12/14（月）",
+    checkHistoryDateLabel("2026-12-09T03:00:00Z"),
+    "2026/12/09（水）",
   );
   assert.equal(
-    checkHistoryDateLabel("2025-12-31T03:00:00Z", now),
+    checkHistoryDateLabel("2025-12-31T03:00:00Z"),
     "2025/12/31（水）",
   );
 });
 
 test("チェックの履歴の日付と曜日も日本時間で決める（D-89）", () => {
-  const now = new Date("2026-12-19T03:00:00Z");
   // UTC では 12/18（金）の 15:30 だが、日本時間では 12/19（土）の 0:30
   assert.equal(
-    checkHistoryDateLabel("2026-12-18T15:30:00Z", now),
-    "12/19（土）",
+    checkHistoryDateLabel("2026-12-18T15:30:00Z"),
+    "2026/12/19（土）",
   );
-  // UTC では 2025/12/31 の 15:00 だが、日本時間では今年の 1/1（木）
-  assert.equal(checkHistoryDateLabel("2025-12-31T15:00:00Z", now), "1/1（木）");
+  // UTC では 2025/12/31 の 15:00 だが、日本時間では 2026/1/1（木）
+  assert.equal(
+    checkHistoryDateLabel("2025-12-31T15:00:00Z"),
+    "2026/01/01（木）",
+  );
 });

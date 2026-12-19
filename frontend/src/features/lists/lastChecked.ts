@@ -67,12 +67,14 @@ export function tokyoDateLabel(date: Date, now: Date): string {
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
 /**
- * D-249：チェックの履歴の日付。「12/19（土）」の形（日本時間）で、今年でなければ「2025/12/19（金）」と年も出す。時刻は出さない
+ * D-249：チェックの履歴の日付。「2026/12/09（水）」の形（日本時間）で、時刻は出さない。
+ * 利用者の指示で、今年の分もいつも年を出す（年をまたいだ履歴も同じ形で並ぶ）。
+ * リスト一覧（SC-05）の日付と同じく月日を2桁にそろえ、曜日の位置を縦にそろえる
  */
-export function checkHistoryDateLabel(checkedAt: string, now: Date): string {
-  const date = new Date(checkedAt);
-  const { year, month, day } = tokyoDay(date);
+export function checkHistoryDateLabel(checkedAt: string): string {
+  const { year, month, day } = tokyoDay(new Date(checkedAt));
   const weekday =
     WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
-  return `${tokyoDateLabel(date, now)}（${weekday}）`;
+  const twoDigits = (value: number) => String(value).padStart(2, "0");
+  return `${year}/${twoDigits(month)}/${twoDigits(day)}（${weekday}）`;
 }

@@ -11,6 +11,9 @@ import { waitForItemSaves } from "./itemSaveQueue";
 import { checkHistoryDateLabel } from "./lastChecked";
 import { PreviewError, PreviewLoading } from "./ListPreviewDialog";
 
+// 読み終わるまでダイアログを見せずに待つ長さ。本番の読み込み（約0.2〜0.3秒）が収まり、待たせすぎない長さ
+const HIDDEN_WAIT_MS = 500;
+
 type Props = {
   listId: number;
   itemId: number;
@@ -35,10 +38,13 @@ export function CheckHistoryDialog({
   const redirectIfAuthError = useAuthErrorRedirect();
   const [checks, setChecks] = useState<ItemCheck[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [waitedLong, setWaitedLong] = useState(false);
   const backdrop = useBackdropDismiss(onClose);
 
   useEffect(() => {
     openModal(ref.current);
+    const timer = setTimeout(() => setWaitedLong(true), HIDDEN_WAIT_MS);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -63,7 +69,10 @@ export function CheckHistoryDialog({
     };
   }, [listId, itemId, redirectIfAuthError]);
 
-  const now = new Date();
+  // D-249：待ちの線の高さで開いてから履歴の件数の高さへ変わると、中央にそろえた枠の上下が動いてカクつく。
+  // 開くのは押したときのまま（後ろは押せない・Esc で閉じる）にして、届くまでは見せない。
+  // 0.5秒を超えて待つときだけ、待ちの線の形で先に見せる
+  const visible = waitedLong || checks !== null || error !== null;
 
   return (
     <dialog
@@ -75,7 +84,7 @@ export function CheckHistoryDialog({
       }}
       {...backdrop}
       // D-188：画面に収め、「閉じる」をいつも見せる
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
+      className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground open:flex open:flex-col ${visible ? "backdrop:bg-overlay/50" : "opacity-0 backdrop:bg-transparent"}`}
     >
       <div className="flex min-h-0 flex-col gap-4">
         <div className="flex flex-col gap-1">
@@ -99,7 +108,7 @@ export function CheckHistoryDialog({
                 className="flex min-h-11 items-center gap-3 border-b border-line-soft last:border-b-0"
               >
                 <span className="shrink-0 tabular-nums">
-                  {checkHistoryDateLabel(check.checked_at, now)}
+                  {checkHistoryDateLabel(check.checked_at)}
                 </span>
                 {check.checked_by && (
                   <span
