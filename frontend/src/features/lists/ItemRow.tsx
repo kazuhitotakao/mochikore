@@ -408,11 +408,13 @@ export function ItemRow({
               ref={editRef}
               className="min-w-0 flex-1 pt-1 pb-2 large:pt-1.5 xlarge:pt-2.5"
             >
+              {/* 追加欄（AddItemRow）と同じく、手入力する欄なのでブラウザに自動入力が不要なことを伝える */}
               <ItemNameField
                 {...focusOnTapProps}
                 ref={nameFieldRef}
                 value={draft}
                 maxChars={ITEM_NAME_MAX_LENGTH}
+                autoComplete="off"
                 aria-label="項目名"
                 aria-invalid={Boolean(error) && errorField === "name"}
                 aria-describedby={errorId}
@@ -442,6 +444,7 @@ export function ItemRow({
                 ref={memoFieldRef}
                 value={memoDraft}
                 placeholder="メモを追加"
+                autoComplete="off"
                 aria-label="メモ"
                 aria-invalid={Boolean(error) && errorField === "memo"}
                 aria-describedby={errorId}

@@ -186,11 +186,13 @@ export function AddItemField({ target, onAdd, onClose }: Props) {
       <p id={hintId} className="sr-only">
         Enterで追加し、続けて入力できます。空のままEnterかEscで閉じます。「←」で戻るときに保存します。
       </p>
+      {/* リストの内容（SC-07）の追加欄と同じく、ブラウザに自動入力が不要なことを伝える */}
       <ItemNameField
         {...focusOnTapProps}
         ref={inputRef}
         value={name}
         placeholder="項目名"
+        autoComplete="off"
         enterKeyHint="enter"
         aria-label={`「${target}」に足す項目名`}
         aria-invalid={Boolean(error)}
