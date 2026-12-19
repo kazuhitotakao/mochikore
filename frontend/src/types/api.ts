@@ -191,6 +191,13 @@ export type PackingListItem = {
   edited_by?: MemberName | null;
 };
 
+// API-91・D-249：繰り返し利用の項目のチェックの履歴の1件（新しい順に10件まで）。checked_at は UTC。
+// checked_by はメンバーがいる共同編集のリストで、今の所有者・メンバーが付けたときだけ（D-130 と同じ）。それ以外は null
+export type ItemCheck = {
+  checked_at: string;
+  checked_by: MemberName | null;
+};
+
 // D-130・D-223：チェックした人・追加・変えた人の表示名。自分の分も返す。利用者のIDは返さない（D-119）
 export type MemberName = {
   display_name: string;

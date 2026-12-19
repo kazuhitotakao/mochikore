@@ -24,6 +24,7 @@ class PackingListItemService
     public function __construct(
         private ItemAdditionLimiter $additionLimiter,
         private PrivateGroupService $privateGroups,
+        private CheckHistoryService $checkHistory,
     ) {}
 
     /** @return array{item_ids: list<int>, private: bool, changed: bool} */
@@ -123,6 +124,7 @@ class PackingListItemService
             $item = $list->items()->visibleTo($user)->with('group')->findOrFail($item->id);
             $item->setRelation('packingList', $list);
 
+            $lastCheckedAt = $item->last_checked_at;
             if (array_key_exists('is_checked', $attributes)) {
                 $this->recordCheck($user, $item, $attributes['is_checked']);
             }
@@ -133,6 +135,16 @@ class PackingListItemService
                 $item->edited_by = $user->id;
             }
             $item->save();
+
+            // D-249：繰り返し利用の項目は、新しく付けたチェックを履歴に残す。
+            // 付けて1分以内に外した（押し間違いとして前の記録へ戻した、D-122）ときは、そのチェックの記録を消す
+            if ($item->wasChanged('last_checked_at')) {
+                if ($item->is_checked) {
+                    $this->checkHistory->record([$item], $user->id);
+                } elseif ($lastCheckedAt !== null) {
+                    $this->checkHistory->forget($item, $lastCheckedAt);
+                }
+            }
 
             // D-24・D-25：名前・メモ（D-141）を変えたリストは一覧の上に戻す。チェックだけでは親の日時を変えない。
             // D-236：「自分だけ」のグループの項目は、ほかのメンバーの一覧の順番を動かさないよう、親の日時を変えない
@@ -385,6 +397,9 @@ class PackingListItemService
     public function setChecks(User $user, PackingList $list, array $itemIds, bool $checked): Collection
     {
         return DB::transaction(function () use ($user, $list, $itemIds, $checked) {
+            // D-249：今回付けた持ち物を確かめてから履歴に残すので、1件ずつのチェック（API-11）と同じく親リストをロックする
+            // （同時に付けても、同じチェックを二重に記録しない）。チェックだけなので revision・更新日時は変えない（D-25）
+            $list = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
             // V-19：同じリストの削除していない持ち物だけ。1件でも違えば、何も変えずに全体を拒否する。
             // D-236：ほかのメンバーの「自分だけ」のグループの項目は、存在しないものと同じに断る
             if ($list->items()->visibleTo($user)->whereKey($itemIds)->count() !== count($itemIds)) {
@@ -393,10 +408,12 @@ class PackingListItemService
                 ]);
             }
 
+            $newlyChecked = [];
             if ($checked) {
+                $newlyChecked = $list->items()->whereKey($itemIds)->where('is_checked', false)->pluck('id')->all();
                 // D-122：日時を進めるのは、状態が変わる持ち物だけ（1件ずつのチェック recordCheck と同じ決まり）。
                 // MySQL は左から順に代入するので、今の日時を1つ前へ写してから、新しい日時を入れる
-                $list->items()->whereKey($itemIds)->where('is_checked', false)->update([
+                $list->items()->whereKey($newlyChecked)->update([
                     'previous_checked_at' => DB::raw('last_checked_at'),
                     'last_checked_at' => now(),
                     // D-130：付けた人も同じ順で写す。今回付けた持ち物だけ付けた人にする（付いていた持ち物は前の人のまま）
@@ -413,7 +430,11 @@ class PackingListItemService
                 $list->items()->whereKey($itemIds)->update(['is_checked' => false, 'unchecked_at' => null]);
             }
 
-            return $list->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
+            $items = $list->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
+            // D-249：今回付けた繰り返し利用の項目を履歴に残す（付いていた持ち物は記録しない）
+            $this->checkHistory->record($items->whereIn('id', $newlyChecked), $user->id);
+
+            return $items;
         });
     }
 

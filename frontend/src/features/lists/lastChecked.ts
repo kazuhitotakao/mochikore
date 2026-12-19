@@ -63,3 +63,16 @@ export function tokyoDateLabel(date: Date, now: Date): string {
     ? `${target.month}/${target.day}`
     : `${target.year}/${target.month}/${target.day}`;
 }
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+/**
+ * D-249：チェックの履歴の日付。「12/19（土）」の形（日本時間）で、今年でなければ「2025/12/19（金）」と年も出す。時刻は出さない
+ */
+export function checkHistoryDateLabel(checkedAt: string, now: Date): string {
+  const date = new Date(checkedAt);
+  const { year, month, day } = tokyoDay(date);
+  const weekday =
+    WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return `${tokyoDateLabel(date, now)}（${weekday}）`;
+}

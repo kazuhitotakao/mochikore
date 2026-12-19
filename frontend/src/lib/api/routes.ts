@@ -120,6 +120,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   // API-11・12
   { method: "PATCH", path: /^\/items\/\d+$/ },
   { method: "DELETE", path: /^\/items\/\d+$/ },
+  // API-91：繰り返し利用の項目のチェックの履歴（D-249）。読むだけ
+  { method: "GET", path: /^\/items\/\d+\/check-history$/ },
   // API-31・32・33。API-31 の category_id はクエリで送る（Laravel が確かめる）
   { method: "GET", path: /^\/saved-items$/ },
   { method: "POST", path: /^\/saved-items$/ },
