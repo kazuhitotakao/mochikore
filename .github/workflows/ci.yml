@@ -52,6 +52,10 @@ jobs:
       - name: Type check
         run: npx next typegen && npx tsc --noEmit
 
+      # 画面を開かずに確かめられる計算（前回のチェックの表示など）のテスト。Node が .ts をそのまま読む
+      - name: Unit tests
+        run: node --test tests/*.test.mjs
+
       - name: Build
         run: npm run build
 
