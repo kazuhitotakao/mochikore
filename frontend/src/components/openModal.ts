@@ -6,9 +6,11 @@
  */
 export function openModal(dialog: HTMLDialogElement | null): void {
   if (!dialog || dialog.open) return;
-  // ダイアログ自体にカーソルを置けるようにする（Tab では止まらない）。枠の線は出さない
+  // ダイアログ自体にカーソルを置けるようにする（Tab では止まらない）。枠の線は出さない。
+  // クラスで足すと、開いた後に className を変えるダイアログ（チェックの履歴の読み込み、D-249）で
+  // React に消され、ブラウザの枠の線（iPhone では青）が出るので、style に持つ
   dialog.tabIndex = -1;
-  dialog.classList.add("outline-none");
+  dialog.style.outline = "none";
   dialog.showModal();
   dialog.focus({ preventScroll: true });
 }
