@@ -73,7 +73,7 @@ import {
 import { UnsavedItemRow } from "./UnsavedItemRow";
 import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
-import { HiddenEntriesSection, type HiddenEntry } from "./HiddenEntriesSection";
+import { HiddenEntriesButton, type HiddenEntry } from "./HiddenEntriesButton";
 import { shownContents } from "./shownContents";
 import {
   rememberInvitation,
@@ -350,7 +350,7 @@ export function ListDetail({
     () => shownContents(allGroups, allItems),
     [allGroups, allItems],
   );
-  // D-250：一覧の下の「非表示」を開いているか。画面の中だけで持ち、開き直したらたたんで始める（D-238 と同じ）
+  // D-250・D-252：下の帯の「非表示」の一覧を開いているか。画面の中だけで持ち、開き直したら閉じて始める（D-238 と同じ）
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const hiddenToggleId = useId();
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
@@ -1630,7 +1630,7 @@ export function ListDetail({
     const active = document.activeElement;
     const focusLost = !active || active === document.body;
     if (hidden) {
-      // 隠れる行（グループは見出しと中の項目）にカーソルがあれば、一覧の下の「非表示」の開閉のボタンへ移す（D-238 と同じ）
+      // 隠れる行（グループは見出しと中の項目）にカーソルがあれば、下の帯の「非表示」のボタンへ移す（D-238 と同じ、D-252）
       const area =
         entry.kind === "item"
           ? document.getElementById(itemCheckboxId(entry.id))?.closest("li")
@@ -1638,7 +1638,8 @@ export function ListDetail({
       if (focusLost || (area && active && area.contains(active)))
         pendingFocusId.current = hiddenToggleId;
     } else if (focusLost || active?.closest("[data-hidden-entries]")) {
-      // 戻すと「非表示」の行が消えるので、まだ残っていれば開閉のボタンへ、最後の1件なら戻した項目へ移す
+      // 戻すと「非表示」の一覧の行が消えるので、まだ残っていれば「非表示」のボタンへ（一覧は開いたまま）、
+      // 最後の1件なら戻した項目へ移す（ボタンと一覧も消える）
       const restoredItem =
         entry.kind === "item"
           ? entry.id
@@ -2189,15 +2190,26 @@ export function ListDetail({
             pendingRows={pendingAdds.filter((row) => !row.insertion)}
             pinned={visibleItems.length === 0}
             onPasteLines={(text) => setPasted({ text, groupId: null })}
-            // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く
-            trailing={combined ? savedItemsButton : undefined}
+            // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く。
+            // D-252：「非表示」は「よく使う項目」の左。分割表示では「よく使う項目」だけ画面の下の帯へ移す（D-233）
+            trailing={
+              combined ? (
+                <div className="flex items-center gap-3">
+                  {hiddenButton}
+                  <span className="contents split:hidden">
+                    {savedItemsButton}
+                  </span>
+                </div>
+              ) : undefined
+            }
+            trailingInSplit={hiddenEntries.length > 0}
           />
         )}
       </GroupSection>
     );
   }
 
-  // D-250：一覧の下の「非表示」に出す行。リストの並び（グループの順、その中は項目の順、未分類は最後）にそろえる。
+  // D-250：「非表示」の一覧に出す行。リストの並び（グループの順、その中は項目の順、未分類は最後）にそろえる。
   // 非表示のグループの中の項目は、グループの行にまとめる（1件ずつは出さない）
   const hiddenEntries: HiddenEntry[] = [
     ...allGroups.flatMap((group): HiddenEntry[] =>
@@ -2229,6 +2241,27 @@ export function ListDetail({
         groupName: null,
       })),
   ];
+  // 最後の1件を戻した後・ほかのメンバーが戻した後に、次に隠したとき一覧が開いて出ないよう閉じておく
+  if (hiddenOpen && hiddenEntries.length === 0) setHiddenOpen(false);
+
+  // D-252（利用者が案から選んだ）：非表示の項目・グループ（D-250）は、一覧の下ではなく、下の帯の「よく使う項目」の左の
+  // 小さなボタンにまとめる（一覧の中で目立たせないため）。SC-07 は画面の下の帯、まとめ表示（SC-20）は各リストの下。
+  // SC-07 では、一覧は画面の下に固定した入れ物（通知を含む）の上に、左右の余白 20px の内側で開く（「戻す」の知らせを隠さない）。
+  // まとめ表示では、各リストの下の行（AddItemRow）の幅に合わせて開く（通知は画面に1つの欄に出る）
+  const hiddenButton = hiddenEntries.length > 0 && (
+    <HiddenEntriesButton
+      entries={hiddenEntries}
+      open={hiddenOpen}
+      onOpenChange={setHiddenOpen}
+      toggleId={hiddenToggleId}
+      onRestore={(entry) => handleSetHidden(entry, false)}
+      panelClassName={
+        combined
+          ? "right-0 w-[min(20rem,100%)]"
+          : "right-5 w-[min(20rem,calc(100%-2.5rem))]"
+      }
+    />
+  );
 
   const unmatchedAdds = pendingAdds.filter(
     (row) =>
@@ -2243,6 +2276,8 @@ export function ListDetail({
   const savedItemsButton = (
     <button
       type="button"
+      // D-252：見える文字は「よく使う項目」に短くしたので、読み上げで何をするかを伝える
+      aria-label="よく使う項目から追加"
       onClick={() => setPanelOpen(true)}
       className={SAVED_ITEMS_BUTTON_CLASS}
     >
@@ -2391,12 +2426,17 @@ export function ListDetail({
                   className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted press hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <Icon name="arrow-up" className="size-4 text-brand" />
-                  先頭へ
+                  {/* D-252：幅359px以下では「非表示」「よく使う項目」と1行に並ぶよう、矢印だけにする（読み上げは残す） */}
+                  <span className="max-[359px]:sr-only">先頭へ</span>
                 </button>
               ) : (
                 <span />
               )}
-              {savedItemsButton}
+              {/* D-252（利用者が案から選んだ）：「非表示」は「よく使う項目」の左 */}
+              <div className="flex items-center gap-3">
+                {hiddenButton}
+                {savedItemsButton}
+              </div>
             </div>
           )}
         </div>
@@ -2676,19 +2716,6 @@ export function ListDetail({
                 </DragOverlay>
               )}
             </DndContext>
-
-            {/* D-250：非表示の項目・グループがあるときだけ、一覧のいちばん下にたたんで出す */}
-            {hiddenEntries.length > 0 && (
-              <div data-hidden-entries="">
-                <HiddenEntriesSection
-                  entries={hiddenEntries}
-                  open={hiddenOpen}
-                  onOpenChange={setHiddenOpen}
-                  toggleId={hiddenToggleId}
-                  onRestore={(entry) => handleSetHidden(entry, false)}
-                />
-              </div>
-            )}
           </div>
 
           {/* D-134（利用者の指示）：SC-07 では、一覧の下から画面の下までの空きを押しても追加欄を開く

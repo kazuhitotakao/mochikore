@@ -59,9 +59,12 @@ type Props = {
   // D-142（利用者の指示）：見える持ち物がないとき（0件・すべてチェック済みで隠している）は、追加欄を出したままにする。
   // 欄の外を押す・空のままEnter・Escでも閉じない。グループをたたんで見えないだけのときは含めない（呼び出し側が決める）
   pinned: boolean;
-  // D-134：まとめ表示（SC-20）だけ、一覧の下の右端に置くもの（「よく使う項目から追加」、SC-07-5）。
+  // D-134：まとめ表示（SC-20）だけ、一覧の下の右端に置くもの（「よく使う項目」と、D-252 の「非表示」、SC-07-5）。
   // SC-07 では画面の下の帯に置くので渡さない。まとめ表示の分割表示では、渡しても出さない（D-233）
   trailing?: ReactNode;
+  // D-252：分割表示でも trailing の行を出す（「非表示」は帯に置かず、各リストの下に残すため）。
+  // 「よく使う項目」は trailing の中で分割表示の間だけ隠す（呼び出し側）
+  trailingInSplit?: boolean;
   // D-161：名前の欄に2行以上を貼り付けたとき。貼り付けは止め、呼び出し側が「まとめて追加」のダイアログを開く
   onPasteLines?: (text: string) => void;
 };
@@ -104,6 +107,7 @@ export function AddItemRow({
   inline,
   pinned,
   trailing,
+  trailingInSplit = false,
   onPasteLines,
 }: Props) {
   // D-124：まとめ表示（SC-20）では同じ画面に追加欄が複数並ぶので、ラベル・説明のIDを部品ごとに分ける
@@ -443,8 +447,13 @@ export function AddItemRow({
   // 追加欄を開いても閉じても同じ場所に残す。ボタン（32px）の押せる範囲は上下に6pxずつ広がるので、
   // 上を6pxあけて、空き（押すと追加）と重ねない。
   // D-233（利用者の指示）：分割表示では出さない（上のリストでは画面の中ほどに来るため）。画面の下の帯に1つだけ置く（CombinedViewDetail）
+  // D-252：「非表示」があるときは、分割表示でも行を残す。「非表示」の一覧はこの行を基準に開く（relative）
   const bottomRow = trailing && (
-    <div className="flex justify-end pt-1.5 pb-1 split:hidden">{trailing}</div>
+    <div
+      className={`relative flex justify-end pt-1.5 pb-1 ${trailingInSplit ? "" : "split:hidden"}`}
+    >
+      {trailing}
+    </div>
   );
 
   // D-149：確定して保存を待っている行・失敗した行。保存できた持ち物（全体の末尾＝未分類の最後に入る）のすぐ下、追加欄の上に出す。
