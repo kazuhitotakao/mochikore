@@ -130,7 +130,7 @@ export function ShareLinkDialog({
     setError(null);
     try {
       await navigator.clipboard.writeText(url);
-      setCopied("コピーしました");
+      setCopied("コピーしました。");
     } catch {
       // http で開いているときなど、クリップボードを使えない端末では、リンクを選んで自分でコピーしてもらう
       urlRef.current?.focus();

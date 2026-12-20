@@ -570,7 +570,7 @@ export function GroupingEditor({
             : [saved, ...previous.savedGroups],
         };
       });
-      setNotice("保存しました");
+      setNotice("保存しました。");
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       setFavoriteError(favoriteErrorMessage(failure));

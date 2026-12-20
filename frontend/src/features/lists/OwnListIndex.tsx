@@ -37,6 +37,7 @@ import {
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { writeStored } from "@/lib/deviceMemory";
+import { dropSearchParam } from "@/lib/dropSearchParam";
 import { useReusedRender } from "@/lib/pageReuse";
 import { PUBLIC_BAR_KEY } from "@/lib/publicBar";
 import { useTypingOnTouch } from "@/lib/useTypingOnTouch";
@@ -48,6 +49,7 @@ import type {
   PackingListSummary,
   PublicListsSummary,
 } from "@/types/api";
+import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { restrictToVerticalAxis } from "./itemSorting";
 import {
   rememberListPublications,
@@ -237,6 +239,9 @@ type HideFocus = { from: "card" | "hidden"; index: number; listId: number };
 // メモリだけに持ち、ほかの開き方では毎回たたんで始める
 let hiddenOpenOnReturn = false;
 
+// D-256：「メール認証が完了しました。」を出した描画の印（renderId）。メモリだけに持つ
+const shownVerifiedNotices = new Set<string>();
+
 type Props = {
   lists: PackingListSummary[];
   // D-170：本人が選んでいる並び順（API-05 の meta）。lists はこの順で届く
@@ -249,6 +254,8 @@ type Props = {
   publicListsSummary: PublicListsSummary;
   // D-148：ページが描くたびに作る印。手元に残した画面を使い回したかを見分ける
   renderId: string;
+  // D-256：メール認証を済ませて移ってきたとき（`?verified=1`）。結果をほかの通知と同じく画面下に出す
+  emailVerified?: boolean;
   // 一覧の下に置くもの（「公開リストを探す」）。右下の「＋」と画面下の通知に隠れないよう、この後ろに余白を足す。
   // リストが多いときは出さず、代わりに画面の下の帯（PublicListsBar）を出す（D-209）
   children: ReactNode;
@@ -267,6 +274,7 @@ export function OwnListIndex({
   combinedViewSort: receivedViewSort,
   publicListsSummary: receivedSummary,
   renderId,
+  emailVerified = false,
   children,
 }: Props) {
   const router = useRouter();
@@ -433,12 +441,28 @@ export function OwnListIndex({
   const [removedIds, setRemovedIds] = useState<ReadonlySet<number>>(
     () => new Set(),
   );
+  // D-256：まとめ表示（SC-20）を削除して戻ったとき・メール認証を済ませて移ってきたときの結果（画面下の通知で出す）
+  const [carried] = useState(peekCarriedNotice);
+  // D-256：SC-20 で削除したまとめ表示は、手元に残した一覧を使い回して戻ったときも、読み直しを待たずに外す
   const [removedViewIds, setRemovedViewIds] = useState<ReadonlySet<number>>(
-    () => new Set(),
+    () =>
+      new Set(
+        carried?.removedCombinedViewId === undefined
+          ? []
+          : [carried.removedCombinedViewId],
+      ),
   );
   const [swipeOpenId, setSwipeOpenId] = useState<number | null>(null);
   const [swipeOpenViewId, setSwipeOpenViewId] = useState<number | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // 手元に残した画面（D-148）を使い回して戻ったときは、移ってきたときの印（`?verified=1`）のまま描き直されるので、
+  // 同じ描画（renderId）では1回だけ出す
+  const [notice, setNotice] = useState<string | null>(
+    () =>
+      carried?.text ??
+      (emailVerified && !shownVerifiedNotices.has(renderId)
+        ? "メール認証が完了しました。"
+        : null),
+  );
   // D-170：並び順・並べ替えを保存できなかった理由。次に並び順を変えるまで出す
   const [sortError, setSortError] = useState<string | null>(null);
   const sensors = useDragSensors(sortableKeyboardCoordinates);
@@ -517,6 +541,14 @@ export function OwnListIndex({
     const timer = setTimeout(() => setNotice(null), NOTICE_DURATION_MS);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  // D-256：受け取った通知は、ほかの画面・再読み込み・使い回した画面で出し直さない
+  useEffect(clearCarriedNotice, []);
+  useEffect(() => {
+    if (!emailVerified) return;
+    shownVerifiedNotices.add(renderId);
+    dropSearchParam("verified");
+  }, [emailVerified, renderId]);
 
   // 消したカードにあったカーソルを、次に操作できるカードへ移す。0件になったら空の表示へ
   useEffect(() => {

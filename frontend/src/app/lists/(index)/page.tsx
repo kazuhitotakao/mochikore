@@ -34,10 +34,6 @@ export default async function ListsPage(props: PageProps<"/lists">) {
         </AppLink>
       </div>
 
-      {searchParams.verified === "1" && (
-        <p role="status">メール認証が完了しました。</p>
-      )}
-
       {/* D-148：描くたびに作る印。手元に残した画面を使い回したときに、裏で一覧を読み直す */}
       <OwnListIndex
         lists={lists}
@@ -46,6 +42,8 @@ export default async function ListsPage(props: PageProps<"/lists">) {
         combinedViewSort={combinedViews.meta.combined_view_sort}
         publicListsSummary={meta.public_lists_summary}
         renderId={crypto.randomUUID()}
+        // D-121・D-256：メール認証を済ませて移ってきたときの「メール認証が完了しました。」は画面下に出す
+        emailVerified={searchParams.verified === "1"}
       >
         {/* D-73：自分のリストと見分けられるよう、公開リストへの入口は地球の印付きのカードにする */}
         <AppLink

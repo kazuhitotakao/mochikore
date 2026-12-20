@@ -173,7 +173,7 @@ export function PublicListMenu({
     closeMenuToButton();
     try {
       await navigator.clipboard.writeText(pageUrl());
-      onNotice("リンクをコピーしました");
+      onNotice("リンクをコピーしました。");
     } catch {
       // http で開いているときなど、クリップボードを使えない端末
       onNotice("コピーできませんでした。アドレス欄からコピーしてください。");
@@ -235,7 +235,7 @@ export function PublicListMenu({
   function leaveAfterRemoval(message: string) {
     rememberRemovedPublication(listId);
     forgetPublicListInMemory(listId);
-    carryNotice(message, listId);
+    carryNotice(message, { removedPublicId: listId });
     setDeleting(false);
     goBackTo(router, backHref, "replace");
   }
@@ -260,7 +260,7 @@ export function PublicListMenu({
       });
       focusAfterClose.current = "more";
       setOpen(false);
-      onNotice("通報を受け付けました");
+      onNotice("通報を受け付けました。");
     } catch (error) {
       if (error instanceof ApiError && error.code === "validation_error") {
         const errors = firstErrors(error.errors, FIELDS);

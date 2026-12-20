@@ -129,7 +129,7 @@ export function TextExportDialog({ source, hasCheckStates, onClose }: Props) {
     setError(null);
     try {
       await writeToClipboard(text, listToHtml(source, effective));
-      setStatus("コピーしました");
+      setStatus("コピーしました。");
     } catch {
       // クリップボードを使えない端末では、文字を選んで自分でコピーしてもらう
       previewRef.current?.focus();

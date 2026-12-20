@@ -21,6 +21,7 @@ import { RowMenu } from "@/components/RowMenu";
 import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
 import { useDismiss } from "@/components/useDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
+import { carryNotice } from "@/features/lists/carriedNotice";
 import { ListDetail, type SavedPanelEntry } from "@/features/lists/ListDetail";
 import { MENU_ITEM, MenuLabel, MenuSection } from "@/features/lists/ListMenu";
 import { useCollapsedLists } from "@/features/lists/useCollapsedGroups";
@@ -166,6 +167,10 @@ export function CombinedViewDetail({
     setDeleteError(null);
     try {
       await clientApi<void>(`/combined-views/${view.id}`, { method: "DELETE" });
+      // D-256：SC-05 のカードから削除したときと同じく、戻った一覧の画面下で知らせる（先に消えていた 404 は知らせない）
+      carryNotice("まとめ表示を削除しました。", {
+        removedCombinedViewId: view.id,
+      });
       router.replace("/lists");
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;

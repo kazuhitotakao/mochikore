@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { carryNotice } from "./carriedNotice";
 import { ITEM_LIMIT_MESSAGE } from "./itemErrors";
 import { useVerifiedUserGate } from "./useVerifiedUserGate";
 import type { PackingList } from "@/types/api";
@@ -40,8 +41,10 @@ export function CopyPublicListButton({
       const result = await clientApi<PackingList>(copyPath, {
         method: "POST",
       });
+      // D-256：結果はほかの操作と同じく、移った先のリスト（SC-07）の画面下に出す
+      carryNotice("リストをコピーしました。");
       // SC-11：移動が終わるまで送信中のままにし、同じ操作で複数コピーを作らない
-      router.push(`/lists/${result.id}?copied=1`);
+      router.push(`/lists/${result.id}`);
     } catch (failure) {
       // SC-11-6：コピーを押した時点でログイン・メール認証が必要なら、それぞれの画面へ案内する
       if (redirectOnAuthError(failure, currentPath)) return;

@@ -293,8 +293,6 @@ type Props = {
   initialShowChecked: boolean;
   // 共通2の「←」。SC-07-4・D-73：同じ行の右端に「…」を置く（SC-07 だけ）
   backLink?: ReactNode;
-  // 「←」の下、見出しの上に出す通知（公開リストをコピーした直後など、SC-07 だけ）
-  notice?: ReactNode;
   // F-35・D-119：共同編集の配信の接続先。設定がなければ null（開き直すと最新になる）
   realtime: RealtimeConfig | null;
   // D-124：SC-07 をまとめ表示から開いたときの、そのまとめ表示のID。SC-06・SC-09 へ進むときにも渡す
@@ -312,7 +310,6 @@ export function ListDetail({
   categories,
   initialShowChecked,
   backLink,
-  notice: topNotice,
   realtime,
   combinedViewId = null,
   combined,
@@ -371,7 +368,8 @@ export function ListDetail({
   // 読み直し（API-07）を待たずに公開中の印・「公開ページを見る」を外す
   const [carried] = useState(peekCarriedNotice);
   const removedPublication =
-    carried !== null && carried.removedPublicId === initial.public_list_id;
+    carried?.removedPublicId !== undefined &&
+    carried.removedPublicId === initial.public_list_id;
   const [isPublic, setIsPublic] = useState(
     initial.is_public && !removedPublication,
   );
@@ -407,7 +405,8 @@ export function ListDetail({
   const moderatedNoticeId = useId();
   // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを添える（D-118）。
   // D-255：項目1件を削除した後は「元に戻す」を添え、消した項目（restore）を持つ。
-  // D-230：公開リスト詳細（SC-11）で公開リストを削除して戻ったときは、その結果から始める
+  // D-230：公開リスト詳細（SC-11）で公開リストを削除して戻ったときは、その結果から始める。
+  // D-256：公開リスト・限定公開のリストをコピーして移ってきたときも同じ
   const [notice, setNotice] = useState<
     | string
     | { text: string; href: string }
@@ -2795,7 +2794,6 @@ export function ListDetail({
                 )
               }
             />
-            {topNotice}
 
             {/* SC-07-2（利用者の指示）：リストをシンプルに見せるため、見出しはリスト名だけにする。
             持ち物の件数は出さない（D-95） */}
@@ -3023,7 +3021,7 @@ export function ListDetail({
               onSaved={() => {
                 setSavingGroupId(null);
                 // SC-07-27・共通4：保存できたら知らせる。グループそのものは変わらない（D-66）
-                setNotice("保存しました");
+                setNotice("保存しました。");
               }}
             />
           )}
@@ -3048,7 +3046,7 @@ export function ListDetail({
               onSaved={() => {
                 setSavingItem(null);
                 // SC-07-17・共通4：保存できたら知らせる。保存した持ち物そのものは変わらない（D-66）
-                setNotice("保存しました");
+                setNotice("保存しました。");
               }}
             />
           )}
