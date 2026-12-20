@@ -81,6 +81,10 @@ type Props = {
   onHide?: (item: PackingListItem) => void;
   // 並べ替えの保存中は、続けて動かせないようにする
   sortDisabled: boolean;
+  // D-254：チェック済みを表示している間に、グループに入れると下（チェック済みの側）に並ぶ項目か、
+  // 今グループの上下どちらに並んでいるか。区切りの境目で移す位置の判定に使う（itemSorting の detectItemTarget）
+  sinks?: boolean;
+  side?: "top" | "bottom";
   // D-105：左スワイプで「削除」などのボタンを出している行か（D-190）。開けるのは1行だけなので、親が持つ
   swipeOpen: boolean;
   onSwipeOpenChange: (open: boolean) => void;
@@ -110,6 +114,8 @@ export function ItemRow({
   onConvertToGroup,
   onHide,
   sortDisabled,
+  sinks = false,
+  side,
   swipeOpen,
   onSwipeOpenChange,
 }: Props) {
@@ -131,7 +137,7 @@ export function ItemRow({
     // 名前を入力している間は並べ替えない
     disabled: sortDisabled || editing,
     // D-98：別のグループへ動かせるので、どのグループの持ち物かを相手に伝える
-    data: { groupId: item.group_id },
+    data: { groupId: item.group_id, sinks, side },
     attributes: { role: "listitem", roleDescription: "並べ替えできる項目" },
   });
   // 行そのものを持ち手にする。キーボードは行にカーソルがあるときだけ持ち上げ、
