@@ -2219,8 +2219,15 @@ export function ListDetail({
               kind: "group",
               id: group.id,
               name: group.name,
-              itemCount: allItems.filter((item) => item.group_id === group.id)
-                .length,
+              // D-253：押して開いたときに中の項目を出す（一覧と同じ順）
+              items: allItems
+                .filter((item) => item.group_id === group.id)
+                .sort((a, b) => a.sort_order - b.sort_order)
+                .map((item) => ({
+                  id: item.id,
+                  name: item.name,
+                  isChecked: item.is_checked,
+                })),
             },
           ]
         : allItems
