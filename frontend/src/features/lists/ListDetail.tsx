@@ -406,12 +406,18 @@ export function ListDetail({
   };
   const moderatedNoticeId = useId();
   // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを添える（D-118）。
+  // D-255：項目1件を削除した後は「元に戻す」を添え、消した項目（restore）を持つ。
   // D-230：公開リスト詳細（SC-11）で公開リストを削除して戻ったときは、その結果から始める
   const [notice, setNotice] = useState<
-    string | { text: string; href: string } | null
+    | string
+    | { text: string; href: string }
+    | { text: string; restore: PackingListItem }
+    | null
   >(carried?.text ?? null);
   const [reordering, setReordering] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
+  // D-255：「元に戻す」に失敗したときの理由。行はもうないので、画面下の通知の所に出す（C-05）
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   // D-99：見出しのチェックで送信中のグループ（未分類は null、送信中でなければ undefined）
   const [groupChecking, setGroupChecking] = useState<number | null | undefined>(
     undefined,
@@ -1082,10 +1088,11 @@ export function ListDetail({
     );
   }
 
-  // SC-07-10・D-140（利用者の指示）：押した時点で削除を確定し、一覧から外すだけにする。「削除した持ち物」から戻す操作はない。
+  // SC-07-10・D-140（利用者の指示）：押した時点で削除を確定し、確認せずに一覧から外す。
   // D-150（利用者が案から選んだ）：持ち物1件の削除（「…」の削除・左スワイプ・名前とメモを全部消して確定、D-144）は、
   // 押した瞬間に一覧から外し、削除（API-12）はチェック・編集と同じ順番で裏で送る。失敗したら元の位置に戻し、
-  // その行の下に理由を出す（自動では送り直さない）
+  // その行の下に理由を出す（自動では送り直さない）。
+  // D-255（利用者が案から選んだ）：削除できてから、画面下に「元に戻す」付きの通知を5秒出す（保存の前に「削除しました」と出さない）
   function handleDeleteItem(item: PackingListItem) {
     const index = allItems.findIndex((existing) => existing.id === item.id);
     // 消す持ち物の、まだ送っていない名前・メモの編集は送らない
@@ -1101,6 +1108,9 @@ export function ListDetail({
         });
         // D-136：公開内容は写しなので、持ち物を消しても公開は変わらない（D-51をやめた）
         setIsPublic(result.is_public);
+        // D-255：続けて消したときは、最後の1件の通知に置き換える
+        setRestoreError(null);
+        setNotice({ text: `「${item.name}」を削除しました。`, restore: item });
       } catch (failure) {
         if (redirectIfAuthError(failure)) return;
         if (isNotFound(failure)) {
@@ -1115,6 +1125,57 @@ export function ListDetail({
               : [...current.slice(0, index), item, ...current.slice(index)],
         );
         setDeleteError(list.id, item.id, itemErrorMessage(failure));
+      }
+    });
+  }
+
+  // D-255：削除した項目を戻す（API-25）。押した瞬間に消す前の行を出し、戻す処理は削除と同じ順番で裏で送る。
+  // Laravel は削除前の所属・番号のまま戻す（番号が振り直されていれば一番下、グループが消えていれば未分類、D-31）ので、
+  // 応答の所属・番号に合わせる。チェックや表示名は、消す前に画面にあったものを使う（API-25 は表示名を返さない）
+  function handleRestoreItem(item: PackingListItem) {
+    setNotice(null);
+    setRestoreError(null);
+    setItems((current) =>
+      current.some((existing) => existing.id === item.id)
+        ? current
+        : [...current, item].sort(byListOrder),
+    );
+    clearEmptyGroupCheck(item.group_id);
+    // チェック済みの項目は、チェック済みを表示している間にしか消せない。最後の1件を消すと表示が自動で切れるので、
+    // 戻した項目が隠れたままにならないよう表示も戻す
+    if (item.is_checked) setShowChecked(true);
+    // キーボードで押したときは、押したボタンが消えるので、戻した行のチェック欄へカーソルを移す
+    if (!pointerInput.current) pendingFocusId.current = itemCheckboxId(item.id);
+    enqueueItemSave(list.id, async () => {
+      try {
+        const saved = await clientApi<PackingListItem>(
+          `/items/${item.id}/restore`,
+          { method: "POST" },
+        );
+        const restored = {
+          ...item,
+          group_id: saved.group_id,
+          sort_order: saved.sort_order,
+        };
+        // 送っている間に読み直しで行が消えていても、戻せたので出し直す
+        setItems((current) =>
+          [
+            ...current.filter((existing) => existing.id !== item.id),
+            restored,
+          ].sort(byListOrder),
+        );
+        if (saved.group_id !== item.group_id)
+          clearEmptyGroupCheck(saved.group_id);
+      } catch (failure) {
+        setItems((current) =>
+          current.filter((existing) => existing.id !== item.id),
+        );
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) {
+          router.refresh();
+          return;
+        }
+        setRestoreError(itemErrorMessage(failure));
       }
     });
   }
@@ -2426,7 +2487,8 @@ export function ListDetail({
       row.insertion &&
       !groups.some((group) => group.id === row.insertion?.groupId),
   );
-  const footerVisible = selecting || notice || reorderError || groupCheckError;
+  const footerVisible =
+    selecting || notice || reorderError || groupCheckError || restoreError;
 
   // SC-07-5・D-134：「よく使う項目から追加」（形は savedItemsButton.tsx）。SC-07 では画面の下の帯の右端、
   // まとめ表示（SC-20）では各リストの下の右端に置く。空のリスト・全部チェック済みでも使える。
@@ -3010,7 +3072,7 @@ export function ListDetail({
               >
                 {typeof notice === "string" ? (
                   notice
-                ) : (
+                ) : "href" in notice ? (
                   <>
                     {notice.text}
                     <AppLink
@@ -3021,7 +3083,23 @@ export function ListDetail({
                       開く
                     </AppLink>
                   </>
+                ) : (
+                  <>
+                    {notice.text}
+                    <button
+                      type="button"
+                      onClick={() => handleRestoreItem(notice.restore)}
+                      className="btn-outline btn-sm tap-target"
+                    >
+                      元に戻す
+                    </button>
+                  </>
                 )}
+              </p>
+            )}
+            {restoreError && (
+              <p role="alert" className="text-sm text-danger">
+                {restoreError}
               </p>
             )}
             {reorderError && (

@@ -22,7 +22,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - `params`・`searchParams`・`cookies()` は `await` する（Next.js 16で必須）。
 - 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末にキャッシュしない。例外は、開いている間だけメモリに持つもの（Next.js の `staleTimes` の画面、`features/lists/listSnapshot.ts`・`unsavedItems.ts`・`unsavedEdits.ts`・`useOwnListSearch.ts` の最後の検索、`features/saved-items/savedCandidates.ts`。D-148〜D-150・D-176・D-206）と、次の localStorage だけ（画面の作り 1）。
 - localStorage に覚えてよいのは、たたんだグループ・リスト（`features/lists/useCollapsedGroups.ts`）、まとめ表示の表示方法と比率（`features/combined-views/useCombinedLayout.ts`）、文字の大きさ（`lib/textSize.ts`）、テキストでコピーの形式（`features/lists/TextExportDialog.tsx`）、最後の画面（`lib/lastScreenMemory.ts`）、SC-05 で公開リストの入口を画面の下の帯に出していたか（`lib/publicBar.ts`、D-209）だけ。読み書きは `lib/deviceMemory.ts` を通し、名前などの中身は入れない（画面の作り 1）。
-- SC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。SC-07 の持ち物の削除は押した時点で確定し、画面から戻す操作（「削除した持ち物」・API-25）は使わない（D-140）。SC-09 の削除は下書きで、「←」で保存する（D-186）。
+- SC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。SC-07 の持ち物の削除は押した時点で確定する（D-140）。戻すのは、1件の削除ができた後に画面下の通知に5秒出す「元に戻す」（API-25）だけで、「削除した持ち物」の一覧は持たない（D-255）。SC-09 の削除は下書きで、「←」で保存する（D-186）。
 - SC-09 の下書きの形と、共同編集でほかのメンバーの変更を取り込む処理は `features/grouping/draft.ts` にまとめる。409 の後も自動では送り直さない（D-59・D-119、画面の作り 14）。
 - 認証が必要な画面へのリンク（`AppLink`）は `prefetch={false}` にする（D-36。先読みで期限を延ばさない）。例外は行き先に `loading.tsx` があるリンク（一覧のリスト・まとめ表示のカード、まとめ表示のリスト名）で、先読みは骨組みまでになり、ページの読み込み（Laravel への送信・期限の延長）は押してから行う（確かめた、D-148）。`loading.tsx` を外すときは `prefetch={false}` に戻す。長押しのプレビュー（SC-05-14）のリンクだけは `prefetch={true}` で画面全体を先に読み（長押しは利用者の操作なので期限を延ばしてよい）、その画面を開いたら `lib/pageReuse.ts` の `rememberPrefetched` で使い回しと同じく裏で読み直す（D-235）。
 - 前の画面へ戻る「←」（`components/BackLink.tsx`）と、SC-06・SC-09 の保存後の戻りは、`lib/backNavigation.ts` の `goBackTo` を使う（D-146、画面の作り 1）。

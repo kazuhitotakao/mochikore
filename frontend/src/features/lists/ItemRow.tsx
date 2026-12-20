@@ -407,7 +407,7 @@ export function ItemRow({
       // D-216：動かしている行の元の場所（収まる場所）は点線の枠を出さず、空のすき間だけにする（SC-05 のカードとそろえる、利用者の指示）
       className={`flex cursor-grab touch-pan-y touch-pinch-zoom flex-col border-b border-line-soft bg-background select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${isDragging ? "opacity-0" : ""}`}
     >
-      {/* D-105：「…」の「削除」と同じく、確認なしで削除する（押した時点で確定し、戻す操作はない、D-140）。
+      {/* D-105：「…」の「削除」と同じく、確認なしで削除する（押した時点で確定、D-140。戻すのは画面下の通知の「元に戻す」、D-255）。
           D-190：指の端末では「…」の項目を全部ボタンにして並べる（長く引いて離したときは削除）。
           名前の入力中・メニューを開いている間・並べ替えの保存中・ドラッグ中は横に引かない */}
       <SwipeDeleteRow
