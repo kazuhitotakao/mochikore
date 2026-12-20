@@ -23,7 +23,7 @@ export type LastScreen = {
 };
 
 // ? の後ろは、画面の形を決める値だけを残す。検索の言葉（公開リストの keyword）などの中身と、
-// 一度だけ出す通知の印（verified・copied など）は覚えない
+// 一度だけ出す通知の印（verified など）は覚えない
 const KEPT_PARAMS = new Set([
   "from",
   "show_checked",

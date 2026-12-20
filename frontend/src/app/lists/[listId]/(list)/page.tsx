@@ -5,7 +5,6 @@ import {
   combinedViewIdOf,
   combinedViewPath,
 } from "@/features/combined-views/returnPath";
-import { ListCreatedNotice } from "@/features/lists/ListCreatedNotice";
 import { serverApi } from "@/lib/api/server";
 import { realtimeConfig } from "@/lib/realtime/config";
 import { ListDetail } from "@/features/lists/ListDetail";
@@ -31,8 +30,6 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
   const list = listRead.value;
   const categories = categoryRead.value;
   const searchParams = await props.searchParams;
-  // SC-11-6・SC-18-5 のコピーの後に開いたときだけ通知を出す
-  const created = searchParams.copied === "1" ? "copied" : null;
   // D-124：まとめ表示（SC-20）のリスト名から開いたときは、「←」でまとめ表示へ戻る
   const combinedViewId = combinedViewIdOf(searchParams);
   // D-148：描くたびに作る印。手元に残した画面を使い回したときに、ListDetail が最後に見ていた状態で始めて裏で読み直す
@@ -60,7 +57,6 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
           />
         }
         combinedViewId={combinedViewId}
-        notice={created && <ListCreatedNotice key={list.id} kind={created} />}
         // F-35・D-119：共同編集のリストでは、ほかのメンバーの変更をすぐ出す。接続先は公開してよい値だけを渡す
         realtime={realtimeConfig()}
       />
