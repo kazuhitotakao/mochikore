@@ -12,6 +12,7 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
+  arrayMove,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { getEventCoordinates } from "@dnd-kit/utilities";
@@ -71,6 +72,7 @@ import {
   type UnsavedItem,
 } from "./unsavedItems";
 import { UnsavedItemRow } from "./UnsavedItemRow";
+import { AnimatedItemList } from "./AnimatedItemList";
 import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
 import { HiddenEntriesButton, type HiddenEntry } from "./HiddenEntriesButton";
@@ -479,9 +481,9 @@ export function ListDetail({
   // D-134：画面の下の空きを押したときに、一覧の下の追加欄を開く
   const addItemRow = useRef<AddItemRowHandle>(null);
   const inlineEditor = useRef<AddItemRowHandle>(null);
-  const [inlineAddition, setInlineAddition] = useState<InlineAddition | null>(
-    null,
-  );
+  const [inlineAddition, setInlineAddition] = useState<
+    (InlineAddition & { shownAfter?: number }) | null
+  >(null);
   const pendingAdds = useUnsavedItems(list.id, {
     onSaved: handleAdded,
     onFailed: (failure) => {
@@ -575,12 +577,63 @@ export function ListDetail({
     cancelHide: cancelGroupHide,
     isWaitingToHide: isGroupWaitingToHide,
   } = useDelayedHide(handleEmptyGroupHideEnd);
+  // D-254（利用者の指示）：チェック済みを表示している間にチェックを付けた項目は、付いたことが分かるよう、
+  // 隠すときと同じ1秒だけ元の位置に残してから下へ動かす。その間に外したら動かさない
+  const {
+    delayedIds: settlingIds,
+    hideLater: sinkLater,
+    cancelHide: cancelSink,
+  } = useDelayedHide(handleSinkDelayEnd);
   const isPrivateGroup = (groupId: number | null) =>
     groupId !== null &&
     groups.some((group) => group.id === groupId && group.is_private);
   const isCheckedHidden = (item: PackingListItem) =>
     item.is_checked && !showChecked;
+  // D-254：チェック済みを表示している間、グループ（未分類も）の下（チェック済みの側）に並べる項目か。
+  // 付けた直後の1秒と、隠れるのを待っている間（delayedIds）は元の位置に残す
+  const sinksBelow = (item: PackingListItem) =>
+    showChecked &&
+    item.is_checked &&
+    !settlingIds.has(item.id) &&
+    !delayedIds.has(item.id);
   const today = useTokyoDay();
+
+  // D-254（利用者の指示）：チェック済みを表示している間は、どのグループ（未分類も）も未チェックを上、
+  // チェック済みを下に並べる。保存した順番（sort_order）は変えず、表示だけを並べ替える。
+  // 上・下それぞれの中は元の順のまま（お店の売り場の順に並べている人の並びを崩さないため）
+  function arrangeChecked(sectionItems: PackingListItem[]): PackingListItem[] {
+    if (!showChecked) return sectionItems;
+    return [
+      ...sectionItems.filter((item) => !sinksBelow(item)),
+      ...sectionItems.filter(sinksBelow),
+    ];
+  }
+
+  // D-254：チェック済みを表示している間に別のグループへ置くとき、未チェックの項目をチェック済みの間に置いたら
+  // 未チェックの最後へ、チェック済みの項目を未チェックの間に置いたらチェック済みの先頭へ並べる。
+  // 置いた位置の目印（anchor）を、項目と同じ側の端の項目に置き換える
+  function anchorOnSameSide(
+    all: PackingListItem[],
+    moving: PackingListItem,
+    groupId: number | null,
+    anchor: { id: number; before: boolean } | null,
+  ): { id: number; before: boolean } | null {
+    if (!anchor || !showChecked) return anchor;
+    const target = all.find((item) => item.id === anchor.id);
+    const sinks = sinksBelow(moving);
+    if (!target || sinksBelow(target) === sinks) return anchor;
+    const sameSide = all.filter(
+      (item) =>
+        item.group_id === groupId &&
+        item.id !== moving.id &&
+        sinksBelow(item) === sinks,
+    );
+    // 同じ側にほかの項目がなければ、どこに置いても並びは同じなので、そのまま
+    if (sameSide.length === 0) return anchor;
+    return sinks
+      ? { id: sameSide[0].id, before: true }
+      : { id: sameSide[sameSide.length - 1].id, before: false };
+  }
 
   // D-95：画面は隠れたチェック済みも含む全件（items）を持ち、表示だけを絞る。
   // 隠している間にチェックを付けた持ち物は、少しの間だけ表示に残す（delayedIds）。
@@ -670,7 +723,7 @@ export function ListDetail({
     document
       .getElementById(targetId)
       ?.focus({ preventScroll: pointerInput.current });
-  }, [items, delayedIds, groups, delayedGroupIds]);
+  }, [items, delayedIds, groups, delayedGroupIds, settlingIds]);
 
   // D-106：空の見出しが隠れるときだけ、その中のカーソルを表示のスイッチへ移す。
   function handleEmptyGroupHideEnd(groupId: number) {
@@ -736,11 +789,38 @@ export function ListDetail({
       : showCheckedSwitchId;
   }
 
+  // D-254：チェック済みを表示している間にチェックした行が、1秒たって下へ動く直前に呼ばれる。
+  // その行にカーソルがあれば、続けてチェックできるよう、後ろにある未チェックの項目へ移す（隠すときと同じ、SC-07-7）。
+  // 後ろになければ、動いた行のチェック欄に戻す（行を動かすと、ブラウザがカーソルを外すことがあるため）
+  function handleSinkDelayEnd(itemId: number) {
+    const item = items.find((existing) => existing.id === itemId);
+    // 待っている間に外した・削除した・チェック済みを隠したときは動かない
+    if (!item || !item.is_checked || isCheckedHidden(item)) return;
+
+    const row = document.getElementById(itemCheckboxId(itemId))?.closest("li");
+    const active = document.activeElement;
+    const focusInRow = row && active && row.contains(active);
+    const focusLost = !active || active === document.body;
+    if (!focusInRow && !focusLost) return;
+
+    const displayed = displayOrder();
+    const next = displayed
+      .slice(displayed.indexOf(item) + 1)
+      .find(
+        (other) =>
+          !other.is_checked &&
+          (other.group_id === null ||
+            !collapsedGroups.collapsed.has(other.group_id)),
+      );
+    pendingFocusId.current = itemCheckboxId(next ? next.id : itemId);
+  }
+
   // SC-07-6：グループ順に並べ、未分類を最後に置く。
+  // D-254：チェック済みを表示している間は、それぞれの中で未チェックが上・チェック済みが下
   function displayOrder(): PackingListItem[] {
-    if (groups.length === 0) return items;
+    if (groups.length === 0) return arrangeChecked(items);
     return [...groups.map((group) => group.id), null].flatMap((groupId) =>
-      items.filter((item) => item.group_id === groupId),
+      arrangeChecked(items.filter((item) => item.group_id === groupId)),
     );
   }
 
@@ -774,6 +854,9 @@ export function ListDetail({
       setInlineAddition({
         groupId,
         after: item.id,
+        // D-254：下に並んだチェック済みの項目から続けて追加しても、入力中の欄は元の項目の下に保つ
+        // （追加した項目は未チェックなので上の側へ並ぶ）
+        shownAfter: sinksBelow(item) ? item.id : undefined,
       }),
     );
     inlineEditor.current?.focusEditor();
@@ -850,9 +933,16 @@ export function ListDetail({
     if (before && before.is_checked !== item.is_checked) {
       groupCheckUndo.current.delete(item.group_id);
     }
-    if (before && !before.is_checked && isCheckedHidden(item))
-      hideLater(item.id);
-    if (!item.is_checked) cancelHide(item.id);
+    // チェック済みを隠しているときは1秒見せてから隠し、表示しているときは1秒たってから下へ動かす（D-94・D-254）
+    if (before && !before.is_checked && item.is_checked) {
+      if (isCheckedHidden(item)) hideLater(item.id);
+      else sinkLater(item.id);
+    }
+    // 外したら待たずに戻す（表示しているときは、すぐ未チェックの側へ戻る）
+    if (!item.is_checked) {
+      cancelHide(item.id);
+      cancelSink(item.id);
+    }
 
     setItems((current) =>
       current.map((existing) =>
@@ -1086,7 +1176,12 @@ export function ListDetail({
       current,
       activeItem.id,
       to,
-      overItem ? { id: overItem.id, before } : null,
+      anchorOnSameSide(
+        current,
+        activeItem,
+        to,
+        overItem ? { id: overItem.id, before } : null,
+      ),
     );
     const preview = {
       itemId: activeItem.id,
@@ -1129,12 +1224,17 @@ export function ListDetail({
         current,
         activeItem.id,
         targetGroupId,
-        overItem
-          ? {
-              id: overItem.id,
-              before: dropsBefore(active, over, activatorEvent),
-            }
-          : null,
+        anchorOnSameSide(
+          current,
+          activeItem,
+          targetGroupId,
+          overItem
+            ? {
+                id: overItem.id,
+                before: dropsBefore(active, over, activatorEvent),
+              }
+            : null,
+        ),
       );
     } else if (overItem && active.id !== over.id) {
       moved = reorderVisibleItems(
@@ -1148,7 +1248,33 @@ export function ListDetail({
     }
 
     const changedGroup = original.group_id !== targetGroupId;
-    if (!changedGroup) {
+    if (showChecked && targetGroupId === activeItem.group_id) {
+      // D-254：チェック済みを表示している間は、画面の並び（未チェックが上・チェック済みが下）で置いた位置を決め、
+      // 同じ側の隣の項目を目印にして全体の順番へ移す。反対側へ置いたときは、同じ側の端に並べる。
+      // 別のグループへ入れてから、そのグループの中で動かして離したときも同じ
+      const display = arrangeChecked(
+        current.filter((item) => item.group_id === targetGroupId),
+      );
+      const from = display.findIndex((item) => item.id === original.id);
+      const to = overItem
+        ? display.findIndex((item) => item.id === overItem.id)
+        : -1;
+      const placed =
+        from >= 0 && to >= 0 ? arrayMove(display, from, to) : display;
+      const index = placed.findIndex((item) => item.id === original.id);
+      const sameSide = (item: PackingListItem) =>
+        item.id !== original.id && sinksBelow(item) === sinksBelow(original);
+      const next = placed.slice(index + 1).find(sameSide);
+      const previous = placed.slice(0, index).reverse().find(sameSide);
+      const anchor = next
+        ? { id: next.id, before: true }
+        : previous
+          ? { id: previous.id, before: false }
+          : null;
+      // 同じ側にほかの項目がなければ、同じグループでは並びは変わらず、別のグループならその最後へ入れる
+      if (!anchor && !changedGroup) return;
+      moved = moveItemToGroup(items, original.id, targetGroupId, anchor);
+    } else if (!changedGroup) {
       // D-95：別グループから戻った場合も、隠れた持ち物と他グループの位置は元のままにする。
       const inGroup = visibleItems.filter(
         (item) => item.group_id === targetGroupId,
@@ -1496,7 +1622,8 @@ export function ListDetail({
       inlineAddition && inlineAddition.groupId === groupId
         ? inlineAddition
         : null;
-    const afterId = placement && savedAnchorId(placement.after);
+    const afterId =
+      placement && (placement.shownAfter ?? savedAnchorId(placement.after));
     const placementGroupName =
       placement && groups.find((group) => group.id === placement.groupId)?.name;
     const rowsByAnchor = new Map<number, UnsavedItem[]>();
@@ -1547,7 +1674,17 @@ export function ListDetail({
         items={sectionItems}
         strategy={verticalListSortingStrategy}
       >
-        <ul className={`flex flex-col ${groupId !== null ? "pl-7" : ""}`}>
+        {/* D-254：チェック済みを表示している間、チェックで上下に移る行を滑らかに動かす。
+            ドラッグ中・並べ替えの保存中は、dnd-kit の動きと重ねない */}
+        <AnimatedItemList
+          animate={
+            showChecked &&
+            draggingItemId === null &&
+            !draggingGroup &&
+            !reordering
+          }
+          className={`flex flex-col ${groupId !== null ? "pl-7" : ""}`}
+        >
           {sectionItems.flatMap((item) => [
             <ItemRow
               key={item.id}
@@ -1585,6 +1722,10 @@ export function ListDetail({
                 )
               }
               sortDisabled={reordering}
+              sinks={sinksBelow(item)}
+              side={
+                showChecked ? (sinksBelow(item) ? "bottom" : "top") : undefined
+              }
               {...swipeProps(`item-${item.id}`)}
             />,
             ...(rowsByAnchor.get(item.id) ?? []).map(renderPendingAddition),
@@ -1594,7 +1735,7 @@ export function ListDetail({
           {placement &&
             !sectionItems.some((item) => item.id === afterId) &&
             editor}
-        </ul>
+        </AnimatedItemList>
       </SortableContext>
     );
   }
@@ -1780,6 +1921,11 @@ export function ListDetail({
       // 1件ずつ付けて隠れるのを待っている持ち物も、外したらすぐ戻す
       if (!checked) for (const item of changedItems) cancelHide(item.id);
     }
+    // D-254：チェック済みを表示している間にまとめて付けた項目も、1秒たってから下へ動かす。外したらすぐ戻す
+    for (const item of changedItems) {
+      if (checked && shown) sinkLater(item.id);
+      else cancelSink(item.id);
+    }
     for (const id of targetIds) recentUnchecks.current.delete(id);
     setItems((current) =>
       current.map((item) =>
@@ -1821,6 +1967,7 @@ export function ListDetail({
           for (const item of changedItems) {
             if (item.is_checked) continue;
             cancelHide(item.id);
+            cancelSink(item.id);
           }
         }
         setGroupCheckError(groupCheckErrorMessage(failure));
@@ -1880,8 +2027,11 @@ export function ListDetail({
         groupCheckUndo.current.delete(previous.group_id);
         if (!previous.is_checked) {
           cancelHide(itemId);
+          cancelSink(itemId);
         } else if (isCheckedHidden(previous)) {
           hideLater(itemId);
+        } else {
+          sinkLater(itemId);
         }
         setItems((current) =>
           current.map((item) =>
@@ -2089,8 +2239,9 @@ export function ListDetail({
   }
 
   function renderSection(groupId: number | null, title: string) {
-    const sectionItems = sortableItems.filter(
-      (item) => item.group_id === groupId,
+    // D-254：チェック済みを表示している間は、未チェックを上・チェック済みを下に並べて出す
+    const sectionItems = arrangeChecked(
+      sortableItems.filter((item) => item.group_id === groupId),
     );
     // D-110：たたんだグループの持ち物は出さない。ドラッグで入れようとしている持ち物だけは、
     // 入る位置（グループの最後）が分かるよう見出しの下に出す。件数はたたむ前と同じ数を出す

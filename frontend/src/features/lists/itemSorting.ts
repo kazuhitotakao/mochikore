@@ -25,6 +25,10 @@ export function useItemSortSensors() {
 export type ItemSortData = {
   // どのグループの行か（未分類は null）
   groupId: number | null;
+  // D-254：チェック済みを表示している間に、グループに入れると下（チェック済みの側）に並ぶ項目か
+  sinks?: boolean;
+  // D-254：チェック済みを表示している間だけ。上（未チェックの側）と下（チェック済みの側）のどちらに並んでいるか
+  side?: "top" | "bottom";
 };
 
 // D-98：グループの区切りもドラッグの相手になるので、持ち物のID（数）と分けた文字のIDにする
@@ -114,9 +118,14 @@ function detectItemTarget(
       const rect = droppableRects.get(container.id);
       const data = container.data.current as ItemSortData | undefined;
       return !isSectionId(container.id) && rect && data?.groupId === id
-        ? [{ id: container.id, rect }]
+        ? [{ id: container.id, rect, side: data.side }]
         : [];
     });
+  // D-254：チェック済みを表示している間は未チェックを上・チェック済みを下に並べるので、移した先で最後（先頭）に
+  // 並ぶとは限らない。並ばないときは境目では移さず、指がその区切りへ入ってから移す
+  const sinks = Boolean(
+    (active.data.current as ItemSortData | undefined)?.sinks,
+  );
   const rows = rowsOf(groupId);
   const activeRect = rows.find((row) => row.id === active.id)?.rect;
   if (activeRect) {
@@ -126,7 +135,13 @@ function detectItemTarget(
     const dragged = collisionRect.top + collisionRect.height / 2;
     const above = index > 0 ? sections[index - 1] : undefined;
     const firstTop = Math.min(...rows.map((row) => row.rect.top));
-    if (above) {
+    if (
+      above &&
+      (sinks ||
+        rowsOf(groupIdOfSection(above.id)).every(
+          (row) => row.side !== "bottom",
+        ))
+    ) {
       const between = (firstTop + above.rect.bottom) / 2 + height / 2;
       const margin = boundaryHysteresis(firstTop - above.rect.bottom);
       // 先頭でない行は、先頭の行の上端を越えてから移す（区切りの先頭に置ける幅を残す）
@@ -147,7 +162,10 @@ function detectItemTarget(
       const [firstBelow] = [...belowRows].sort(
         (a, b) => a.rect.top - b.rect.top,
       );
-      if (firstBelow) {
+      if (
+        firstBelow &&
+        !(sinks && belowRows.some((row) => row.side === "top"))
+      ) {
         const slot = firstBelow.rect.top - height;
         const between = (slot + activeRect.top) / 2 + height / 2;
         if (
