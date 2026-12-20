@@ -103,9 +103,6 @@ import {
 } from "./SavedGroupCandidates";
 import { SelectMark } from "@/features/lists/SelectionList";
 import { ShowCheckedToggle } from "@/features/lists/ShowCheckedToggle";
-import { RepeatGroupsToggle } from "@/features/lists/RepeatGroupsToggle";
-import { repeatItemVisibility } from "@/features/lists/repeatItemVisibility";
-import { useHiddenRepeatGroups } from "@/features/lists/useHiddenRepeatGroups";
 import { RepeatBadge } from "@/features/lists/RepeatBadge";
 import { listPagePath } from "@/features/combined-views/returnPath";
 import { useRemoteListSync } from "@/features/lists/useRemoteListSync";
@@ -194,11 +191,6 @@ function isTouchTap(event: DragEndEvent): boolean {
 }
 
 // 移した持ち物がたたんだグループに隠れたときは、その枠へカーソルを戻す（SC-09、利用者の指示）。
-// D-231：幅359px以下で「すべてたたむ」の上に重ねるアイコン。見える形を下寄せにし、押せる範囲は上へ広げる
-const NARROW_UPPER = "max-[359px]:items-end max-[359px]:pb-1";
-
-// D-231：隠している繰り返し利用の丸に入ったときに添える理由（SC-07 の D-195 と同じ文）
-
 function focusItemChip(itemId: number, targetKey: string | null) {
   requestAnimationFrame(() => {
     const item = document.querySelector<HTMLElement>(
@@ -422,7 +414,6 @@ export function GroupingEditor({
   });
   // D-95：出さないチェック済みも下書きには残し、今の所属のまま保存する（API-30 は全有効持ち物の所属を受け取る）
   // 切り替えても下書き（所属・丸・名前）は変えないので、隠した後に戻しても動かした所属が残る
-  const repeatVisibility = useHiddenRepeatGroups(listId);
   // D-180：下書きの全体の順番で並べる。順番にない持ち物（取り込みの途中など）は最後に出す。
   // D-183：足した項目（保存前）も、下書きの順番にある分を同じく並べる
   const itemById = new Map(state.items.map((item) => [item.id, item]));
@@ -455,41 +446,23 @@ export function GroupingEditor({
         hiddenGroupKeys.has(assigned))
     );
   };
-  const {
-    itemCount: repeatItemCount,
-    isHidden: isRepeatHidden,
-    hiddenSections,
-  } = repeatItemVisibility(
-    orderedItems.filter((item) => !isHiddenEntry(item)),
-    (item) => draft.assignment[item.id],
-    repeatVisibility.hidden,
-  );
   const shownGroups = draft.groups.filter(
-    (group) =>
-      !hiddenSections.has(group.key) && !hiddenGroupKeys.has(group.key),
+    (group) => !hiddenGroupKeys.has(group.key),
   );
   const allGroupsCollapsed =
     shownGroups.length > 0 &&
     shownGroups.every((group) => collapsedGroups.has(group.key));
   const shownItems = orderedItems.filter(
-    (item) =>
-      (showChecked || !item.is_checked) &&
-      !isRepeatHidden(item) &&
-      !isHiddenEntry(item),
+    (item) => (showChecked || !item.is_checked) && !isHiddenEntry(item),
   );
   const checkedCount = liveItems.filter(
-    (item) => item.is_checked && !isRepeatHidden(item) && !isHiddenEntry(item),
+    (item) => item.is_checked && !isHiddenEntry(item),
   ).length;
   // SC-09-2・14：「←」の右の表示の切り替え。それぞれ、切り替えるものがあるときだけ出す
   const hasCollapseSwitch = shownGroups.length > 0;
   const hasCheckedSwitch = checkedCount > 0;
-  const hasRepeatToggle = repeatItemCount > 0;
-  // D-231：アイコンと「すべてたたむ」は1行に並べるが、幅359px以下では収まらない（320px で約20px はみ出した）ので、
-  // そのときだけ前と同じくアイコンを上、「すべてたたむ」を下に重ねる（D-73）
-  const stackOnNarrow =
-    (hasRepeatToggle || hasCheckedSwitch) && hasCollapseSwitch;
   const draggingItem = shownItems.find((item) => item.id === draggingId);
-  // D-112：持ち物を選んでいる間は、名前の変更・丸の並べ替え・「…」・チェック済み・繰り返し利用の表示の切り替えを止める
+  // D-112：持ち物を選んでいる間は、名前の変更・丸の並べ替え・「…」・チェック済みの表示の切り替えを止める
   const hasSelection = selectedIds.size > 0;
   // 選んだ持ち物をつかんで動かしているときは、選んだ持ち物をまとめて移す
   const draggingSelection =
@@ -812,7 +785,7 @@ export function GroupingEditor({
   }
 
   // D-98：丸を別の丸の位置へ動かして、グループの順番を変える（下書き）。チェックリストの見出しも同じ順になる
-  // D-231：隠した丸の位置は動かさず、見えている丸の位置だけを入れ替える（SC-07 で隠しているときと同じ、D-195）
+  // D-250：非表示の丸の位置は動かさず、見えている丸の位置だけを入れ替える
   function moveGroupTo(fromKey: string, toKey: string) {
     if (busy) return;
     const shownKeys = shownGroups.map((group) => group.key);
@@ -1310,15 +1283,13 @@ export function GroupingEditor({
         className={`flex flex-col gap-4 ${footerVisible ? "pb-40" : "pb-8"} ${draggingItem ? "[overflow-anchor:none]" : ""}`}
       >
         {/* SC-09-2・14（D-73、利用者の指示）：「←」と同じ行の右に、表示の切り替えをまとめる。
-            D-231（利用者が案から選んだ）：繰り返し利用のグループ・チェック済みの表示は SC-07 と同じアイコン（D-139・D-195）にして
-            左に並べ、「すべてたたむ」は文字とスイッチのまま右端に置く。幅359px以下だけ上下に重ねる（stackOnNarrow）。
-            行の高さは「←」の丸に固定し、切り替えのまとまりの中央を「←」の中央にそろえる（重ねてはみ出す分は上下へ均等に出す）。
-            D-154（利用者の指示）：この行はスクロールしても画面の上に残す。上に残ったときに、重ねた切り替えの押せる範囲
-            （44px ずつ、「←」の中央から上下へ）が行の外の一覧にかからないよう、重ねるときは行の上下の余白をその分（22px）とる。
-            今までの位置は負の余白で変えない。見出しの文字は、切り替えで幅がないので行に出さない。
-            D-162：「←」の丸を44pxにしたので、行は60px（重ねるときは88px）にする */}
+            D-231（利用者が案から選んだ）：チェック済みの表示は SC-07 と同じアイコン（D-139）にして左に置き、
+            「すべてたたむ」は文字とスイッチのまま右端に置く。D-251：繰り返し利用の表示の切り替えをなくし、幅320pxでも1行に収まる。
+            行の高さは「←」の丸に固定し、切り替えのまとまりの中央を「←」の中央にそろえる。
+            D-154（利用者の指示）：この行はスクロールしても画面の上に残す。見出しの文字は、切り替えで幅がないので行に出さない。
+            D-162：「←」の丸を44pxにしたので、行は60pxにする */}
         <PinnedTopRow
-          className={`-mt-2 -mb-1 h-[60px] items-center py-2 ${stackOnNarrow ? "max-[359px]:-mt-[22px] max-[359px]:-mb-[18px] max-[359px]:h-[88px] max-[359px]:py-[22px]" : ""}`}
+          className="-mt-2 -mb-1 h-[60px] items-center py-2"
           back={
             <button
               type="button"
@@ -1331,35 +1302,18 @@ export function GroupingEditor({
             </button>
           }
           end={
-            (hasRepeatToggle || hasCheckedSwitch || hasCollapseSwitch) && (
-              // 重ねたときの下の切り替えの押せる範囲は見出しの上の余白まで届くので、見出しより前面に出す
-              <div
-                className={`relative z-10 flex min-w-0 items-center ${stackOnNarrow ? "max-[359px]:flex-col max-[359px]:items-end" : ""}`}
-              >
-                {/* D-112：持ち物を選んでいる間は、選ぶ対象が変わらないよう押せなくする（出したままにして並びを動かさない）。
-                    重ねるときは、アイコンを下の「すべてたたむ」寄せにして間を8pxに詰め、押せる範囲（44px）は上へ広げる */}
-                <div className="flex items-center">
-                  {hasRepeatToggle && (
-                    <RepeatGroupsToggle
-                      shown={!repeatVisibility.hidden}
-                      itemCount={repeatItemCount}
-                      disabled={busy || draggingId !== null || hasSelection}
-                      className={`shrink-0 ${stackOnNarrow ? NARROW_UPPER : ""}`}
-                      onToggle={() =>
-                        repeatVisibility.setHidden(!repeatVisibility.hidden)
-                      }
-                    />
-                  )}
-                  {hasCheckedSwitch && (
-                    <ShowCheckedToggle
-                      on={showChecked}
-                      count={checkedCount}
-                      disabled={busy || draggingId !== null || hasSelection}
-                      className={`shrink-0 ${stackOnNarrow ? NARROW_UPPER : ""}`}
-                      onToggle={() => setShowChecked((current) => !current)}
-                    />
-                  )}
-                </div>
+            (hasCheckedSwitch || hasCollapseSwitch) && (
+              <div className="flex min-w-0 items-center">
+                {/* D-112：持ち物を選んでいる間は、選ぶ対象が変わらないよう押せなくする（出したままにして並びを動かさない） */}
+                {hasCheckedSwitch && (
+                  <ShowCheckedToggle
+                    on={showChecked}
+                    count={checkedCount}
+                    disabled={busy || draggingId !== null || hasSelection}
+                    className="shrink-0"
+                    onToggle={() => setShowChecked((current) => !current)}
+                  />
+                )}
                 {hasCollapseSwitch && (
                   <button
                     type="button"
@@ -1368,8 +1322,7 @@ export function GroupingEditor({
                     aria-controls={groupGridId}
                     onClick={toggleAllCollapsed}
                     disabled={busy || draggingId !== null}
-                    // 重ねるときは上のアイコン寄せにし、押せる範囲（44px）は下へ広げる（D-73）
-                    className={`group ml-3 flex min-h-11 shrink-0 items-center gap-2 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${stackOnNarrow ? "max-[359px]:ml-0 max-[359px]:items-start max-[359px]:pt-1" : ""}`}
+                    className="group ml-3 flex min-h-11 shrink-0 items-center gap-2 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
                   >
                     <span>すべてたたむ</span>
                     <SwitchIndicator on={allGroupsCollapsed} size="sm" />
@@ -1639,7 +1592,7 @@ export function GroupingEditor({
               : `選んだ項目（${selectedItems.length}件）の移し先`
           }
           currentKey={sharedKeyOf(selectedItems, draft.assignment)}
-          // D-231：隠している繰り返し利用の丸には移さない（移した項目が見えなくなるため）
+          // D-250：非表示のグループには移さない（移した項目が見えなくなるため）
           targets={[
             ...shownGroups.map((group) => ({
               key: group.key,
