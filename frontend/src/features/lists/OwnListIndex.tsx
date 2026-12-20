@@ -25,6 +25,10 @@ import {
   type ReactNode,
 } from "react";
 import { useDragSensors } from "@/components/dragSensors";
+import {
+  focusNextAfterRemoval,
+  useInputModality,
+} from "@/components/menuFocus";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import {
   CombinedViewCard,
@@ -471,6 +475,8 @@ export function OwnListIndex({
   const viewListRef = useRef<HTMLUListElement>(null);
   // 外したカードの位置。外した後に、同じ位置のカード（なければ1つ上）へカーソルを移す
   const focusAfterRemoval = useRef<number | null>(null);
+  // D-189：消した後に次のカードへ移すかを、最後の操作がキーボードかで決める
+  useInputModality();
   const focusAfterViewRemoval = useRef<number | null>(null);
   // D-238：「非表示のリスト」の開閉ボタンと中の行。カードがなくなったときのカーソルの移し先にも使う
   const hiddenToggleRef = useRef<HTMLButtonElement>(null);
@@ -550,7 +556,8 @@ export function OwnListIndex({
     dropSearchParam("verified");
   }, [emailVerified, renderId]);
 
-  // 消したカードにあったカーソルを、次に操作できるカードへ移す。0件になったら空の表示へ
+  // 消したカードにあったカーソルを、次に操作できるカードへ移す。0件になったら空の表示へ。
+  // D-189：キーボードで操作していたときだけ。指・マウスでは移さない（focusNextAfterRemoval）
   useEffect(() => {
     const index = focusAfterRemoval.current;
     if (index === null) return;
@@ -562,7 +569,7 @@ export function OwnListIndex({
         ? links[Math.min(index, links.length - 1)]
         : // D-238：一覧のカードがなくなっても非表示のリストがあれば、「非表示のリスト」へ
           (emptyRef.current ?? hiddenToggleRef.current);
-    target?.focus();
+    focusNextAfterRemoval(target);
   }, [removedIds]);
 
   // D-238：非表示にしたカード・戻した行にあったカーソルを移す。非表示にしたら次のカード（なければ「非表示のリスト」）へ、
@@ -589,7 +596,7 @@ export function OwnListIndex({
       rows && rows.length > 0
         ? rows[Math.min(pending.index, rows.length - 1)]
         : fallback;
-    target?.focus();
+    focusNextAfterRemoval(target);
   }, [hideChanges]);
 
   // D-124：消したまとめ表示のカードにあったカーソルを、次のまとめ表示へ移す。なくなったら最初のリストへ
@@ -606,7 +613,7 @@ export function OwnListIndex({
         ? links[Math.min(index, links.length - 1)]
         : (listRef.current?.querySelector<HTMLElement>("[data-list-link]") ??
           emptyRef.current);
-    target?.focus();
+    focusNextAfterRemoval(target);
   }, [removedViewIds]);
 
   // D-170：Server Component に一覧を読み直させる。並び順の保存の途中なら、終わってから読む

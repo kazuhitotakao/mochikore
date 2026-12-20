@@ -6,7 +6,8 @@ import { useEffect } from "react";
 let keyboardInput = false;
 let tracking = false;
 
-function trackInputModality() {
+/** キーと指・マウスの操作を見始める（画面に1組だけ）。ふだんは useInputModality から呼ぶ。テストでは直接呼ぶ */
+export function trackInputModality() {
   if (tracking) return;
   tracking = true;
   window.addEventListener(
@@ -54,4 +55,13 @@ export function focusReopenedMenu(
  */
 export function focusMenuButton(button: HTMLElement | null | undefined) {
   if (keyboardInput) button?.focus();
+}
+
+/**
+ * D-189：一覧のカード・行を消した後（削除・抜ける・非表示・戻す）に、次のカードへカーソルを移すのは、
+ * キーボードで操作していたときだけ。指・マウスでは移さない。Safari ではコードで移すと、指で押しただけでも
+ * 次のカードに四角い枠が出て、カーソルが当たったように見えた（利用者の報告。自分のリスト一覧でリストを削除した後）
+ */
+export function focusNextAfterRemoval(target: HTMLElement | null | undefined) {
+  if (keyboardInput) target?.focus();
 }

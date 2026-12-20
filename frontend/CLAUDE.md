@@ -95,7 +95,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 押すと開いて1つだけ選ぶ小さなメニュー（並び順・カテゴリー）は `features/lists/ChoiceMenu`、SC-05・SC-21 の検索は `useOwnListSearch` と `OwnListSearchBar` で作る（D-206・D-210、画面の作り 15）。
 - 画面の下に固定した帯を、指の端末で入力中に隠す判定は `lib/useTypingOnTouch.ts`（SC-05・SC-07、D-134・D-209）。
 - チェック済みの表示の切り替えは `features/lists/ShowCheckedToggle` のアイコン（SC-07・SC-09・SC-20 で共有、D-139・D-231）。上部に繰り返し利用の項目を隠す切り替えは置かない（D-251）。
-- 「…」から開いたダイアログを閉じたら、開いた元の「…」へ戻す（`reopenMenu`・`components/menuFocus.ts` の `focusReopenedMenu`、D-189、画面の作り 13）。操作を終えて「…」のボタンへカーソルを戻すときは `focusMenuButton` を使い、`focus()` を直接呼ばない（指・マウスでは移さない）。
+- 「…」から開いたダイアログを閉じたら、開いた元の「…」へ戻す（`reopenMenu`・`components/menuFocus.ts` の `focusReopenedMenu`、D-189、画面の作り 13）。操作を終えて「…」のボタンへカーソルを戻すときは `focusMenuButton`、一覧のカード・行を消した後に次のカードへ移すときは `focusNextAfterRemoval` を使い、`focus()` を直接呼ばない（指・マウスでは移さない。Safari では指で押しただけでも枠が出る）。
 - 別の画面へ移った後に出す結果（SC-11 の公開リストの削除、公開リストのコピー、SC-20 のまとめ表示の削除）は、移った先の画面下に出す（`features/lists/carriedNotice.ts`。SC-05・SC-07・SC-10・SC-21 が最初の値として読む、D-230・D-256、画面の作り 16）。URL に付けた一度だけの印（`?verified=1`）は、出した後に `lib/dropSearchParam.ts` で外し、使い回した画面（D-148）では同じ renderId で出し直さない（D-256）。
 
 ## 壊しやすい所

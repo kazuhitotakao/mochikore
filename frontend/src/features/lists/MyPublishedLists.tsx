@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AppLink } from "@/components/AppLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import {
+  focusNextAfterRemoval,
+  useInputModality,
+} from "@/components/menuFocus";
 import { RowMenu } from "@/components/RowMenu";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useReusedReadFailure } from "@/features/auth/useReusedReadFailure";
@@ -77,6 +81,8 @@ export function MyPublishedLists({
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const focusAfterRemoval = useRef<number | null>(null);
+  // D-189：消した後に次のカードへ移すかを、最後の操作がキーボードかで決める
+  useInputModality();
 
   useEffect(() => {
     if (!notice) return;
@@ -86,7 +92,8 @@ export function MyPublishedLists({
 
   useEffect(clearCarriedNotice, []);
 
-  // 消したカードにあったカーソルを、次のカードへ移す。0件になったら空の表示へ（SC-05 と同じ）
+  // 消したカードにあったカーソルを、次のカードへ移す。0件になったら空の表示へ（SC-05 と同じ）。
+  // D-189：キーボードで操作していたときだけ（focusNextAfterRemoval）
   useEffect(() => {
     const index = focusAfterRemoval.current;
     if (index === null) return;
@@ -97,7 +104,7 @@ export function MyPublishedLists({
       links.length > 0
         ? links[Math.min(index, links.length - 1)]
         : emptyRef.current;
-    target?.focus();
+    focusNextAfterRemoval(target);
   }, [removed]);
 
   function applyChange(nextLists: PublishedListSummary[]) {
