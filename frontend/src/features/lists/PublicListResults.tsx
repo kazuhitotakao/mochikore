@@ -6,6 +6,7 @@ import { clientApi } from "@/lib/api/client";
 import { useReusedValue } from "@/lib/pageReuse";
 import { AuthorChip } from "./AuthorChip";
 import { CarriedNoticeBar } from "./CarriedNoticeBar";
+import { PreviewablePublicListLink } from "./PublicListPreview";
 import { ReactionCounts } from "./ReactionCounts";
 import type { PublicListIndex } from "@/types/api";
 import { PUBLIC_RESULTS_MEMORY } from "./publicResultsMemory";
@@ -62,8 +63,11 @@ export function PublicListResults({
         <ul aria-label="検索結果" className="flex flex-col gap-3">
           {lists.map((list) => (
             <li key={list.id}>
-              <AppLink
+              {/* D-258：指で長押しすると中身のプレビューを出す */}
+              <PreviewablePublicListLink
                 href={publicListDetailHref(list.id, query)}
+                publicListId={list.id}
+                title={list.title}
                 prefetch={false}
                 className="card flex flex-col gap-1 px-4 py-3 press hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
@@ -92,7 +96,7 @@ export function PublicListResults({
                     />
                   )}
                 </div>
-              </AppLink>
+              </PreviewablePublicListLink>
             </li>
           ))}
         </ul>

@@ -63,6 +63,14 @@ export function rememberSavedValue<T extends object>(
 }
 
 /**
+ * D-258：最後に分かっている内容。まだ覚えていなければ undefined。
+ * 長押しのプレビューで、前に開いた公開リストの中身を読み直しを待たずに出すために使う
+ */
+export function rememberedValue<T>(key: string): T | undefined {
+  return lastKnown.get(key) as T | undefined;
+}
+
+/**
  * D-148：キーが prefix で始まる、覚えた内容をすべて書き換える。ある画面で保存した結果を、
  * 条件（検索の言葉・ページ）ごとに覚えた別の画面にも重ねるときに使う（例：SC-11 のいいねを SC-10 の一覧へ、D-203）
  */

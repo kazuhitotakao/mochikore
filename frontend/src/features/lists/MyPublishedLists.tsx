@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AppLink } from "@/components/AppLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
   focusNextAfterRemoval,
@@ -20,6 +19,7 @@ import { tokyoDateLabel } from "./lastChecked";
 import { rememberRemovedPublication } from "./listPublications";
 import { OwnListSearchBar } from "./OwnListSearchBar";
 import { MY_PUBLIC_LISTS_API } from "./publicResultsMemory";
+import { PreviewablePublicListLink } from "./PublicListPreview";
 import { publicListDetailFromListHref } from "./publicSearch";
 import { ReactionCounts } from "./ReactionCounts";
 import { useOwnListSearch } from "./useOwnListSearch";
@@ -212,11 +212,20 @@ export function MyPublishedLists({
               key={list.id}
               className="relative card press-card hover:border-line-strong"
             >
-              <AppLink
+              {/* D-258：指で長押しすると中身のプレビューを出す。このカードの「…」・確認を出している間は出さない（SC-05 と同じ） */}
+              <PreviewablePublicListLink
                 href={publicListDetailFromListHref(
                   list.id,
                   MY_PUBLIC_LISTS_PATH,
                 )}
+                publicListId={list.id}
+                title={list.title}
+                blocked={
+                  openMenuId === list.id ||
+                  target !== null ||
+                  sending ||
+                  savingDisplayName
+                }
                 prefetch={false}
                 data-card-link
                 className="flex min-h-11 flex-col gap-1 rounded-[0.875rem] px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
@@ -248,7 +257,7 @@ export function MyPublishedLists({
                     に公開
                   </time>
                 </span>
-              </AppLink>
+              </PreviewablePublicListLink>
               <div className="absolute top-0 right-0 p-0.5">
                 <RowMenu
                   label={`「${list.title}」の公開リストの操作`}
