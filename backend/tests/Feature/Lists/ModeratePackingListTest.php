@@ -37,7 +37,7 @@ class ModeratePackingListTest extends ListApiTestCase
         $user = User::factory()->create();
         $list = PackingList::factory()->for($user)->create(['moderated_at' => now()]);
         $this->actingAsUser($user)->deleteJson("/api/lists/{$list->id}")->assertNoContent();
-        $this->assertModelMissing($list);
+        $this->assertSoftDeleted($list);
     }
 
     public function test_存在しない_i_dと不正な_i_dでは失敗しほかのリストを変えない(): void

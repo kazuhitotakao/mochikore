@@ -218,8 +218,10 @@ class ListPinTest extends ListApiTestCase
         $this->pin($shared);
         $this->pin($shared, $owner);
 
-        // API-60：自分で抜ける。所有者のピン留めは残る
+        // API-60：自分で抜ける。D-260：元に戻せる間は残し、次の日の0時の整理で消す。所有者のピン留めは残る
         $this->actingAsUser($this->user)->deleteJson("/api/lists/{$shared->id}/membership")->assertNoContent();
+        $this->assertTrue(PackingListPin::where('user_id', $this->user->id)->exists());
+        $this->purgeTrash();
         $this->assertFalse(PackingListPin::where('user_id', $this->user->id)->exists());
         $this->assertTrue(PackingListPin::where('user_id', $owner->id)->exists());
 
@@ -238,6 +240,9 @@ class ListPinTest extends ListApiTestCase
         $this->pin($this->b);
 
         $this->actingAsUser($this->user)->deleteJson("/api/lists/{$this->b->id}")->assertNoContent();
+        // D-260：元に戻せる間は残し、次の日の0時の整理でリストと一緒に消える
+        $this->assertSame(1, PackingListPin::count());
+        $this->purgeTrash();
 
         $this->assertSame(0, PackingListPin::count());
     }

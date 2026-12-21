@@ -177,7 +177,9 @@ class CombinedViewService
             ->all();
 
         foreach ($listIds as $listId) {
-            $accessible = (int) $owners->get($listId) === $user->id || in_array($listId, $joined, true);
+            // D-260：削除して整理を待っているリスト（$owners にない）は、メンバーの行が残っていても入れられない
+            $accessible = $owners->has($listId)
+                && ((int) $owners->get($listId) === $user->id || in_array($listId, $joined, true));
             if (! $accessible) {
                 throw ValidationException::withMessages(['list_ids' => [__('validation.combined_view.lists')]]);
             }

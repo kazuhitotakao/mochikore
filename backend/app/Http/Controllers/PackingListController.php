@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\NoBodyRequest;
 use App\Http\Requests\StorePackingListRequest;
 use App\Http\Requests\UpdatePackingListRequest;
 use App\Http\Resources\PackingListDetailResource;
@@ -108,13 +109,28 @@ class PackingListController extends Controller
     }
 
     /**
-     * API-09 リストの削除。持ち物（削除済みを含む）・グループ・通報はDBが一緒に消す（04_テーブル定義）。
+     * API-09 リストの削除。D-260（利用者が選んだ）：「元に戻す」（API-92）のために一時削除にし、次の日の0時の整理で完全に消す。
+     * そのとき、持ち物（削除済みを含む）・グループ・メンバー・通報はDBが一緒に消す（04_テーブル定義）。
      */
     public function destroy(PackingList $list): Response
     {
         Gate::authorize('delete', $list);
 
+        // D-24：戻したときに一覧の元の位置へ出すよう、更新日時を変えない
+        $list->timestamps = false;
         $list->delete();
+
+        return response()->noContent();
+    }
+
+    /**
+     * API-92 削除したリストを戻す（D-260）。所有者だけ。整理で完全に消えた後・他人のリストは404（D-43）。
+     */
+    public function restore(NoBodyRequest $request, PackingList $list, PackingListService $service): Response
+    {
+        Gate::authorize('delete', $list);
+
+        $service->restore($request->user(), $list);
 
         return response()->noContent();
     }

@@ -239,6 +239,51 @@ function withHideChanges(
 // D-238：非表示・戻した後のカーソルの移し先。消えたカード・行にカーソルがあったときだけ移す
 type HideFocus = { from: "card" | "hidden"; index: number; listId: number };
 
+// D-260：削除（API-92）・抜けた（API-93）リストを「元に戻す」ための情報。消したカード・行（from）と、消す前の内容を持つ
+type RemovalUndo = {
+  kind: "delete" | "leave";
+  list: PackingListSummary;
+  from: "card" | "hidden";
+};
+
+// D-260：「元に戻す」で出し直したリスト。gen は操作の番号（arrangeCount）で、これより前に読んだ一覧にないときだけ足す
+type RestoredList = { list: PackingListSummary; gen: number };
+
+/**
+ * D-260：「元に戻す」を押したリストを、戻す処理が終わる前に読んだ一覧（その操作より前に読んだもの）にも足し、
+ * 並び順の位置へ並べ直す（Laravel は更新日時を変えずに戻すので、読み直しても同じ位置に出る）
+ */
+function withRestoredLists(
+  lists: PackingListSummary[],
+  restored: ReadonlyMap<number, RestoredList>,
+  sourceGen: number,
+  sort: ListSort,
+): PackingListSummary[] {
+  if (restored.size === 0) return lists;
+  const present = new Set(lists.map((list) => list.id));
+  const added = [...restored.values()]
+    .filter(({ list, gen }) => gen > sourceGen && !present.has(list.id))
+    .map(({ list }) => list);
+  return added.length > 0 ? sortLists([...lists, ...added], sort) : lists;
+}
+
+// D-260：戻せなかった理由。上限・リンクで共有中は、作成・参加と同じく Laravel の文をそのまま出す
+function undoErrorMessage(failure: unknown): string {
+  if (!(failure instanceof ApiError)) return NETWORK_ERROR_MESSAGE;
+  switch (failure.code) {
+    case "list_limit_reached":
+    case "member_limit_reached":
+    case "joined_list_limit_reached":
+    case "list_not_private":
+      return failure.message;
+    // 抜けた後に所有者がリストを削除した・次の日の0時の整理で消えた
+    case "not_found":
+      return "このリストは見つかりません。";
+    default:
+      return NETWORK_ERROR_MESSAGE;
+  }
+}
+
 // D-238：リストを開いたときに「非表示のリスト」を開いていたか。リストから「←」で戻ったときだけ開いたままにする。
 // メモリだけに持ち、ほかの開き方では毎回たたんで始める
 let hiddenOpenOnReturn = false;
@@ -362,15 +407,24 @@ export function OwnListIndex({
   const [hideChanges, setHideChanges] = useState<
     ReadonlyMap<number, HideChange>
   >(() => new Map());
-  const lists = withHideChanges(
-    withPinChanges(
-      reused ? seenLists.map(withRememberedPublication) : seenLists,
-      pinChanges,
+  // D-260：「元に戻す」を押したリスト。戻す処理が終わる前に読んだ一覧にも出す
+  const [restoredLists, setRestoredLists] = useState<
+    ReadonlyMap<number, RestoredList>
+  >(() => new Map());
+  const lists = withRestoredLists(
+    withHideChanges(
+      withPinChanges(
+        reused ? seenLists.map(withRememberedPublication) : seenLists,
+        pinChanges,
+        sourceGen,
+        listSort,
+      ),
+      hideChanges,
       sourceGen,
-      listSort,
     ),
-    hideChanges,
+    restoredLists,
     sourceGen,
+    listSort,
   );
   const arrangedViews =
     viewArrangement && viewArrangement.gen > sourceGen ? viewArrangement : null;
@@ -459,8 +513,11 @@ export function OwnListIndex({
   const [swipeOpenId, setSwipeOpenId] = useState<number | null>(null);
   const [swipeOpenViewId, setSwipeOpenViewId] = useState<number | null>(null);
   // 手元に残した画面（D-148）を使い回して戻ったときは、移ってきたときの印（`?verified=1`）のまま描き直されるので、
-  // 同じ描画（renderId）では1回だけ出す
-  const [notice, setNotice] = useState<string | null>(
+  // 同じ描画（renderId）では1回だけ出す。
+  // D-260：リストを削除した・抜けた後は「元に戻す」を添え、戻すための情報（undo）を持つ
+  const [notice, setNotice] = useState<
+    string | { text: string; undo: RemovalUndo } | null
+  >(
     () =>
       carried?.text ??
       (emailVerified && !shownVerifiedNotices.has(renderId)
@@ -482,6 +539,11 @@ export function OwnListIndex({
   // D-189：消した後に次のカードへ移すかを、最後の操作がキーボードかで決める
   useInputModality();
   const focusAfterViewRemoval = useRef<number | null>(null);
+  // D-260：キーボードで「元に戻す」を押したときに、戻したカード（非表示のリストは、その行）へカーソルを移す
+  const focusAfterUndo = useRef<{
+    from: "card" | "hidden";
+    listId: number;
+  } | null>(null);
   // D-238：「非表示のリスト」の開閉ボタンと中の行。カードがなくなったときのカーソルの移し先にも使う
   const hiddenToggleRef = useRef<HTMLButtonElement>(null);
   const hiddenRowsRef = useRef<HTMLUListElement>(null);
@@ -536,6 +598,7 @@ export function OwnListIndex({
   }, [
     seenLists,
     hideChanges,
+    restoredLists,
     removedIds,
     combinedViews,
     removedViewIds,
@@ -615,6 +678,23 @@ export function OwnListIndex({
     focusNextAfterRemoval(target);
   }, [hideChanges]);
 
+  // D-260：キーボードで「元に戻す」を押したときは、押したボタンが通知ごと消えるので、戻したカード（非表示のリストは、その行の名前。
+  // 「非表示のリスト」をたたんでいれば、その開閉ボタン）へカーソルを移す。指・マウスでは移さない（D-189）
+  useEffect(() => {
+    const pending = focusAfterUndo.current;
+    if (!pending) return;
+    focusAfterUndo.current = null;
+    const target =
+      pending.from === "hidden"
+        ? (hiddenRowsRef.current?.querySelector<HTMLElement>(
+            `[data-hidden-list="${pending.listId}"] a[href]`,
+          ) ?? hiddenToggleRef.current)
+        : listRef.current?.querySelector<HTMLElement>(
+            `[data-list-card="${pending.listId}"] [data-list-link]`,
+          );
+    focusNextAfterRemoval(target);
+  }, [restoredLists]);
+
   // D-124：消したまとめ表示のカードにあったカーソルを、次のまとめ表示へ移す。なくなったら最初のリストへ
   useEffect(() => {
     const index = focusAfterViewRemoval.current;
@@ -643,18 +723,68 @@ export function OwnListIndex({
   }
 
   function handleRemoved(
-    listId: number,
+    list: PackingListSummary,
     index: number,
     reason: RemovedReason,
     from: "card" | "hidden" = "card",
   ) {
     focusAfterRemoval.current = { from, index };
-    setRemovedIds((current) => new Set(current).add(listId));
-    // 共通4：この画面で削除できた・抜けたときだけ知らせる。ほかの画面で先に消えていたときは外すだけ
-    if (reason === "deleted") setNotice("リストを削除しました。");
-    if (reason === "left") setNotice("リストから抜けました。");
+    setRemovedIds((current) => new Set(current).add(list.id));
+    // 共通4：この画面で削除できた・抜けたときだけ知らせる。ほかの画面で先に消えていたときは外すだけ。
+    // D-260（利用者が選んだ）：項目1件の削除（D-255）と同じく、リスト名と「元に戻す」を5秒出す
+    if (reason === "deleted")
+      setNotice({
+        text: `「${list.title}」を削除しました。`,
+        undo: { kind: "delete", list, from },
+      });
+    if (reason === "left")
+      setNotice({
+        text: `「${list.title}」から抜けました。`,
+        undo: { kind: "leave", list, from },
+      });
     // まとめ表示に入れていたリストも外れる（D-124）ので、まとめ表示のカードも読み直す
     refreshAfterSaves();
+  }
+
+  // D-260（利用者が選んだ）：削除した・抜けたリストを戻す（API-92・93）。押した瞬間に元の位置へ出し、戻す処理は並び順・ピン留めの
+  // 保存と同じ列で送る。戻せなかったら、もう一度一覧から外して理由を出す（自動では送り直さない、D-146 と同じ）
+  function handleUndoRemoval({ kind, list, from }: RemovalUndo) {
+    setNotice(null);
+    setSortError(null);
+    setSwipeOpenId(null);
+    const gen = ++arrangeCount.current;
+    focusAfterUndo.current = { from, listId: list.id };
+    setRestoredLists((current) => new Map(current).set(list.id, { list, gen }));
+    setRemovedIds((current) => {
+      const next = new Set(current);
+      next.delete(list.id);
+      return next;
+    });
+    queueIndexSave(async () => {
+      try {
+        await clientApi<void>(
+          kind === "delete"
+            ? `/lists/${list.id}/restore`
+            : `/lists/${list.id}/membership/restore`,
+          { method: "POST" },
+        );
+        // まとめ表示に入れていたリストも戻る（D-124）ので、まとめ表示のカードも読み直す
+        refreshAfterSaves();
+      } catch (failure) {
+        if (redirectIfAuthError(failure)) return;
+        // 後に同じリストをもう一度戻していれば、そちらを残す
+        setRestoredLists((current) => {
+          if (current.get(list.id)?.gen !== gen) return current;
+          const next = new Map(current);
+          next.delete(list.id);
+          return next;
+        });
+        setRemovedIds((current) => new Set(current).add(list.id));
+        setSortError(undoErrorMessage(failure));
+        if (failure instanceof ApiError && failure.status === 404)
+          refreshAfterSaves();
+      }
+    });
   }
 
   function handleViewRemoved(
@@ -958,7 +1088,7 @@ export function OwnListIndex({
                     open ? list.id : current === list.id ? null : current,
                   )
                 }
-                onRemoved={(reason) => handleRemoved(list.id, index, reason)}
+                onRemoved={(reason) => handleRemoved(list, index, reason)}
                 onDuplicated={handleDuplicated}
                 onPinChange={(pinned) => handlePinChange(list, pinned)}
                 onHide={() => handleHideChange(list, true, index)}
@@ -985,7 +1115,7 @@ export function OwnListIndex({
         onRestore={(list, index) => handleHideChange(list, false, index)}
         // D-257：一覧に戻さずに削除・抜ける。知らせ・読み直しはカードと同じ
         onRemoved={(list, index, reason) =>
-          handleRemoved(list.id, index, reason, "hidden")
+          handleRemoved(list, index, reason, "hidden")
         }
         swipeOpenId={swipeOpenId}
         onSwipeOpenChange={(listId, open) =>
@@ -1142,8 +1272,25 @@ export function OwnListIndex({
           </p>
         )}
         {notice && (
-          <p role="status" className="px-5 py-3 text-sm">
-            {notice}
+          // D-191：通知の操作は小さなボタンにし、文の右に並べる（入らなければ次の行）。SC-07 の項目の削除（D-255）と同じ
+          <p
+            role="status"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 text-sm"
+          >
+            {typeof notice === "string" ? (
+              notice
+            ) : (
+              <>
+                {notice.text}
+                <button
+                  type="button"
+                  onClick={() => handleUndoRemoval(notice.undo)}
+                  className="btn-outline btn-sm tap-target"
+                >
+                  元に戻す
+                </button>
+              </>
+            )}
           </p>
         )}
         {hasPublicBar && !hidesBottom && (

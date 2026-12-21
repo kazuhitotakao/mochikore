@@ -360,8 +360,11 @@ class CombinedViewTest extends ListApiTestCase
         $this->assertSame(2, $sisterView->lists()->count());
         $this->assertSame(2, $ownerView->lists()->count());
 
-        // API-60：自分で抜ける
+        // API-60：自分で抜ける。D-260：元に戻せる間は行を残して見せないだけにし、次の日の0時の整理で外す
         $this->actingAsUser($sister)->deleteJson("/api/lists/{$this->family->id}/membership")->assertNoContent();
+        $this->getJson("/api/combined-views/{$sisterView->id}")->assertJsonCount(1, 'data.lists');
+        $this->assertSame(2, $sisterView->lists()->count());
+        $this->purgeTrash();
         $this->assertSame(1, $sisterView->lists()->count());
         $this->assertSame(2, $ownerView->lists()->count());
 

@@ -8,11 +8,11 @@ use App\Models\PackingListItem;
 use App\Models\User;
 
 /**
- * API-09 リストの削除（F-04、D-26・D-30・D-43・D-50）。
+ * API-09 リストの削除（F-04、D-26・D-30・D-43・D-50・D-260）。
  */
 class DestroyPackingListTest extends ListApiTestCase
 {
-    public function test_選んだリストと中の持ち物・グループを削除し、204を返す(): void
+    public function test_選んだリストを一時削除して204を返し、次の日の0時の整理で中の持ち物・グループごと消す(): void
     {
         $user = User::factory()->create();
         $list = PackingList::factory()->for($user)->create(['title' => '旅行']);
@@ -23,7 +23,18 @@ class DestroyPackingListTest extends ListApiTestCase
         $sameName = PackingList::factory()->for($user)->create(['title' => '旅行']);
         PackingListItem::factory()->for($sameName)->create();
 
+        $updatedAt = $list->updated_at->toJSON();
+        $this->travel(1)->minutes();
         $this->actingAsUser($user)->deleteJson("/api/lists/{$list->id}")->assertNoContent();
+
+        // D-260：元に戻せるよう、整理までは行を残して誰にも見せない。戻したときに元の位置へ出すよう更新日時は変えない（D-24）
+        $this->assertSoftDeleted($list);
+        $this->assertSame($updatedAt, PackingList::withTrashed()->findOrFail($list->id)->updated_at->toJSON());
+        $this->actingAsUser($user)->getJson("/api/lists/{$list->id}")->assertNotFound();
+        $this->actingAsUser($user)->getJson('/api/lists')->assertJsonCount(1, 'data');
+        $this->assertSame(2, PackingListItem::withTrashed()->where('packing_list_id', $list->id)->count());
+
+        $this->purgeTrash();
 
         $this->assertModelMissing($list);
         $this->assertSame(0, PackingListItem::withTrashed()->where('packing_list_id', $list->id)->count());
@@ -57,7 +68,7 @@ class DestroyPackingListTest extends ListApiTestCase
                 ->assertNotFound()
                 ->assertExactJson(['message' => 'ページが見つかりません。', 'code' => 'not_found']);
         }
-        $this->assertModelExists($othersList);
+        $this->assertNotSoftDeleted($othersList);
     }
 
     public function test_メール未認証なら403で、消さない(): void
@@ -69,7 +80,7 @@ class DestroyPackingListTest extends ListApiTestCase
             ->deleteJson("/api/lists/{$list->id}")
             ->assertForbidden()
             ->assertJsonPath('code', 'email_not_verified');
-        $this->assertModelExists($list);
+        $this->assertNotSoftDeleted($list);
     }
 
     public function test_ログインしていなければ401(): void
@@ -79,6 +90,6 @@ class DestroyPackingListTest extends ListApiTestCase
         $this->deleteJson("/api/lists/{$list->id}")
             ->assertUnauthorized()
             ->assertJsonPath('code', 'unauthenticated');
-        $this->assertModelExists($list);
+        $this->assertNotSoftDeleted($list);
     }
 }

@@ -44,7 +44,7 @@ class PackingListPolicy
     }
 
     /**
-     * リストの削除（API-09）。D-119：所有者だけ。
+     * リストの削除（API-09）と、削除したリストを戻す（API-92、D-260）。D-119：所有者だけ。
      */
     public function delete(User $user, PackingList $list): Response
     {

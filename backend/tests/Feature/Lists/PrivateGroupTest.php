@@ -451,7 +451,10 @@ class PrivateGroupTest extends ListApiTestCase
         $othersGroup = $this->privateGroup($other, 'じぶん用', 2);
         $othersItem = $this->item('手帳', 4, $othersGroup);
 
+        // D-260：自分で抜けたときは、元に戻せる間は残し、次の日の0時の整理で消す
         $this->actingAsUser($this->member)->deleteJson("/api/lists/{$this->list->id}/membership")->assertNoContent();
+        $this->assertModelExists($this->secret);
+        $this->purgeTrash();
         $this->assertModelMissing($this->secret);
         $this->assertNull(PackingListItem::withTrashed()->find($this->medicine->id));
 
@@ -558,6 +561,8 @@ class PrivateGroupTest extends ListApiTestCase
         $this->assertSame(1, DB::table('packing_list_private_revisions')->where('packing_list_id', $this->list->id)->count());
 
         $this->actingAsUser($this->owner)->deleteJson("/api/lists/{$this->list->id}")->assertNoContent();
+        // D-260：次の日の0時の整理でリストと一緒に消える
+        $this->purgeTrash();
         $this->assertSame(0, DB::table('packing_list_private_revisions')->count());
     }
 }

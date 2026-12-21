@@ -40,7 +40,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
-          最終更新日：<time dateTime="2026-12-08">2026年12月8日</time>
+          最終更新日：<time dateTime="2026-12-21">2026年12月21日</time>
         </p>
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
@@ -286,6 +286,13 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           </p>
           <p>
             残す場合は、退会後も同じURLで誰でも閲覧できます。表示名は公開されなくなります。
+          </p>
+        </div>
+        {/* D-260：リストの削除を「元に戻す」ために、次の日の0時の整理まで残す */}
+        <div className="flex flex-col gap-3">
+          <h3 className="font-bold">削除したリスト</h3>
+          <p>
+            削除したリストは、元に戻せるよう次の日の0時ごろまで残し、その後に削除します。
           </p>
         </div>
         <div className="flex flex-col gap-3">

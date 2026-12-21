@@ -40,6 +40,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   // API-08・09
   { method: "PATCH", path: /^\/lists\/\d+$/ },
   { method: "DELETE", path: /^\/lists\/\d+$/ },
+  // API-92・D-260：削除したリストを戻す（次の日の0時の整理まで）
+  { method: "POST", path: /^\/lists\/\d+\/restore$/ },
   // API-14・73・81・82：元のリストと一般公開の内容は別に扱う（D-136・D-196）
   { method: "POST", path: /^\/lists\/\d+\/public-content$/ },
   { method: "PUT", path: /^\/lists\/\d+\/public-content$/ },
@@ -69,6 +71,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "GET", path: /^\/lists\/\d+\/members$/ },
   { method: "DELETE", path: /^\/lists\/\d+\/members\/\d+$/ },
   { method: "DELETE", path: /^\/lists\/\d+\/membership$/ },
+  // API-93・D-260：抜けたリストに戻る（次の日の0時の整理まで）
+  { method: "POST", path: /^\/lists\/\d+\/membership\/restore$/ },
   // API-61・62：招待の内容を読む・招待リンクから参加する（D-119）。SC-19 を開くときは Server Component から読み、
   // 使い回した SC-19 を読み直すときだけ API-61 をここに通す（D-148）
   { method: "GET", path: /^\/invites\/[A-Za-z0-9]{32}$/ },

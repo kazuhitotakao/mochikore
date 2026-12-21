@@ -12,18 +12,25 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * リスト。用途はカテゴリー（Category）、リスト内の任意の分類はグループ（PackingListGroup）。
+ * D-260：削除は「元に戻す」ために一時削除（SoftDeletes）にし、次の日の0時の整理で完全に消す。
+ * 一時削除したリストは、所有者を含めて誰にも見せない（DBの表を直接読むときも deleted_at を確かめる）。
  */
 #[Fillable(['title', 'description', 'category_id'])]
 class PackingList extends Model
 {
     /** @use HasFactory<PackingListFactory> */
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
-    // D-50：非公開・公開・コピーしたリストをすべて数える
+    // D-50：非公開・公開・コピーしたリストをすべて数える。D-260：一時削除したリストは数えず、戻すときに確かめる
     public const MAX_PER_USER = 100;
+
+    // D-260：一時削除したリスト・抜けたメンバーを、整理で完全に消すまでの最短の時間（分）。
+    // 0時の直前に消したものを、「元に戻す」が出ている間に消さないため
+    public const TRASH_GRACE_MINUTES = 10;
 
     // D-114：限定公開のリンクの文字数（英数字）
     public const SHARE_TOKEN_LENGTH = 32;
