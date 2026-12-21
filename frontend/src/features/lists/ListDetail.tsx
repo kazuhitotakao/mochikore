@@ -77,6 +77,7 @@ import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
 import { HiddenEntriesButton, type HiddenEntry } from "./HiddenEntriesButton";
 import { shownContents } from "./shownContents";
+import { unsentGroupItems, unsentGroupItemsNotes } from "./unsentGroupItems";
 import {
   rememberInvitation,
   rememberMemberCount,
@@ -2153,13 +2154,19 @@ export function ListDetail({
     .map((item) => item.id);
 
   // D-100：選んだグループの中の項目も含め、実際に削除する対象を伝える。
+  // D-259：選んだグループの中の非表示の項目は送らないので、残る（「自分だけ」のグループでは一緒に消える）ことを添える
   function bulkDeleteConfirmation() {
     const itemCount = targetItemIds.length;
     const groupCount = selectedGroupIds.size;
+    const notes = unsentGroupItemsNotes(
+      unsentGroupItems(allItems, allGroups, targetItemIds, selectedGroupIds),
+    );
+    const withNotes = (message: ReactNode) =>
+      notes.length === 0 ? message : [message, ...notes];
     if (itemCount === 0) {
       return {
         title: "選んだグループの削除",
-        message: `選んだグループ（${groupCount}件）を削除しますか？`,
+        message: withNotes(`選んだグループ（${groupCount}件）を削除しますか？`),
       };
     }
     if (groupCount === 0) {
@@ -2170,13 +2177,13 @@ export function ListDetail({
     }
     return {
       title: "選んだ項目・グループの削除",
-      message: (
+      message: withNotes(
         <>
           選んだ<span className="whitespace-nowrap">項目（{itemCount}件）</span>
           と
           <span className="whitespace-nowrap">グループ（{groupCount}件）</span>
           を削除しますか？
-        </>
+        </>,
       ),
     };
   }
@@ -2288,7 +2295,18 @@ export function ListDetail({
 
   function swipeDeleteMessage(): string | string[] {
     if (!swipeDeleteGroup) return "";
-    return groupDeleteMessage(swipeDeleteGroup.name, swipeDeleteItemIds.length);
+    // D-259：中の非表示の項目は送らないので、残る（「自分だけ」のグループでは一緒に消える）ことを添える
+    return [
+      ...groupDeleteMessage(swipeDeleteGroup.name, swipeDeleteItemIds.length),
+      ...unsentGroupItemsNotes(
+        unsentGroupItems(
+          allItems,
+          allGroups,
+          swipeDeleteItemIds,
+          new Set([swipeDeleteGroup.id]),
+        ),
+      ),
+    ];
   }
 
   async function handleSwipeGroupDelete() {
