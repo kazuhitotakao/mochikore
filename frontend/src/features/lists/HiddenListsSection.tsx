@@ -209,7 +209,11 @@ function HiddenListRow({
   const radius = `${first ? "rounded-t-[0.8125rem]" : ""} ${last ? "rounded-b-[0.8125rem]" : ""}`;
 
   return (
-    <li className="border-b border-line-soft last:border-b-0">
+    // D-260：削除・抜けた後に「元に戻す」で戻したとき、この行へカーソルを移す目印
+    <li
+      data-hidden-list={list.id}
+      className="border-b border-line-soft last:border-b-0"
+    >
       {/* 横の動きは左スワイプ（D-105）に使うので、ブラウザには縦のスクロールと拡大だけを任せる */}
       <div
         ref={row}

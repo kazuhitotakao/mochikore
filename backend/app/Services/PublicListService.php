@@ -131,9 +131,10 @@ class PublicListService
     public function moderate(int $publicListId): ?PublicList
     {
         return DB::transaction(function () use ($publicListId) {
-            // 公開・公開内容の更新と同じく、元のリスト → 公開内容の順にロックする
+            // 公開・公開内容の更新と同じく、元のリスト → 公開内容の順にロックする。
+            // D-260：削除して整理を待っている元のリストも非公開にし、戻したときに公開し直せないようにする
             $listId = PublicList::whereKey($publicListId)->value('packing_list_id');
-            $original = $listId === null ? null : PackingList::whereKey($listId)->lockForUpdate()->first();
+            $original = $listId === null ? null : PackingList::withTrashed()->whereKey($listId)->lockForUpdate()->first();
             $public = PublicList::whereKey($publicListId)->lockForUpdate()->first();
             if ($public === null) {
                 return null;

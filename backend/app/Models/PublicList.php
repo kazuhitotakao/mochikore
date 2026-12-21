@@ -50,8 +50,9 @@ class PublicList extends Model
     protected function listed(Builder $query): void
     {
         // D-48・D-196：元があれば運営の非公開も確認し、元が消えていれば公開内容だけで判断する。
+        // D-260：元を削除して整理を待っている間も、完全に消えた後と同じく公開内容は出したままにする
         $query->where(fn (Builder $listed) => $listed->whereNull('packing_list_id')
-            ->orWhereHas('packingList', fn (Builder $list) => $list->whereNull('moderated_at')));
+            ->orWhereHas('packingList', fn (Builder $list) => $list->withTrashed()->whereNull('moderated_at')));
     }
 
     public function resolveRouteBindingQuery($query, $value, $field = null)

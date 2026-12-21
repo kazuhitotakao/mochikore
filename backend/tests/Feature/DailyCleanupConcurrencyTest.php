@@ -4,11 +4,14 @@ namespace Tests\Feature;
 
 use App\Models\PackingList;
 use App\Models\PackingListItem;
+use App\Models\PackingListMember;
 use App\Models\User;
 use App\Services\AuthService;
+use App\Services\CollaborationService;
 use App\Services\DailyCleanupService;
 use App\Services\EmailVerification;
 use App\Services\PackingListItemService;
+use App\Services\PackingListService;
 use App\Services\PasswordResetService;
 use Database\Seeders\CategorySeeder;
 use Illuminate\Database\Events\QueryExecuted;
@@ -31,17 +34,35 @@ class DailyCleanupConcurrencyTest extends TestCase
         $this->seed(CategorySeeder::class);
         $user = User::factory()->unverified()->create(['created_at' => now()->subDays(8)]);
         $itemId = null;
-        if ($operation === 'restore') {
+        $listId = null;
+        if ($operation !== 'verify' && $operation !== 'login' && $operation !== 'reset') {
             $user->markEmailAsVerified();
+        }
+        if ($operation === 'restore') {
             $list = PackingList::factory()->for($user)->create();
             $itemId = PackingListItem::factory()->for($list)->create(['deleted_at' => now()->subDays(8)])->id;
+        }
+        // D-260：前の日に削除したリスト・抜けたリストを、整理と同時に戻す
+        if ($operation === 'list_restore') {
+            $listId = PackingList::factory()->for($user)->create(['deleted_at' => now()->subDay()])->id;
+        }
+        if ($operation === 'member_restore') {
+            $listId = PackingList::factory()->create()->id;
+            PackingListMember::forceCreate(['packing_list_id' => $listId, 'user_id' => $user->id, 'deleted_at' => now()->subDay()]);
         }
         $userId = $user->id;
         $barrier = sys_get_temp_dir().'/mochikore-cleanup-race-'.bin2hex(random_bytes(8));
         mkdir($barrier, 0700);
-        $table = $operation === 'restore' ? 'packing_lists' : 'users';
+        $table = in_array($operation, ['verify', 'login', 'reset'], true) ? 'users' : 'packing_lists';
+        // 整理が削除候補を読み取る問い合わせの目印。読み取った後で利用者の操作を進める
+        $candidates = match ($operation) {
+            'restore' => 'packing_list_items',
+            'list_restore' => '`deleted_at` is not null',
+            'member_restore' => 'from `packing_list_members`',
+            default => 'from `users`',
+        };
         $tasks = [
-            static function () use ($userId, $itemId, $barrier, $operation, $table) {
+            static function () use ($userId, $itemId, $listId, $barrier, $operation, $table) {
                 config(['database.connections.mysql.database' => 'mochikore_test']);
                 DB::purge('mysql');
                 if (DB::getDatabaseName() !== 'mochikore_test') {
@@ -67,6 +88,8 @@ class DailyCleanupConcurrencyTest extends TestCase
                 match ($operation) {
                     'verify' => app(EmailVerification::class)->verify((string) $userId, sha1($account->email)),
                     'restore' => app(PackingListItemService::class)->restore($account, PackingListItem::withTrashed()->findOrFail($itemId)),
+                    'list_restore' => app(PackingListService::class)->restore($account, PackingList::withTrashed()->findOrFail($listId)),
+                    'member_restore' => app(CollaborationService::class)->restoreMembership($account, PackingList::findOrFail($listId)),
                     'login' => app(AuthService::class)->issueToken($account),
                     'reset' => app(PasswordResetService::class)->sendLinkAfterResponse($account->email),
                 };
@@ -76,7 +99,7 @@ class DailyCleanupConcurrencyTest extends TestCase
 
                 return 'completed';
             },
-            static function () use ($barrier, $table) {
+            static function () use ($barrier, $candidates) {
                 config(['database.connections.mysql.database' => 'mochikore_test']);
                 DB::purge('mysql');
                 if (DB::getDatabaseName() !== 'mochikore_test') {
@@ -89,8 +112,8 @@ class DailyCleanupConcurrencyTest extends TestCase
                     }
                     usleep(1000);
                 }
-                DB::listen(static function (QueryExecuted $query) use ($barrier, $table) {
-                    if (str_contains($query->sql, "from `{$table}`") && ! str_contains($query->sql, 'for update')) {
+                DB::listen(static function (QueryExecuted $query) use ($barrier, $candidates) {
+                    if (str_contains($query->sql, $candidates) && ! str_contains($query->sql, 'for update')) {
                         file_put_contents($barrier.'/selected', 'ready');
                     }
                 });
@@ -115,6 +138,12 @@ class DailyCleanupConcurrencyTest extends TestCase
         } elseif ($operation === 'restore') {
             $this->assertSame(0, $results[1]['users']);
             $this->assertFalse(PackingListItem::withTrashed()->findOrFail($itemId)->trashed());
+        } elseif ($operation === 'list_restore') {
+            $this->assertSame(0, $results[1]['lists']);
+            $this->assertFalse(PackingList::withTrashed()->findOrFail($listId)->trashed());
+        } elseif ($operation === 'member_restore') {
+            $this->assertSame(0, $results[1]['members']);
+            $this->assertTrue(PackingListMember::where('packing_list_id', $listId)->where('user_id', $userId)->exists());
         } else {
             $this->assertSame(1, $results[1]['users']);
             $this->assertModelMissing($user);
@@ -128,6 +157,8 @@ class DailyCleanupConcurrencyTest extends TestCase
         return [
             'メール認証が先に成功したら削除しない' => ['verify'],
             '復元が先に成功したら完全削除しない' => ['restore'],
+            '削除したリストを先に戻したら完全削除しない' => ['list_restore'],
+            '抜けたリストに先に戻ったら片付けない' => ['member_restore'],
             '同時のログインで発行されたトークンも削除する' => ['login'],
             '同時に作られた再設定情報も削除する' => ['reset'],
         ];

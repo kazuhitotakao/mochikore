@@ -196,8 +196,11 @@ class ListHideTest extends ListApiTestCase
         $this->hide($shared);
         $this->hide($shared, $owner);
 
-        // API-60：自分で抜ける。所有者の非表示は残る
+        // API-60：自分で抜ける。D-260：元に戻せる間は残し、次の日の0時の整理で消す。所有者の非表示は残る
         $this->actingAsUser($this->user)->deleteJson("/api/lists/{$shared->id}/membership")->assertNoContent();
+        $this->assertArrayNotHasKey($shared->id, $this->hiddenFlags());
+        $this->assertTrue(PackingListHide::where('user_id', $this->user->id)->exists());
+        $this->purgeTrash();
         $this->assertFalse(PackingListHide::where('user_id', $this->user->id)->exists());
         $this->assertTrue(PackingListHide::where('user_id', $owner->id)->exists());
 
@@ -215,6 +218,9 @@ class ListHideTest extends ListApiTestCase
     {
         $this->hide($this->b);
         $this->actingAsUser($this->user)->deleteJson("/api/lists/{$this->b->id}")->assertNoContent();
+        // D-260：元に戻せる間は残し、次の日の0時の整理でリストと一緒に消える
+        $this->assertSame(1, PackingListHide::count());
+        $this->purgeTrash();
         $this->assertSame(0, PackingListHide::count());
 
         $member = User::factory()->create();

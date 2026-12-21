@@ -57,7 +57,8 @@ class ModeratePublicListTest extends ListApiTestCase
     {
         $list = $this->publish(PackingList::factory()->create());
         $publicId = $this->publicId($list);
-        $list->delete();
+        // D-260：整理で完全に消えた後
+        $list->forceDelete();
         $this->assertDatabaseHas('public_lists', ['id' => $publicId, 'packing_list_id' => null]);
 
         $this->artisan('public-lists:moderate', ['public_list' => (string) $publicId])
@@ -67,6 +68,25 @@ class ModeratePublicListTest extends ListApiTestCase
 
         $this->assertDatabaseMissing('public_lists', ['id' => $publicId]);
         $this->getJson("/api/public/lists/{$publicId}")->assertNotFound();
+    }
+
+    public function test_元のリストを削除して整理を待っている間に取り下げると、戻しても公開し直せない(): void
+    {
+        $owner = User::factory()->create();
+        $list = $this->publish(PackingList::factory()->for($owner)->create());
+        $publicId = $this->publicId($list);
+        $this->actingAsUser($owner)->deleteJson("/api/lists/{$list->id}")->assertNoContent();
+        // D-260：元のリストを削除しても、公開内容は出したまま（完全に消えた後と同じ、D-196）
+        $this->getJson("/api/public/lists/{$publicId}")->assertOk();
+        $this->getJson('/api/public/lists')->assertJsonPath('data.0.id', $publicId);
+
+        $this->artisan('public-lists:moderate', ['public_list' => (string) $publicId])->assertSuccessful();
+
+        $this->assertDatabaseMissing('public_lists', ['id' => $publicId]);
+        $this->actingAsUser($owner)->postJson("/api/lists/{$list->id}/restore")->assertNoContent();
+        $this->assertNotNull($list->fresh()->moderated_at);
+        $this->postJson("/api/lists/{$list->id}/public-content")
+            ->assertForbidden()->assertJsonPath('code', 'list_moderated');
     }
 
     public function test_不正な_i_dと存在しない_i_dでは失敗し何も変えない(): void

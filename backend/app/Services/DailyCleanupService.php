@@ -11,16 +11,23 @@ use Illuminate\Support\Facades\DB;
 
 class DailyCleanupService
 {
+    public function __construct(private CollaborationService $collaboration) {}
+
     /**
-     * @return array{users: int, items: int, tokens: int}
+     * @return array{users: int, lists: int, members: int, items: int, tokens: int}
      */
     public function run(): array
     {
         // D-44：未認証の利用者と削除済みの持ち物を、同じ日次処理で整理する。
         $now = now()->startOfSecond();
+        // D-260：削除したリスト・抜けたメンバーは、この整理（毎日0時）まで残して「元に戻す」に使う。
+        // 直前に消したものは、まだ「元に戻す」が出ているかもしれないので次の日に回す
+        $trashCutoff = $now->copy()->subMinutes(PackingList::TRASH_GRACE_MINUTES);
 
         return [
             'users' => $this->deleteUnverifiedUsers($now->copy()->subDays(User::UNVERIFIED_LIFETIME_DAYS)),
+            'lists' => $this->deleteTrashedLists($trashCutoff),
+            'members' => $this->collaboration->purgeLeft($trashCutoff),
             'items' => $this->deleteTrashedItems($now->copy()->subDays(PackingListItem::TRASH_RETENTION_DAYS)),
             'tokens' => $this->deleteExpiredTokens($now),
         ];
@@ -43,6 +50,33 @@ class DailyCleanupService
                         $account->tokens()->delete();
                         DB::table('password_reset_tokens')->where('email', $account->email)->delete();
                         $account->delete();
+
+                        return 1;
+                    }, 3);
+                }
+            });
+
+        return $deleted;
+    }
+
+    /**
+     * D-260：削除したリストを完全に消す。持ち物・グループ・メンバー・通報などはDBが一緒に消し、公開した内容は残す（D-196）。
+     * 戻す操作（API-92）と同じリストのロックを取り、その間に戻ったリストは消さない。
+     */
+    private function deleteTrashedLists(Carbon $cutoff): int
+    {
+        $deleted = 0;
+        PackingList::onlyTrashed()->where('deleted_at', '<=', $cutoff)
+            ->select('id')->chunkById(100, function ($lists) use ($cutoff, &$deleted) {
+                foreach ($lists as $list) {
+                    $deleted += DB::transaction(function () use ($list, $cutoff) {
+                        $locked = PackingList::onlyTrashed()->whereKey($list->id)
+                            ->where('deleted_at', '<=', $cutoff)->lockForUpdate()->first();
+                        if ($locked === null) {
+                            return 0;
+                        }
+
+                        $locked->forceDelete();
 
                         return 1;
                     }, 3);

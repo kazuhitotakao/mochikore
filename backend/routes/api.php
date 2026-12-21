@@ -114,6 +114,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/lists/{list}', [PackingListController::class, 'show']);
         Route::patch('/lists/{list}', [PackingListController::class, 'update'])->middleware(NotifyListChange::class);
         Route::delete('/lists/{list}', [PackingListController::class, 'destroy'])->middleware(NotifyListChange::class);
+        // API-92・D-260：削除したリストを戻す。一時削除したリストを読み込めるよう withTrashed を付ける。整理で消えた後は404
+        Route::post('/lists/{list}/restore', [PackingListController::class, 'restore'])->withTrashed()->middleware(NotifyListChange::class);
         // API-86・87・D-218：自分の一覧でピン留めする・外す。本人だけのものなので NotifyListChange は付けない
         Route::put('/lists/{list}/pin', [ListPinController::class, 'store']);
         Route::delete('/lists/{list}/pin', [ListPinController::class, 'destroy']);
@@ -136,6 +138,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/lists/{list}/members', [ListMemberController::class, 'index']);
         Route::delete('/lists/{list}/members/{member}', [ListMemberController::class, 'destroy'])->middleware(NotifyListChange::class);
         Route::delete('/lists/{list}/membership', [ListMemberController::class, 'leave'])->middleware(NotifyListChange::class);
+        // API-93・D-260：抜けたリストに戻る（次の日の0時の整理まで）。戻る前はメンバーでないので、配信は参加（API-62）と同じく処理の中で送る
+        Route::post('/lists/{list}/membership/restore', [ListMemberController::class, 'restoreMembership']);
         // API-61・62・D-119：招待リンクを開いた人が、内容を見て参加する。形の違うリンクは経路に合わず404
         Route::get('/invites/{token}', [InvitationController::class, 'show'])
             ->where('token', '[A-Za-z0-9]{'.PackingList::INVITE_TOKEN_LENGTH.'}');

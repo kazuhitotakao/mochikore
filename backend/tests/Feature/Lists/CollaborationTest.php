@@ -584,9 +584,11 @@ class CollaborationTest extends ListApiTestCase
         $this->assertSame([$this->member->id], $this->list->members()->pluck('user_id')->all());
         $this->assertSame(1, $this->list->items()->count());
 
+        // D-260：削除したリストは、元に戻せる間もメンバーには見せない。次の日の0時の整理でメンバーも一緒に消える
         $this->actingAsUser($this->owner)->deleteJson("/api/lists/{$this->list->id}")->assertNoContent();
-        $this->assertDatabaseMissing('packing_list_members', ['packing_list_id' => $this->list->id]);
         $this->actingAsUser($this->member)->getJson("/api/lists/{$this->list->id}")->assertNotFound();
+        $this->purgeTrash();
+        $this->assertDatabaseMissing('packing_list_members', ['packing_list_id' => $this->list->id]);
 
         // 所有者の退会では、リストごと消える
         $this->owner->delete();

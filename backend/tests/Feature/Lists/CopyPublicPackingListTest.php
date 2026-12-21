@@ -190,11 +190,12 @@ class CopyPublicPackingListTest extends ListApiTestCase
         $this->assertSame('元だけ変更', $item->fresh()->name);
         $this->assertSame('元だけ分類変更', $group->fresh()->name);
         $this->assertTrue($item->fresh()->is_checked);
-        $source->delete();
+        // D-260：整理で完全に消えた後も残る
+        $source->forceDelete();
         $this->assertNull($copy->fresh()->source_list_id);
         $this->assertSame(1, $copy->groups()->count());
         $this->assertSame(1, $copy->items()->count());
-        $copy->delete();
+        $copy->forceDelete();
         $this->assertModelMissing($copyItem);
         $this->assertModelMissing($copyGroup);
     }

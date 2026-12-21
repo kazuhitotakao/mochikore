@@ -178,14 +178,38 @@ class PackingListService
     public function moderate(PackingList $list, bool $release): void
     {
         DB::transaction(function () use ($list, $release) {
-            // D-48：本人の公開操作と同じロックで、運営による非公開を優先する
-            $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
+            // D-48：本人の公開操作と同じロックで、運営による非公開を優先する（D-260：削除して整理を待っているリストも）
+            $locked = PackingList::withTrashed()->whereKey($list->id)->lockForUpdate()->firstOrFail();
             $locked->moderated_at = $release ? null : now();
             $locked->save();
             // D-136：公開用の写しも消す。解除後の公開は本人が確認して切り替える（D-42・48）
             if (! $release) {
                 $this->publicLists->removeLocked($locked);
             }
+        });
+    }
+
+    /**
+     * API-92 削除したリストを戻す（D-260）。次の日の0時の整理で完全に消すまでだけ戻せる。
+     * 作成・複製と同じく本人 → リストの順にロックして、100件に収める（削除した後に作っていれば戻せない）。
+     * すでに戻っていれば何も変えずに成功にする（送り直しても同じ）。整理で消えた後は404。
+     */
+    public function restore(User $user, PackingList $list): void
+    {
+        DB::transaction(function () use ($user, $list) {
+            User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $locked = PackingList::withTrashed()->whereKey($list->id)->lockForUpdate()->first() ?? abort(404);
+            if (! $locked->trashed()) {
+                return;
+            }
+
+            if ($user->packingLists()->count() >= PackingList::MAX_PER_USER) {
+                throw new ApiException(ApiErrorCode::ListLimitReached, 'リストは100件までです。');
+            }
+
+            // D-24：削除したときと同じく更新日時を変えず、一覧の元の位置に戻す
+            $locked->timestamps = false;
+            $locked->restore();
         });
     }
 

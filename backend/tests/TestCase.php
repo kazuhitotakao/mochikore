@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Models\PackingList;
+use App\Services\DailyCleanupService;
 use App\Services\PublicListService;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Carbon;
@@ -23,5 +24,15 @@ abstract class TestCase extends BaseTestCase
         app(PublicListService::class)->writeSnapshot($list, $publishedAt ?? now());
 
         return $list->unsetRelation('publicList');
+    }
+
+    /**
+     * D-260：削除したリスト・抜けたメンバーを、毎日の整理（maintenance:cleanup）で完全に消す。
+     * 整理は消してから10分たったものだけを消すので、時計を進めてから呼ぶ。
+     */
+    protected function purgeTrash(): void
+    {
+        $this->travel(PackingList::TRASH_GRACE_MINUTES + 1)->minutes();
+        app(DailyCleanupService::class)->run();
     }
 }

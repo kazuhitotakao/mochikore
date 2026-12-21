@@ -216,8 +216,11 @@ class ListOrderTest extends ListApiTestCase
             ->putJson('/api/me/list-order', ['list_ids' => [$this->a->id, $this->b->id, $this->c->id, $shared->id]])
             ->assertNoContent();
 
-        // API-60：自分で抜ける
+        // API-60：自分で抜ける。D-260：元に戻せる間は位置を残し、次の日の0時の整理で消す
         $this->actingAsUser($this->user)->deleteJson("/api/lists/{$shared->id}/membership")->assertNoContent();
+        $this->assertSame([$this->a->id, $this->b->id, $this->c->id], $this->indexIds());
+        $this->assertNotNull(PackingListSortOrder::where('packing_list_id', $shared->id)->first());
+        $this->purgeTrash();
         $this->assertNull(PackingListSortOrder::where('packing_list_id', $shared->id)->first());
 
         // もう一度参加して、API-59 で外される
@@ -237,6 +240,9 @@ class ListOrderTest extends ListApiTestCase
         $this->changeSort('custom');
 
         $this->actingAsUser($this->user)->deleteJson("/api/lists/{$this->b->id}")->assertNoContent();
+        // D-260：元に戻せる間は位置を残し、次の日の0時の整理でリストと一緒に消える
+        $this->assertSame([$this->c->id, $this->a->id], $this->indexIds());
+        $this->purgeTrash();
 
         // 切り替えたときの順（更新が新しい順の b → c → a）から b が消える
         $this->assertSame([$this->c->id, $this->a->id], PackingListSortOrder::where('user_id', $this->user->id)

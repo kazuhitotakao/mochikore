@@ -15,7 +15,8 @@ class ModeratePackingList extends Command
     public function handle(PackingListService $service): int
     {
         $id = $this->argument('list');
-        $list = preg_match('/^[1-9][0-9]*$/D', $id) ? PackingList::find($id) : null;
+        // D-260：削除して整理を待っているリストも、戻したときに公開できないよう設定・解除できる
+        $list = preg_match('/^[1-9][0-9]*$/D', $id) ? PackingList::withTrashed()->find($id) : null;
 
         if (! $list) {
             $this->error('リストが見つかりません。');
