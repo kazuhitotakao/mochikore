@@ -117,14 +117,14 @@ type PreviewDialogProps = {
   // 押したときに開く画面
   href: string;
   title: string;
-  // 押して開くときに、骨組みの見出しへ渡す名前などを覚える
-  onOpen: () => void;
+  // 押して開くときに、骨組みの見出しへ渡す名前などを覚える（公開リストのプレビューは渡さない、D-258）
+  onOpen?: () => void;
   onClose: () => void;
   children: ReactNode;
 };
 
 /**
- * 長押しのプレビューの外枠（SC-05-14。まとめ表示のカードも同じ、D-234）。中身ごと1つのリンクで、
+ * 長押しのプレビューの外枠（SC-05-14。まとめ表示のカード（D-234）・公開リストのカード（D-258）も同じ）。中身ごと1つのリンクで、
  * 押した所にかかわらず開く。外（後ろの暗い所）を押す・Esc で閉じる。
  * D-235（利用者が案から選んだ）：出した時点で行き先の画面全体を先に読み、押したら骨組みを挟まずに中身を出す
  */
@@ -142,9 +142,10 @@ export function PreviewDialog({
     openModal(ref.current);
   }, []);
 
-  // D-235：先に読んだ画面は、開いたときに裏で読み直す（lib/pageReuse.ts）
+  // D-235：先に読んだ画面は、開いたときに裏で読み直す（lib/pageReuse.ts）。
+  // 開いた画面のパス（usePathname）と比べるので、戻り先などの ?from=（公開リストのカード、D-258）は外す
   useEffect(() => {
-    rememberPrefetched(href);
+    rememberPrefetched(href.split("?")[0]);
   }, [href]);
 
   return (
