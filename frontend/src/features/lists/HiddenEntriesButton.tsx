@@ -1,10 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Icon } from "@/components/Icon";
+import { RowMenu, type RowMenuItem } from "@/components/RowMenu";
 import { useDismiss } from "@/components/useDismiss";
 import { useMenuPlacement } from "@/components/useMenuPlacement";
 import { SAVED_ITEMS_BUTTON_CLASS } from "./savedItemsButton";
+import {
+  SwipeDeleteRow,
+  swipeActionsOf,
+  useSwipeOpenRow,
+} from "./SwipeDeleteRow";
 
 // D-253：非表示のグループの中の項目。押して開いたときに名前とチェックの状態を出す
 export type HiddenGroupItem = { id: number; name: string; isChecked: boolean };
@@ -20,6 +33,10 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRestore: (entry: HiddenEntry) => void;
+  // D-257：戻さずに削除する。reopenMenu は「…」から選んだときだけ渡す（確認を「キャンセル」したら「…」を開き直す、D-189）
+  onDelete: (entry: HiddenEntry, reopenMenu?: () => void) => void;
+  // D-257：グループの削除の確認を出している間は、確認を押しても一覧を閉じない（「キャンセル」で一覧に戻れるように）
+  holdOpen?: boolean;
   // 開くボタンの id。非表示にした行にカーソルがあったときの移り先に使う
   toggleId: string;
   // 一覧の置き場所と幅。一覧はボタンの幅では狭いので、外側の基準（SC-07 は画面の下に固定した入れ物、
@@ -32,12 +49,16 @@ type Props = {
  * 小さなボタン（目に斜線のアイコンと件数）にまとめる。一覧の中で目立たせないため。形は「よく使う項目」と同じ控えめな丸。
  * 読み上げとマウスを重ねたときの文は「非表示（n件）」（D-139 の四角と同じ考え）。
  * 押すと一覧を開き（下に入りきらなければ上に、D-125）、「戻す」で元の位置に出す。外を押す・Esc で閉じる。
+ * D-257（利用者が案から選んだ）：戻さずに削除もできる。リストの行と同じく、指の端末は行の左スワイプ、パソコンは行の右の「…」から。
+ * 項目は確認せずに消して「元に戻す」を出し（D-140・D-255）、グループは中の項目ごと確認してから消す（D-105）
  */
 export function HiddenEntriesButton({
   entries,
   open,
   onOpenChange,
   onRestore,
+  onDelete,
+  holdOpen = false,
   toggleId,
   panelClassName,
 }: Props) {
@@ -45,8 +66,26 @@ export function HiddenEntriesButton({
   const container = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
-  useDismiss(container, open, close);
+  // D-257：「…」を開いている行（item-ID・group-ID）。開けるのは1行だけ。開いている間は、外を押す・Esc でその「…」だけを閉じ、
+  // 一覧は開いたままにする（Esc で一覧ごと閉じると、キーボードのカーソルの戻り先がなくなるため）
+  const [menuKey, setMenuKey] = useState<string | null>(null);
+  if (!open && menuKey !== null) setMenuKey(null);
+  const rowMenuOpen =
+    menuKey !== null &&
+    entries.some((entry) => `${entry.kind}-${entry.id}` === menuKey);
+  useDismiss(container, open && !holdOpen && !rowMenuOpen, close);
   useMenuPlacement(open, panel, container);
+  // D-105：左スワイプでボタンを出せるのは1行だけ
+  const { swipeProps } = useSwipeOpenRow();
+  function menuProps(key: string): MenuProps {
+    return {
+      menuOpen: menuKey === key,
+      onMenuOpenChange: (next) =>
+        setMenuKey((current) =>
+          next ? key : current === key ? null : current,
+        ),
+    };
+  }
   const label = `非表示（${entries.length}件）`;
 
   return (
@@ -87,25 +126,32 @@ export function HiddenEntriesButton({
                 <HiddenGroupRow
                   key={`group-${entry.id}`}
                   entry={entry}
+                  swipe={swipeProps(`group-${entry.id}`)}
+                  menu={menuProps(`group-${entry.id}`)}
                   onRestore={() => onRestore(entry)}
+                  onDelete={(reopenMenu) => onDelete(entry, reopenMenu)}
                 />
               ) : (
                 <li
                   key={`item-${entry.id}`}
-                  className="flex items-center gap-3 border-b border-line-soft py-1 pr-2 pl-4 last:border-b-0"
+                  className="border-b border-line-soft last:border-b-0"
                 >
-                  <p className="flex min-w-0 flex-1 flex-col py-1.5 wrap-break-word">
-                    <span>{entry.name}</span>
-                    {entry.groupName !== null && (
-                      <span className="text-sm text-muted">
-                        {entry.groupName}
-                      </span>
-                    )}
-                  </p>
-                  <RestoreButton
+                  <EntryRow
                     name={entry.name}
+                    swipe={swipeProps(`item-${entry.id}`)}
+                    menu={menuProps(`item-${entry.id}`)}
                     onRestore={() => onRestore(entry)}
-                  />
+                    onDelete={(reopenMenu) => onDelete(entry, reopenMenu)}
+                  >
+                    <p className="flex min-w-0 flex-1 flex-col py-1.5 wrap-break-word">
+                      <span>{entry.name}</span>
+                      {entry.groupName !== null && (
+                        <span className="text-sm text-muted">
+                          {entry.groupName}
+                        </span>
+                      )}
+                    </p>
+                  </EntryRow>
                 </li>
               ),
             )}
@@ -113,6 +159,70 @@ export function HiddenEntriesButton({
         </div>
       )}
     </div>
+  );
+}
+
+type SwipeProps = {
+  swipeOpen: boolean;
+  onSwipeOpenChange: (open: boolean) => void;
+};
+
+type MenuProps = {
+  menuOpen: boolean;
+  onMenuOpenChange: (open: boolean) => void;
+};
+
+/**
+ * D-257：「非表示」の一覧の1行（項目・グループの見出し）。名前などの中身（children）と「戻す」、パソコンの「…」（削除）を並べ、
+ * 指の端末では左スワイプで右端に赤い「削除」を出す（SC-07 の行と同じ、D-190）
+ */
+function EntryRow({
+  name,
+  swipe,
+  menu: { menuOpen, onMenuOpenChange: setMenuOpen },
+  onRestore,
+  onDelete,
+  children,
+}: {
+  name: string;
+  swipe: SwipeProps;
+  menu: MenuProps;
+  onRestore: () => void;
+  onDelete: (reopenMenu?: () => void) => void;
+  children: ReactNode;
+}) {
+  // 「…」から選んだときだけ、確認の「キャンセル」で「…」を開き直す（D-189。指の端末には戻る先の「…」がない、D-190）
+  const items = (fromMenu: boolean): RowMenuItem[] => [
+    {
+      key: "delete",
+      label: "削除",
+      icon: "trash",
+      danger: true,
+      swipe: { label: "削除", ariaLabel: `${name}を削除`, tone: "danger" },
+      onSelect: () => onDelete(fromMenu ? () => setMenuOpen(true) : undefined),
+    },
+  ];
+
+  return (
+    <SwipeDeleteRow
+      open={swipe.swipeOpen}
+      onOpenChange={swipe.onSwipeOpenChange}
+      disabled={menuOpen}
+      actions={swipeActionsOf(items(false))}
+      // 横の動きは左スワイプに使うので、一覧の中の縦のスクロールだけをブラウザに任せる
+      className="touch-pan-y touch-pinch-zoom"
+      contentClassName="flex items-center gap-3 bg-white py-1 pr-2 pl-4"
+    >
+      {children}
+      <RestoreButton name={name} onRestore={onRestore} />
+      <RowMenu
+        label={`${name}の操作`}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        hideOnTouch
+        items={items(true)}
+      />
+    </SwipeDeleteRow>
   );
 }
 
@@ -169,10 +279,16 @@ function revealRow(row: HTMLElement) {
  */
 function HiddenGroupRow({
   entry,
+  swipe,
+  menu,
   onRestore,
+  onDelete,
 }: {
   entry: Extract<HiddenEntry, { kind: "group" }>;
+  swipe: SwipeProps;
+  menu: MenuProps;
   onRestore: () => void;
+  onDelete: (reopenMenu?: () => void) => void;
 }) {
   const [open, setOpen] = useState(false);
   const itemsId = useId();
@@ -191,7 +307,13 @@ function HiddenGroupRow({
 
   return (
     <li ref={row} className="border-b border-line-soft last:border-b-0">
-      <div className="flex items-center gap-3 py-1 pr-2 pl-4">
+      <EntryRow
+        name={entry.name}
+        swipe={swipe}
+        menu={menu}
+        onRestore={onRestore}
+        onDelete={onDelete}
+      >
         {/* 中の項目がないグループは開くものがないので、押せる形にしない */}
         {count === 0 ? (
           <p className="flex min-w-0 flex-1 py-1.5">{heading}</p>
@@ -210,8 +332,7 @@ function HiddenGroupRow({
             />
           </button>
         )}
-        <RestoreButton name={entry.name} onRestore={onRestore} />
-      </div>
+      </EntryRow>
       {count > 0 && (
         <ul
           id={itemsId}

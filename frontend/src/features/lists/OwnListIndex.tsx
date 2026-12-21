@@ -473,8 +473,12 @@ export function OwnListIndex({
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
   const viewListRef = useRef<HTMLUListElement>(null);
-  // 外したカードの位置。外した後に、同じ位置のカード（なければ1つ上）へカーソルを移す
-  const focusAfterRemoval = useRef<number | null>(null);
+  // 外したカードの位置。外した後に、同じ位置のカード（なければ1つ上）へカーソルを移す。
+  // D-257：「非表示のリスト」の行から外したときは、同じ位置の行の「一覧に戻す」へ
+  const focusAfterRemoval = useRef<{
+    from: "card" | "hidden";
+    index: number;
+  } | null>(null);
   // D-189：消した後に次のカードへ移すかを、最後の操作がキーボードかで決める
   useInputModality();
   const focusAfterViewRemoval = useRef<number | null>(null);
@@ -559,16 +563,28 @@ export function OwnListIndex({
   // 消したカードにあったカーソルを、次に操作できるカードへ移す。0件になったら空の表示へ。
   // D-189：キーボードで操作していたときだけ。指・マウスでは移さない（focusNextAfterRemoval）
   useEffect(() => {
-    const index = focusAfterRemoval.current;
-    if (index === null) return;
+    const pending = focusAfterRemoval.current;
+    if (pending === null) return;
     focusAfterRemoval.current = null;
     const links =
       listRef.current?.querySelectorAll<HTMLElement>("[data-list-link]") ?? [];
+    // D-257：非表示の行から外したら、同じ位置（なければ1つ上）の行の「一覧に戻す」へ。
+    // 行がなくなったら（「非表示のリスト」も消える）、最初のカード（なければ空の表示）へ
+    const restoreButtons =
+      pending.from === "hidden"
+        ? (hiddenRowsRef.current?.querySelectorAll<HTMLElement>(
+            "[data-restore-list]",
+          ) ?? [])
+        : [];
     const target =
-      links.length > 0
-        ? links[Math.min(index, links.length - 1)]
-        : // D-238：一覧のカードがなくなっても非表示のリストがあれば、「非表示のリスト」へ
-          (emptyRef.current ?? hiddenToggleRef.current);
+      restoreButtons.length > 0
+        ? restoreButtons[Math.min(pending.index, restoreButtons.length - 1)]
+        : pending.from === "hidden"
+          ? (links[0] ?? emptyRef.current)
+          : links.length > 0
+            ? links[Math.min(pending.index, links.length - 1)]
+            : // D-238：一覧のカードがなくなっても非表示のリストがあれば、「非表示のリスト」へ
+              (emptyRef.current ?? hiddenToggleRef.current);
     focusNextAfterRemoval(target);
   }, [removedIds]);
 
@@ -626,8 +642,13 @@ export function OwnListIndex({
     });
   }
 
-  function handleRemoved(listId: number, index: number, reason: RemovedReason) {
-    focusAfterRemoval.current = index;
+  function handleRemoved(
+    listId: number,
+    index: number,
+    reason: RemovedReason,
+    from: "card" | "hidden" = "card",
+  ) {
+    focusAfterRemoval.current = { from, index };
     setRemovedIds((current) => new Set(current).add(listId));
     // 共通4：この画面で削除できた・抜けたときだけ知らせる。ほかの画面で先に消えていたときは外すだけ
     if (reason === "deleted") setNotice("リストを削除しました。");
@@ -962,6 +983,16 @@ export function OwnListIndex({
         open={hiddenOpen}
         onOpenChange={setHiddenOpen}
         onRestore={(list, index) => handleHideChange(list, false, index)}
+        // D-257：一覧に戻さずに削除・抜ける。知らせ・読み直しはカードと同じ
+        onRemoved={(list, index, reason) =>
+          handleRemoved(list.id, index, reason, "hidden")
+        }
+        swipeOpenId={swipeOpenId}
+        onSwipeOpenChange={(listId, open) =>
+          setSwipeOpenId((current) =>
+            open ? listId : current === listId ? null : current,
+          )
+        }
         onOpenList={rememberHiddenOpen}
         toggleRef={hiddenToggleRef}
         rowsRef={hiddenRowsRef}
