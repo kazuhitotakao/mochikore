@@ -352,6 +352,7 @@ export function ListDetail({
   // D-250・D-252：下の帯の「非表示」の一覧を開いているか。画面の中だけで持ち、開き直したら閉じて始める（D-238 と同じ）
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const hiddenToggleId = useId();
+  const savedItemsButtonId = useId();
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
   // グループの見出しを動かしている間は DragOverlay を置かない（SC-09 と同じ）。置いたままだと、
   // 離したときの動きの間だけ元のグループが透明になり、一度消えてから移動先に出る（利用者の指示）
@@ -513,9 +514,13 @@ export function ListDetail({
   // D-105：左スワイプで「削除」を出している行（持ち物は item-ID、グループは group-ID）。開けるのは1行だけ
   const { setSwipeOpenKey, swipeProps } = useSwipeOpenRow();
   // D-105：見出しを左スワイプして削除しようとしているグループ。確認してから中の持ち物ごと消す
+  // D-257：下の帯の「非表示」の一覧から消すとき（hidden）は、中の非表示の項目も一緒に消す。
+  // reopenMenu は、その一覧の行の「…」から選んだときに、確認の「キャンセル」で「…」を開き直すもの（D-189）
   const [swipeDeleteGroup, setSwipeDeleteGroup] = useState<{
     id: number;
     name: string;
+    hidden?: boolean;
+    reopenMenu?: () => void;
   } | null>(null);
   // 行が隠れた後にカーソルを移す先。表示が変わってから移すので、描画に使わない ref に置く
   const pendingFocusId = useRef<string | null>(null);
@@ -1092,7 +1097,7 @@ export function ListDetail({
   // 押した瞬間に一覧から外し、削除（API-12）はチェック・編集と同じ順番で裏で送る。失敗したら元の位置に戻し、
   // その行の下に理由を出す（自動では送り直さない）。
   // D-255（利用者が案から選んだ）：削除できてから、画面下に「元に戻す」付きの通知を5秒出す（保存の前に「削除しました」と出さない）
-  function handleDeleteItem(item: PackingListItem) {
+  function handleDeleteItem(item: PackingListItem, fromHidden = false) {
     const index = allItems.findIndex((existing) => existing.id === item.id);
     // 消す持ち物の、まだ送っていない名前・メモの編集は送らない
     discardItemEdit(list.id, item.id);
@@ -1123,7 +1128,9 @@ export function ListDetail({
               ? [...current, item]
               : [...current.slice(0, index), item, ...current.slice(index)],
         );
-        setDeleteError(list.id, item.id, itemErrorMessage(failure));
+        // D-257：「非表示」の一覧から消したときは一覧に行がないので、理由は画面下に出す（隠す・戻すの失敗と同じ）
+        if (fromHidden) setGroupCheckError(itemErrorMessage(failure));
+        else setDeleteError(list.id, item.id, itemErrorMessage(failure));
       }
     });
   }
@@ -1141,10 +1148,13 @@ export function ListDetail({
     );
     clearEmptyGroupCheck(item.group_id);
     // チェック済みの項目は、チェック済みを表示している間にしか消せない。最後の1件を消すと表示が自動で切れるので、
-    // 戻した項目が隠れたままにならないよう表示も戻す
-    if (item.is_checked) setShowChecked(true);
-    // キーボードで押したときは、押したボタンが消えるので、戻した行のチェック欄へカーソルを移す
-    if (!pointerInput.current) pendingFocusId.current = itemCheckboxId(item.id);
+    // 戻した項目が隠れたままにならないよう表示も戻す。D-257：「非表示」の一覧から消した項目は非表示のまま戻るので変えない
+    if (item.is_checked && !item.is_hidden) setShowChecked(true);
+    // キーボードで押したときは、押したボタンが消えるので、戻した行のチェック欄（非表示の項目は「非表示」のボタン）へカーソルを移す
+    if (!pointerInput.current)
+      pendingFocusId.current = item.is_hidden
+        ? hiddenToggleId
+        : itemCheckboxId(item.id);
     enqueueItemSave(list.id, async () => {
       try {
         const saved = await clientApi<PackingListItem>(
@@ -2280,8 +2290,9 @@ export function ListDetail({
 
   // D-105（利用者の指示）：見出しの左スワイプで消すグループは、中の全有効持ち物（隠れたチェック済みも含む）ごと消す。
   // 「選んで削除」でグループを選んだときと同じで、元に戻せない（D-100）
+  // D-257：「非表示」の一覧から消す非表示のグループは、中の項目が全部隠れているので、全部（allItems）を消す
   const swipeDeleteItemIds = swipeDeleteGroup
-    ? items
+    ? (swipeDeleteGroup.hidden ? allItems : items)
         .filter((item) => item.group_id === swipeDeleteGroup.id)
         .map((item) => item.id)
     : [];
@@ -2293,9 +2304,43 @@ export function ListDetail({
 
   async function handleSwipeGroupDelete() {
     if (!swipeDeleteGroup) return;
+    // D-257：「非表示」の一覧から消すときは、消した行の代わりのカーソルの移し先を先に決める（キーボードのときだけ、D-189）
+    const focusAfter = swipeDeleteGroup.hidden ? hiddenRemovalFocusId() : null;
     if (await deleteItemsAndGroups(swipeDeleteItemIds, [swipeDeleteGroup.id])) {
       setSwipeDeleteGroup(null);
+      if (focusAfter) pendingFocusId.current = focusAfter;
     }
+  }
+
+  // D-257：「非表示」の一覧の行を消した後のカーソルの移し先。キーボードで操作していたときだけ移す（D-189）。
+  // 「戻す」と同じく、残りがあれば「非表示」のボタンへ。最後の1件ならボタンも一覧も消えるので、隣の「よく使う項目」へ
+  function hiddenRemovalFocusId(): string | null {
+    if (pointerInput.current) return null;
+    return hiddenEntries.length > 1 ? hiddenToggleId : savedItemsButtonId;
+  }
+
+  // D-257（利用者が案から選んだ）：「非表示」の一覧から、戻さずに削除する。項目は「…」・左スワイプの削除と同じく、
+  // 確認せずに消して「元に戻す」を出す（D-140・D-255）。グループは見出しの左スワイプと同じ確認を出し、中の項目ごと消す（D-105）。
+  // 確認を出している間は一覧を開いたままにし、「キャンセル」で一覧（「…」から選んだときはその「…」）に戻る
+  function handleDeleteHiddenEntry(
+    entry: HiddenEntry,
+    reopenMenu?: () => void,
+  ) {
+    if (entry.kind === "group") {
+      setBulkDeleteError(null);
+      setSwipeDeleteGroup({
+        id: entry.id,
+        name: entry.name,
+        hidden: true,
+        reopenMenu,
+      });
+      return;
+    }
+    const item = allItems.find((candidate) => candidate.id === entry.id);
+    if (!item) return;
+    const focusAfter = hiddenRemovalFocusId();
+    if (focusAfter) pendingFocusId.current = focusAfter;
+    handleDeleteItem(item, true);
   }
 
   function renderSection(groupId: number | null, title: string) {
@@ -2473,6 +2518,8 @@ export function ListDetail({
       onOpenChange={setHiddenOpen}
       toggleId={hiddenToggleId}
       onRestore={(entry) => handleSetHidden(entry, false)}
+      onDelete={handleDeleteHiddenEntry}
+      holdOpen={swipeDeleteGroup?.hidden === true}
       panelClassName={
         combined
           ? "right-0 w-[min(20rem,100%)]"
@@ -2497,6 +2544,8 @@ export function ListDetail({
       type="button"
       // D-252：見える文字は「よく使う項目」に短くしたので、読み上げで何をするかを伝える
       aria-label="よく使う項目から追加"
+      // D-257：「非表示」の一覧の最後の1件を消した後に、キーボードのカーソルをここへ移す
+      id={savedItemsButtonId}
       onClick={() => setPanelOpen(true)}
       className={SAVED_ITEMS_BUTTON_CLASS}
     >
@@ -3235,6 +3284,8 @@ export function ListDetail({
         onCancel={() => {
           setSwipeDeleteGroup(null);
           setBulkDeleteError(null);
+          // D-257：「非表示」の一覧の「…」から開いたときは、その「…」を開き直す（D-189）
+          swipeDeleteGroup?.reopenMenu?.();
         }}
       />
     </>

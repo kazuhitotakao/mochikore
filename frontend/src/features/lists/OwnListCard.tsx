@@ -5,7 +5,6 @@ import { CSS } from "@dnd-kit/utilities";
 import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
 import {
   focusMenuButton,
@@ -13,11 +12,8 @@ import {
   useInputModality,
 } from "@/components/menuFocus";
 import { useDismiss } from "@/components/useDismiss";
-import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { CombinedViewDialog } from "@/features/combined-views/CombinedViewDialog";
 import { combinedViewPath } from "@/features/combined-views/returnPath";
-import { clientApi } from "@/lib/api/client";
-import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { formatDate } from "@/lib/format";
 import type { PackingListSummary } from "@/types/api";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
@@ -27,6 +23,12 @@ import { ListBadges } from "./ListBadges";
 import { ListPreviewDialog } from "./ListPreviewDialog";
 import { loadListPreview } from "./listPreviewLoad";
 import { MENU_ITEM, MenuLabel, MenuSection } from "./ListMenu";
+import {
+  ListRemovalDialogs,
+  type RemovalKind,
+  type RemovedReason,
+  useListRemoval,
+} from "./ListRemoval";
 import { SwipeDeleteLayer, type SwipeAction } from "./SwipeDeleteLayer";
 import { UncheckedItemsCount } from "./UncheckedItemsCount";
 import { useLongPressPreview } from "./useLongPressPreview";
@@ -38,8 +40,7 @@ type MenuItemKey = "edit" | "duplicate" | "combine" | "delete" | "leave";
 // メニューに出す項目。all は「…」の全部、more は左スワイプの「その他」から開いたときで、スワイプに並べない編集・複製だけ（D-239）
 type MenuScope = "all" | "more";
 
-// 一覧から外れた理由。gone は、ほかの画面で先に削除された・メンバーから外されていたとき
-export type RemovedReason = "deleted" | "left" | "gone";
+export type { RemovedReason } from "./ListRemoval";
 
 type Props = {
   list: PackingListSummary;
@@ -89,7 +90,6 @@ export function OwnListCard({
   showCreatedDate,
 }: Props) {
   const router = useRouter();
-  const redirectIfAuthError = useAuthErrorRedirect();
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuScope, setMenuScope] = useState<MenuScope>("all");
@@ -98,18 +98,14 @@ export function OwnListCard({
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuContainer, menuOpen, closeMenu);
   useInputModality();
-  // 削除の確認。「…」から開いたときは「キャンセル」で「…」へ戻す（SC-07-4 の確認と同じ、D-73）
-  const [confirming, setConfirming] = useState<"menu" | "swipe" | null>(null);
-  // D-119：参加しているリストから抜ける確認
-  const [confirmingLeave, setConfirmingLeave] = useState(false);
-  // D-190：複製・まとめ表示・抜けるのダイアログを「…」から開いたか。「キャンセル」で「…」へ戻すのは「…」から開いたときだけ
+  // 削除・抜ける（D-119）の確認。「…」から開いたときは「キャンセル」で「…」へ戻す（SC-07-4 の確認と同じ、D-73）
+  const removal = useListRemoval(list, onRemoved);
+  // D-190：複製・まとめ表示・削除・抜けるのダイアログを「…」から開いたか。「キャンセル」で「…」へ戻すのは「…」から開いたときだけ
   // （左スワイプから開いたときは戻さない。指の端末では「…」を出さないため）
   const [dialogFromMenu, setDialogFromMenu] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   // D-124：このリストを選んだ状態で、まとめ表示を作るダイアログを出しているか
   const [combining, setCombining] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const listBadges = {
     category: list.category.name,
     isPublic: list.is_public,
@@ -122,7 +118,11 @@ export function OwnListCard({
   const focusAfterDuplicate = useRef(false);
   // 「…」を開いている間・確認や複製のダイアログを出している間は、並べ替えも横に引くこともしない
   const busy =
-    menuOpen || confirming !== null || duplicating || combining || sending;
+    menuOpen ||
+    removal.confirming !== null ||
+    duplicating ||
+    combining ||
+    removal.sending;
   // D-170：カードそのものを持ち手にする（SC-07 の項目の行と同じ）。キーボードはカードにカーソルがあるときだけ持ち上げ、
   // 中のリンク・「…」での Enter・スペースキーは、それぞれの操作に使う
   const {
@@ -326,9 +326,9 @@ export function OwnListCard({
   }
 
   function openConfirm(from: "menu" | "swipe") {
+    setDialogFromMenu(from === "menu");
     setMenuOpen(false);
-    setError(null);
-    setConfirming(from);
+    removal.open("delete");
   }
 
   function openDuplicate(fromMenu: boolean) {
@@ -346,48 +346,7 @@ export function OwnListCard({
   function openLeave(fromMenu: boolean) {
     setDialogFromMenu(fromMenu);
     setMenuOpen(false);
-    setError(null);
-    setConfirmingLeave(true);
-  }
-
-  // SC-05-6：API-09 で削除する。一覧から外れるとこのカードと確認も消えるので、送信中のまま親へ渡す（二重に送らない）
-  async function handleDelete() {
-    setSending(true);
-    setError(null);
-    try {
-      await clientApi<void>(`/lists/${list.id}`, { method: "DELETE" });
-      onRemoved("deleted");
-    } catch (failure) {
-      if (redirectIfAuthError(failure)) return;
-      // 共通9：ほかの画面で先に削除されていたら、一覧から外して読み直す（D-43）
-      if (failure instanceof ApiError && failure.status === 404) {
-        onRemoved("gone");
-        return;
-      }
-      setError(NETWORK_ERROR_MESSAGE);
-      setSending(false);
-    }
-  }
-
-  // D-119：API-60 でメンバーから抜ける。足した持ち物はリストに残る
-  async function handleLeave() {
-    setSending(true);
-    setError(null);
-    try {
-      await clientApi<void>(`/lists/${list.id}/membership`, {
-        method: "DELETE",
-      });
-      onRemoved("left");
-    } catch (failure) {
-      if (redirectIfAuthError(failure)) return;
-      // すでに外されていた・リストが削除されていたら、一覧から外して読み直す（D-43）
-      if (failure instanceof ApiError && failure.status === 404) {
-        onRemoved("gone");
-        return;
-      }
-      setError(NETWORK_ERROR_MESSAGE);
-      setSending(false);
-    }
+    removal.open("leave");
   }
 
   return (
@@ -508,7 +467,7 @@ export function OwnListCard({
               aria-label={`${list.title}の操作`}
               aria-expanded={menuOpen}
               aria-controls={menuId}
-              disabled={sending}
+              disabled={removal.sending}
               onClick={() => {
                 setMenuScope("all");
                 setMenuOpen((open) => !open);
@@ -638,55 +597,12 @@ export function OwnListCard({
         </div>
       </div>
 
-      {/* SC-05-7・D-26・D-119：元のリストを削除する影響は、公開リストの案内と分けて伝える。 */}
-      <ConfirmDialog
-        open={confirming !== null}
-        title="リストを削除しますか？"
-        message={[
-          `「${list.title}」を削除します。`,
-          "リスト内の項目もすべて削除されます。",
-          ...(list.member_count > 0
-            ? ["共同編集のメンバーも使えなくなります。"]
-            : []),
-        ]}
-        caution={
-          list.is_public
-            ? "※ 公開リストは残ります。「自分の公開リスト」から削除できます。"
-            : undefined
-        }
-        confirmLabel="削除する"
-        cancelLabel="キャンセル"
-        busy={sending}
-        destructive
-        error={error}
-        onConfirm={() => void handleDelete()}
-        onCancel={() => {
-          const from = confirming;
-          setConfirming(null);
-          if (from === "menu") reopenMenu("delete");
-        }}
-      />
-
-      {/* D-119：抜けた後に戻るには新しい招待が要るので、確認してから抜ける */}
-      <ConfirmDialog
-        open={confirmingLeave}
-        title="リストから抜ける"
-        message={[
-          `「${list.title}」から抜けますか？`,
-          "あなたが追加した項目はリストに残ります。",
-          // D-236（利用者が選んだ）：自分だけのグループは、ほかのメンバーには見えないので中の項目ごと削除する
-          "自分だけのグループは削除されます。",
-        ]}
-        caution="※ もう一度参加するには、招待リンクが必要です。"
-        confirmLabel="リストから抜ける"
-        cancelLabel="キャンセル"
-        busy={sending}
-        destructive
-        error={error}
-        onConfirm={() => void handleLeave()}
-        onCancel={() => {
-          setConfirmingLeave(false);
-          if (dialogFromMenu) reopenMenu("leave");
+      {/* SC-05-7・8：「…」から開いたときだけ、「キャンセル」で「…」を開き直す（D-73・D-189） */}
+      <ListRemovalDialogs
+        list={list}
+        removal={removal}
+        onCancel={(kind: RemovalKind) => {
+          if (dialogFromMenu) reopenMenu(kind);
         }}
       />
 
