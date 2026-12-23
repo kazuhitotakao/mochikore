@@ -531,6 +531,7 @@ export function ListDetail({
     reordering || groupChecking !== undefined || bulkDeleting || selecting;
   const publication = usePublishList({
     listId: list.id,
+    categoryId: meta.category.id,
     blocked: publishBlocked,
     onPublished: (result, action) => {
       rememberPublishedList(list.id, result.id);

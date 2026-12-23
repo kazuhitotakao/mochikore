@@ -10,7 +10,7 @@ class CleanupExpiredData extends Command
 {
     protected $signature = 'maintenance:cleanup';
 
-    protected $description = '未認証アカウント・削除したリスト・抜けたメンバー・削除済みの持ち物・期限切れのログイン情報を削除する（D-35・44・78・260）';
+    protected $description = '未認証アカウント・削除したリスト・抜けたメンバー・削除済みの持ち物・期限切れのログイン情報・使われなくなったタグを削除する（D-35・44・78・82・260）';
 
     public function handle(DailyCleanupService $service): int
     {
@@ -23,7 +23,7 @@ class CleanupExpiredData extends Command
             return self::FAILURE;
         }
 
-        $this->info("未認証アカウント{$counts['users']}件、削除したリスト{$counts['lists']}件、抜けたメンバー{$counts['members']}件、削除済みの持ち物{$counts['items']}件、期限切れのログイン情報{$counts['tokens']}件を削除しました。");
+        $this->info("未認証アカウント{$counts['users']}件、削除したリスト{$counts['lists']}件、抜けたメンバー{$counts['members']}件、削除済みの持ち物{$counts['items']}件、期限切れのログイン情報{$counts['tokens']}件、使われなくなったタグ{$counts['tags']}件を削除しました。");
 
         return self::SUCCESS;
     }

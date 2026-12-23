@@ -20,6 +20,9 @@ class IndependentPublicListMigrationTest extends TestCase
         $migration = require database_path('migrations/2026_12_07_100000_make_public_lists_independent.php');
         // D-203 のいいね・コピーの表は公開内容の番号を参照するので、先に外してから D-196 の前の形に戻す
         $reactions = require database_path('migrations/2026_12_10_115845_create_public_list_reactions_tables.php');
+        // D-82 の公開リストのタグの表も公開内容の番号を参照するので、同じく先に外す
+        $tags = require database_path('migrations/2026_12_23_141442_create_public_list_tags_table.php');
+        $tags->down();
         $reactions->down();
         $migration->down();
         $this->seed(CategorySeeder::class);
@@ -46,6 +49,7 @@ class IndependentPublicListMigrationTest extends TestCase
 
         $migration->up();
         $reactions->up();
+        $tags->up();
 
         $this->getJson('/api/public/lists/'.$source->id)->assertOk()
             ->assertJsonPath('data.title', '公開時のリスト')

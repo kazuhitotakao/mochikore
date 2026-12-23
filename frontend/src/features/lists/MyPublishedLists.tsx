@@ -22,6 +22,8 @@ import { MY_PUBLIC_LISTS_API } from "./publicResultsMemory";
 import { PreviewablePublicListLink } from "./PublicListPreview";
 import { publicListDetailFromListHref } from "./publicSearch";
 import { ReactionCounts } from "./ReactionCounts";
+import { TagPicker } from "./TagPicker";
+import { firstTagError, tagLabel } from "./tags";
 import { useOwnListSearch } from "./useOwnListSearch";
 
 const NOTICE_DURATION_MS = 5000;
@@ -74,6 +76,10 @@ export function MyPublishedLists({
   );
   const [savingDisplayName, setSavingDisplayName] = useState(false);
   const [displayNameError, setDisplayNameError] = useState<string | null>(null);
+  // D-82：「タグを編集」で開いている公開リスト。「完了」で保存し、失敗したら選んだ内容を残してエラーを出す
+  const [tagTarget, setTagTarget] = useState<PublishedListSummary | null>(null);
+  const [savingTags, setSavingTags] = useState(false);
+  const [tagError, setTagError] = useState<string | null>(null);
   const visible = lists.filter((list) => !removed.has(list.id));
   // D-210（利用者が案から選んだ）：全部を1画面に出し、自分のリスト一覧と同じ検索・カテゴリーで絞り込む
   const search = useOwnListSearch(visible, "published");
@@ -182,6 +188,44 @@ export function MyPublishedLists({
     }
   }
 
+  async function saveTags(list: PublishedListSummary, tags: string[]) {
+    if (busy.current) return;
+    busy.current = true;
+    setSavingTags(true);
+    setTagError(null);
+    setNotice(null);
+    try {
+      const updated = await clientApi<PublishedListSummary>(
+        `/me/public-lists/${list.id}/tags`,
+        { method: "PUT", body: { tags } },
+      );
+      // 保存できたタグ（最初に登録された書き方・同じタグはまとめた後）をすぐ出す。公開リスト一覧・詳細は、使い回すときに読み直す（D-148）
+      applyChange(
+        lists.map((entry) =>
+          entry.id === list.id ? { ...entry, tags: updated.tags } : entry,
+        ),
+      );
+      setTagTarget(null);
+      setNotice("タグを保存しました。");
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return;
+      // D-196：ほかの画面・端末で削除していたときは、削除と同じく一覧から外す
+      if (failure instanceof ApiError && failure.status === 404) {
+        setTagTarget(null);
+        finish(list.id, "この公開リストはすでに削除されています。");
+        return;
+      }
+      setTagError(
+        failure instanceof ApiError && failure.code === "validation_error"
+          ? (firstTagError(failure.errors) ?? failure.message)
+          : NETWORK_ERROR_MESSAGE,
+      );
+    } finally {
+      busy.current = false;
+      setSavingTags(false);
+    }
+  }
+
   return (
     <>
       {search.available && (
@@ -223,6 +267,7 @@ export function MyPublishedLists({
                 blocked={
                   openMenuId === list.id ||
                   target !== null ||
+                  tagTarget !== null ||
                   sending ||
                   savingDisplayName
                 }
@@ -233,6 +278,14 @@ export function MyPublishedLists({
                 <span className="pr-8 font-medium wrap-break-word">
                   {list.title}
                 </span>
+                {/* D-82：付けたタグ。押せない文字で並べる（公開リスト詳細 SC-11 でも押せない。タグで探すのは公開リスト一覧の「タグで探す」） */}
+                {list.tags.length > 0 && (
+                  <span className="tag-hash">
+                    {list.tags.map((name) => (
+                      <span key={name}>{tagLabel(name)}</span>
+                    ))}
+                  </span>
+                )}
                 {/* D-32（利用者の指示）：表示名を公開しているリストは、印だけでなく公開リスト一覧（SC-10）と同じ札で表示名も出す。
                     1行に収め、入りきらない名前は「…」で省く（いいねの数と公開日を先に取る） */}
                 <span className="mt-1 flex min-h-6 items-center gap-2 text-sm text-muted">
@@ -263,8 +316,20 @@ export function MyPublishedLists({
                   label={`「${list.title}」の公開リストの操作`}
                   open={openMenuId === list.id}
                   onOpenChange={(open) => setOpenMenuId(open ? list.id : null)}
-                  disabled={sending || savingDisplayName}
+                  disabled={sending || savingDisplayName || savingTags}
                   items={[
+                    // D-82：公開した後にタグを変える。今のタグを選んだ状態で「タグを選択」を開く
+                    {
+                      key: "tags",
+                      label: "タグを編集",
+                      icon: "tag",
+                      onSelect: () => {
+                        setNotice(null);
+                        setDisplayNameError(null);
+                        setTagError(null);
+                        setTagTarget(list);
+                      },
+                    },
                     {
                       key: "display-name",
                       label: list.author_display_name
@@ -334,6 +399,21 @@ export function MyPublishedLists({
         }}
         onConfirm={() => void remove()}
       />
+      {tagTarget && (
+        <TagPicker
+          categoryId={tagTarget.category.id}
+          initial={tagTarget.tags}
+          saving={savingTags}
+          error={tagError}
+          onDone={(tags) => void saveTags(tagTarget, tags)}
+          // D-189：閉じたら（Esc・外枠も同じ）、そのカードの「…」を開き直す
+          onClose={() => {
+            setOpenMenuId(tagTarget.id);
+            setTagTarget(null);
+            setTagError(null);
+          }}
+        />
+      )}
     </>
   );
 }

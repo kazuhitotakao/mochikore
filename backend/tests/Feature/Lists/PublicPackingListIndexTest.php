@@ -35,6 +35,8 @@ class PublicPackingListIndexTest extends ListApiTestCase
             'published_at' => $list->publicList->published_at->toJSON(),
             'likes_count' => 0,
             'copies_count' => 0,
+            // D-82：タグを付けていなければ空
+            'tags' => [],
         ], $response->json('data.0'));
     }
 
@@ -160,7 +162,7 @@ class PublicPackingListIndexTest extends ListApiTestCase
         );
         // D-203：いいねとコピーした人の数を返す（D-63・D-117 を変更）
         $this->assertSame([3, 2, 2, 0, 0], array_column($response->json('data'), 'copies_count'));
-        $this->assertSame(['id', 'title', 'description', 'author_display_name', 'category', 'published_at', 'likes_count', 'copies_count'], array_keys($response->json('data.0')));
+        $this->assertSame(['id', 'title', 'description', 'author_display_name', 'category', 'published_at', 'likes_count', 'copies_count', 'tags'], array_keys($response->json('data.0')));
 
         // 新しい順（コピーが集まるまでは省略も同じ、D-208）は、コピーの数に関係なく最初に公開した日時が新しい順
         $newestOrder = [$this->publicId($newest), $this->publicId($none), $this->publicId($deletedCopy), $this->publicId($most), $this->publicId($oldest)];
