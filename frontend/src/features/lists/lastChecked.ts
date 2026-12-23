@@ -1,4 +1,4 @@
-// D-122・D-244：繰り返し利用の項目の行に出す前回のチェック（「今日」「2日前」）。日付は日本時間で数える（D-89）
+// D-122・D-244・D-264：項目の行に出す前回のチェック（「今日」「2日前」）。日付は日本時間で数える（D-89）
 
 const TOKYO_PARTS = new Intl.DateTimeFormat("en-US", {
   timeZone: "Asia/Tokyo",

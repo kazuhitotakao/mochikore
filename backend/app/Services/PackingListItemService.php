@@ -27,37 +27,6 @@ class PackingListItemService
         private CheckHistoryService $checkHistory,
     ) {}
 
-    /** @return array{item_ids: list<int>, private: bool, changed: bool} */
-    public function repeatGroupItems(User $user, PackingListGroup $group): array
-    {
-        return DB::transaction(function () use ($user, $group) {
-            // 項目の移動と同じロックを取り、その時点で見えるグループの中身だけを対象にする。
-            $list = PackingList::whereKey($group->packing_list_id)->accessibleBy($user)->lockForUpdate()->firstOrFail();
-            $target = $list->groups()->visibleTo($user)->whereKey($group->id)->firstOrFail();
-            $items = $list->items()->where('group_id', $target->id);
-            $ids = $items->pluck('id')->all();
-            $changed = $items->where('is_repeating', false)->toBase()->update(['is_repeating' => true]);
-
-            return ['item_ids' => $ids, 'private' => $target->isPrivate(), 'changed' => $changed > 0];
-        });
-    }
-
-    /**
-     * D-248：旧画面が送る check_mode=repeat を、今の決まり（項目ごとの設定、D-243）に置き換える。
-     * グループの中に今ある項目をまとめて繰り返し利用にする（API-90 と同じく、項目の更新日時・親の版は変えない）。
-     * 親リストをロックした後で呼ぶ。
-     *
-     * @param  list<int>  $groupIds
-     */
-    public function markGroupItemsRepeating(PackingList $locked, array $groupIds): void
-    {
-        if ($groupIds === []) {
-            return;
-        }
-
-        $locked->items()->whereIn('group_id', $groupIds)->where('is_repeating', false)->toBase()->update(['is_repeating' => true]);
-    }
-
     /**
      * API-10 持ち物の追加。D-241：位置が指定されたときだけ同じグループ内へ挿入する。
      *
@@ -111,14 +80,14 @@ class PackingListItemService
     }
 
     /**
-     * API-11 項目の名前・メモ・チェック・繰り返し利用の変更。
+     * API-11 項目の名前・メモ・チェック・非表示の変更。
      *
-     * @param  array{name?: string, memo?: string|null, is_checked?: bool, is_repeating?: bool, is_hidden?: bool}  $attributes
+     * @param  array{name?: string, memo?: string|null, is_checked?: bool, is_hidden?: bool}  $attributes
      */
     public function update(User $user, PackingListItem $item, array $attributes): PackingListItem
     {
         return DB::transaction(function () use ($user, $item, $attributes) {
-            // API-38 が削除対象を確かめている間は、チェックと繰り返し利用の設定を変えない。
+            // API-38 が削除対象を確かめている間は、チェックを変えない。
             $list = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
             abort_unless($list->isAccessibleBy($user), 404);
             $item = $list->items()->visibleTo($user)->with('group')->findOrFail($item->id);
@@ -141,7 +110,7 @@ class PackingListItemService
                 $list->groups()->whereKey($item->group_id)->update(['is_checked' => false]);
             }
 
-            // D-249：繰り返し利用の項目は、新しく付けたチェックを履歴に残す。
+            // D-249・D-264：新しく付けたチェックを、すべての項目で履歴に残す。
             // 付けて1分以内に外した（押し間違いとして前の記録へ戻した、D-122）ときは、そのチェックの記録を消す
             if ($item->wasChanged('last_checked_at')) {
                 if ($item->is_checked) {
@@ -162,11 +131,11 @@ class PackingListItemService
     }
 
     /**
-     * D-122：チェックを付けた日時を覚える（繰り返し利用の項目で「前回」として出す）。
+     * D-122：チェックを付けた日時を覚える（D-264：すべての項目の行に「前回」として出す）。
      * 外しても日時は残す（チェックはこれからの予定、日時は過去の記録として分けて持つ）。
      * ただし付けてから1分以内に外したら、押し間違いとして付ける前の日時へ戻す。
      * 経過はサーバーの時刻で数え、共同編集でほかのメンバーが外したときも同じにする。
-     * D-130：付けた人も日時と組で覚える。外しても残し（繰り返し利用の「前回」に添える）、1分以内の戻しでは一緒に戻す。
+     * D-130：付けた人も日時と組で覚える。外しても残し（チェックの履歴に出す、D-266）、1分以内の戻しでは一緒に戻す。
      * D-245（利用者が案から選んだ）：外してから1分以内に付け直したら、外したのを取り消したとみなし、
      * 前の記録（日時と人）を残す（「3日前」が「今日」に変わらない）。経過の数え方は D-122 と同じ。
      */
@@ -244,11 +213,12 @@ class PackingListItemService
             // D-236：ほかのメンバーの「自分だけ」のグループと中の項目は、存在しないものと同じに断る
             $groups = $locked->groups()->visibleTo($user)->whereKey($groupIds)->get();
             $items = $locked->items()->visibleTo($user)->whereKey($itemIds);
-            // 確認画面を出した後でチェックや設定が変わっても、繰り返し利用や未チェックの項目を削除しない。
+            // D-265：画面の「チェック済みを削除」はなくした。開いたままの旧画面が送る checked_only だけを受け、
+            // 確認画面を出した後でチェックが変わっても、未チェックの項目は削除しない。
+            // D-264：繰り返し利用の設定（is_repeating）はもう使わないので、対象から外さない
             if ($checkedOnly) {
                 // D-250：非表示の項目・非表示のグループの項目も、見えていないので消さない
-                $items->shown()->where('is_checked', true)->where('is_repeating', false)
-                    ->whereDoesntHave('group', fn ($group) => $group->where('check_mode', GroupCheckMode::Repeat));
+                $items->shown()->where('is_checked', true);
             }
             $validItems = $items->count() === count($itemIds);
             if (! $validItems || $groups->count() !== count($groupIds)) {
@@ -437,7 +407,7 @@ class PackingListItemService
             }
 
             $items = $list->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
-            // D-249：今回付けた繰り返し利用の項目を履歴に残す（付いていた持ち物は記録しない）
+            // D-249・D-264：今回付けた項目を履歴に残す（付いていた持ち物は記録しない）
             $this->checkHistory->record($items->whereIn('id', $newlyChecked), $user->id);
 
             return $items;
@@ -476,14 +446,11 @@ class PackingListItemService
         $items = array_map(fn (int $id) => ['name' => $savedItems[$id]->name, 'is_checked' => false], $savedItemIds);
         $groups = array_map(fn (int $id) => [
             'name' => $savedGroups[$id]->name,
-            // D-248：リストのグループは normal だけで保存する（繰り返し利用は中の項目に持つ）
+            // D-248：リストのグループは normal だけで保存する（グループの種類は旧画面との互換用）
             'check_mode' => GroupCheckMode::Normal,
             'items' => $savedGroups[$id]->items
-                ->map(fn (SavedGroupItem $item) => [
-                    'name' => $item->name,
-                    'is_checked' => false,
-                    'is_repeating' => $item->is_repeating || $savedGroups[$id]->check_mode === GroupCheckMode::Repeat,
-                ])
+                // D-264：繰り返し利用の設定はもう使わないので、覚えていた設定は写さない
+                ->map(fn (SavedGroupItem $item) => ['name' => $item->name, 'is_checked' => false])
                 ->all(),
         ], $savedGroupIds);
 
@@ -592,7 +559,6 @@ class PackingListItemService
                 'name' => $item['name'],
                 'sort_order' => $nextSortOrder++,
                 'is_checked' => $checked,
-                'is_repeating' => $item['is_repeating'] ?? false,
                 // D-122・D-130：チェック済みで入れる項目は、今チェックしたものとして日時と人を記録する（前回の値はない）
                 'last_checked_at' => $checked ? $now : null,
                 'checked_by' => $checked ? $user->id : null,

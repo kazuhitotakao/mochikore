@@ -79,11 +79,7 @@ class GroupingService
             $currentItems = $locked->items()->visibleTo($user)->orderBy('sort_order')->orderBy('id')->pluck('group_id', 'id');
             $this->ensureComplete($groups, $assignments, $itemOrder, $newItems, $deletedItemIds, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
             $privacy = $this->privacyOf($user, $locked, $groups, $currentGroups);
-            // D-248：旧画面が送る repeat は、保存した後の中の項目を繰り返し利用にして、グループは normal で保存する
-            $repeatKeys = array_column(
-                array_filter($groups, fn (array $group) => $group['check_mode'] === GroupCheckMode::Repeat->value),
-                'key',
-            );
+            // D-248・D-264：旧画面が送る repeat も normal で保存する（繰り返し利用の設定はもう使わないので、項目も変えない）
             $groups = array_map(fn (array $group) => [...$group, 'check_mode' => GroupCheckMode::Normal->value], $groups);
             // D-97・D-183：親リストをロックした後で数えるので、同時に送られても上限を超えない（C-05）。
             // D-186：同じ保存で消す項目は、残らないので数えない（下書きで消してから足せる）。
@@ -102,9 +98,6 @@ class GroupingService
 
             // 28-05：何も変わっていない保存では、revision も更新日時も変えない
             if (! $reordered && $deletedItemIds === [] && $this->isUnchanged($groups, $assignments, $currentGroups, $currentItems->all(), $keyToId, $privacy)) {
-                // D-248：項目の設定だけを変える（API-90 と同じく、版も更新日時も変えない）
-                $this->itemService->markGroupItemsRepeating($locked, array_map(fn (string $key) => $keyToId[$key], $repeatKeys));
-
                 return $keyToId;
             }
 
@@ -174,9 +167,6 @@ class GroupingService
                 ));
                 $this->privateGroups->writeGroupOrder($locked, $user, $allGroups, $visibleOrder, $sharedAfter);
             }
-
-            // D-248：所属を移し、新しい項目を作った後の中身を対象にする
-            $this->itemService->markGroupItemsRepeating($locked, array_map(fn (string $key) => $keyToId[$key], $repeatKeys));
 
             // D-24・D-59：実際に変わったときだけ revision を1増やし、一覧の上に戻す（increment は updated_at も更新する）。
             // D-236：本人の「自分だけ」のグループの中だけが変わったときは、本人の版だけを進める
@@ -416,7 +406,7 @@ class GroupingService
 
     /**
      * API-44 グループの名前・共有・非表示を変える（D-109・D-236・D-250）。送られた項目だけを変え、持ち物の所属・順番は変えない。
-     * check_mode は旧画面との互換用で、repeat が来たら中の項目を繰り返し利用にする（D-248）。
+     * check_mode は旧画面との互換用で、repeat が来ても normal で保存する（D-248・D-264）。
      *
      * @param  array{name?: string, check_mode?: string, is_private?: bool, is_hidden?: bool}  $changes
      */
@@ -428,10 +418,9 @@ class GroupingService
             $locked = PackingList::whereKey($group->packing_list_id)->lockForUpdate()->firstOrFail();
             $target = $locked->groups()->visibleTo($user)->whereKey($group->id)->firstOrFail();
             $wasShared = ! $target->isPrivate();
-            // D-248：旧画面が送る repeat は、中の項目を繰り返し利用にして、グループは normal のまま保存する。
-            // 項目の設定だけなら、API-90 と同じく版も更新日時も変えない
+            // D-248・D-264：旧画面が送る repeat も normal のまま保存する（項目の設定も変えない）。
+            // ほかに変更がなければ、版も更新日時も変えない
             if (($changes['check_mode'] ?? null) === GroupCheckMode::Repeat->value) {
-                $this->itemService->markGroupItemsRepeating($locked, [$target->id]);
                 $changes['check_mode'] = GroupCheckMode::Normal->value;
             }
             $target->fill(Arr::except($changes, 'is_private'));

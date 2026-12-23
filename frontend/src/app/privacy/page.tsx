@@ -40,7 +40,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
-          最終更新日：<time dateTime="2026-12-21">2026年12月21日</time>
+          最終更新日：<time dateTime="2026-12-23">2026年12月23日</time>
         </p>
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
@@ -118,7 +118,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           <div className="flex flex-col gap-2">
             <dt className="font-bold">リストと保存した項目</dt>
             <dd>
-              リスト名・説明・カテゴリー、項目名・チェック状態・並び順・グループ、よく使う項目・よく使うグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。
+              リスト名・説明・カテゴリー、項目名・チェック状態・チェックした日時・並び順・グループ、よく使う項目・よく使うグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。チェックした日時は項目ごとに最近の10回分を残し、前回からの日数とチェックの履歴の表示に使います。
             </dd>
           </div>
           <div className="flex flex-col gap-2">
@@ -171,14 +171,14 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
             <ul className="list-disc pl-5">
               <li>作成者のメールアドレス</li>
               <li>作成者のプロフィール写真</li>
-              <li>項目のチェック状態</li>
+              <li>項目のチェック状態・チェックした日時</li>
             </ul>
           </div>
         </div>
         <div className="flex flex-col gap-2 rounded-2xl border border-line p-5">
           <h3 className="font-bold">共同編集</h3>
           <p>
-            招待リンクから参加したメンバーは、そのリストの項目・グループ・チェック状態を見て、一緒に編集できます。メンバーどうしに見えるのは表示名だけで、メールアドレスは見えません。共同編集中のリストは公開できません。
+            招待リンクから参加したメンバーは、そのリストの項目・グループ・チェック状態と、チェックした人・日時を見て、一緒に編集できます。メンバーどうしに見えるのは表示名だけで、メールアドレスは見えません。共同編集中のリストは公開できません。
           </p>
         </div>
         <div className="flex flex-col gap-2 rounded-2xl bg-sunken p-5">
@@ -271,7 +271,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
             <li>
               本人のリスト（コピーして保存したものを含む。共同編集のメンバーも使えなくなります）
             </li>
-            <li>項目・チェック状態・グループ</li>
+            <li>項目・チェック状態・チェックした日時・グループ</li>
             <li>よく使う項目・よく使うグループ</li>
             <li>ログイン情報・パスワード再設定の情報</li>
           </ul>

@@ -11,7 +11,6 @@ import { LoadingRows } from "@/components/LoadingRows";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { itemAdditionLimitMessage } from "@/features/lists/itemErrors";
-import { RepeatBadge } from "@/features/lists/RepeatBadge";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import {
@@ -680,11 +679,7 @@ function GroupCandidateRow({
 }: GroupCandidateRowProps) {
   const row = useRef<HTMLLIElement>(null);
   const contentId = useId();
-  const {
-    name,
-    items,
-    repeating_item_indexes: repeatingIndexes = [],
-  } = savedGroup;
+  const { name, items } = savedGroup;
   // グループ整理（SC-09）で保存したもの・今までに保存したものは中が空なので、開く操作を出さない
   const expandable = items.length > 0;
 
@@ -694,7 +689,7 @@ function GroupCandidateRow({
     if (!expanded) requestAnimationFrame(() => revealInPanel(row.current));
   }
 
-  // 中の項目の件数と、繰り返し利用で覚えた候補の印（SC-09-11 と同じ、D-122）。名前の幅を狭めないよう名前の下に出す
+  // 中の項目の件数。名前の幅を狭めないよう名前の下に出す
   const summary = (
     <>
       <span className="max-w-full wrap-break-word">{name}</span>
@@ -774,7 +769,6 @@ function GroupCandidateRow({
                 <span className="size-1.5 rounded-full bg-brand/60" />
               </span>
               <span className="min-w-0 flex-1 wrap-break-word">{itemName}</span>
-              {repeatingIndexes.includes(index) && <RepeatBadge />}
             </li>
           ))}
         </ul>

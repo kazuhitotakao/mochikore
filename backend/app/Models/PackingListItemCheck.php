@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * D-249：繰り返し利用の項目にチェックを付けた日時と付けた人の履歴（1回分）。
+ * D-249・D-264：項目にチェックを付けた日時と付けた人の履歴（1回分）。
  * 書くのは CheckHistoryService だけ。項目ごとに新しい順で MAX_PER_ITEM 件まで残す。
  */
 class PackingListItemCheck extends Model

@@ -49,8 +49,6 @@ type Props = {
   // D-109：見出しの名前を押して変える。同じリストのほかのグループ名は、同名の確認（V-14）に使う
   otherGroupNames?: readonly string[];
   onRenamed?: (group: PackingListGroup) => void;
-  onRepeatItems?: () => void;
-  repeatingItems?: boolean;
   // D-236：「自分だけ」のグループ。名前の後ろに鍵の印を出し、同じメニュー・左スワイプでみんなで共有と切り替える。
   // 新しく「自分だけ」にできるのは共同編集中のリストだけ（canMakePrivate）。共有に戻すのはいつでもできる
   isPrivate?: boolean;
@@ -58,7 +56,7 @@ type Props = {
   onTogglePrivate?: () => void;
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
-  // D-172：同じメニューの「よく使うグループに保存」。名前と中の項目（繰り返し利用の設定も、D-243）を保存するダイアログ（SC-07-27）を開く
+  // D-172：同じメニューの「よく使うグループに保存」。名前と中の項目を保存するダイアログ（SC-07-27）を開く
   onSaveAsFavorite?: (backToMenu: () => void) => void;
   // D-250：同じメニュー・左スワイプの「非表示」。見出しも中の項目も一覧から外すのは親。渡さなければ出さない
   onHide?: () => void;
@@ -99,8 +97,6 @@ function SortableGroupSection({
   onSwipeDelete = () => {},
   otherGroupNames = [],
   onRenamed = () => {},
-  onRepeatItems,
-  repeatingItems = false,
   isPrivate = false,
   canMakePrivate = false,
   onTogglePrivate = () => {},
@@ -127,7 +123,7 @@ function SortableGroupSection({
   const renameInFlight = useRef(false);
   // Enter・Esc で入力を終えたときだけ名前のボタンへカーソルを戻す。欄外を押したときは移った先を保つ
   const focusNameAfterEdit = useRef(false);
-  // D-166（利用者が案から選んだ）：たたむ矢印の左のボタンは、「全項目に繰り返しを設定」（D-243）「項目にする」などのメニューを開く
+  // D-166（利用者が案から選んだ）：たたむ矢印の左のボタンは、「項目にする」などのメニューを開く
   // （持ち物の行の「…」と同じ components/RowMenu、SC-07-10）
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -226,22 +222,6 @@ function SortableGroupSection({
   // スワイプから開いたときは開き直さない
   function headingActions(backToMenu: () => void): RowMenuItem[] {
     return [
-      ...(onRepeatItems
-        ? [
-            {
-              key: "repeat-items",
-              label: "全項目に繰り返しを設定",
-              icon: "repeat",
-              disabled: repeatingItems,
-              swipe: {
-                label: "繰り返し",
-                ariaLabel: `${title}の全項目に繰り返しを設定`,
-                tone: "deep",
-              },
-              onSelect: onRepeatItems,
-            } satisfies RowMenuItem,
-          ]
-        : []),
       // D-236：押すとすぐ切り替える。言葉は押した後の状態を示す
       ...(isPrivate
         ? [

@@ -38,6 +38,9 @@ class PackingList extends Model
     // D-119：共同編集は、所有者を入れて1リスト10人まで
     public const MAX_PEOPLE = 10;
 
+    // D-266：表示名に添える丸の色の数。同じリストの中で、この人数までは色が重ならない
+    public const MEMBER_COLORS = 6;
+
     // D-119：招待リンクの文字数（英数字）と、作ってから切れるまでの日数
     public const INVITE_TOKEN_LENGTH = 32;
 

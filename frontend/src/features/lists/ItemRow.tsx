@@ -21,8 +21,8 @@ import { trimLikeLaravel } from "@/features/auth/validation";
 import { RESERVED_GROUP_NAME } from "@/features/grouping/validation";
 import type { PackingListItem } from "@/types/api";
 import { ItemNameField } from "./ItemNameField";
+import { MemberInitial } from "./MemberInitial";
 import { MemoField } from "./MemoField";
-import { RepeatBadge } from "./RepeatBadge";
 import { SaveFailedNotice } from "./SaveFailedNotice";
 import { SwipeDeleteRow, swipeActionsOf } from "./SwipeDeleteRow";
 import {
@@ -43,18 +43,15 @@ import {
 export const ITEM_NAME_FIELD =
   "field min-h-9 min-w-0 flex-1 px-2 py-[4.5px] large:min-h-10 large:text-lg xlarge:text-xl";
 
-// D-141：メモがある行・編集中の行は、チェック欄・前回の日付・チェックした人を、名前の1行目の高さ（「…」と同じ
+// D-141：メモがある行・編集中の行は、チェック欄・前回の日付を、名前の1行目の高さ（「…」と同じ
 // 高さ。文字の大きさが小と中は44px、大は60px）の中で上下の中央に置き、名前の1行目にそろえる
 export const FIRST_LINE =
   "flex shrink-0 items-center h-11 large:h-13 xlarge:h-15";
 
 type Props = {
   item: PackingListItem;
-  // D-122・D-244：繰り返し利用の項目に出す前回のチェック（「今日」「2日前」）。出さないときは null
+  // D-122・D-244・D-264：前回のチェック（「今日」「2日前」）。一度でもチェックした項目に出す。出さないときは null
   lastChecked?: string | null;
-  // D-243：項目ごとに繰り返し利用を切り替える。渡さなければ、行に切り替えと印を出さない
-  onToggleRepeat?: (item: PackingListItem) => void;
-  savingRepeat: boolean;
   // D-150：まだ保存できていない名前・メモの編集（保存中・失敗した）。行には書いた内容を出す
   unsavedEdit?: UnsavedEdit;
   // D-150：削除に失敗した理由。行は元の位置に戻っていて、その行の下に出す
@@ -99,8 +96,6 @@ export function itemCheckboxId(itemId: number): string {
 export function ItemRow({
   item,
   lastChecked = null,
-  onToggleRepeat,
-  savingRepeat,
   unsavedEdit,
   deleteError = null,
   onToggleCheck,
@@ -153,23 +148,18 @@ export function ItemRow({
   const lastCheckedId = useId();
   const personId = useId();
   // D-130：共同編集のリストで、チェックした人の表示名を出す（自分の分も出す）。
-  // 外した持ち物には出さないが、繰り返し利用の項目では「前回」の日付と一緒に、前回チェックした人を残す。
   // D-223（利用者が案から選んだ）：チェックしていない持ち物には、最後に追加した人・名前かメモを変えた人を出す（自分の分も出す）。
-  // 「前回」の日付を出す持ち物は、日付と組の前回チェックした人だけにする（追加・変えた人と取り違えないため）
+  // D-266（利用者が案から選んだ）：前回チェックした人は行に出さず、チェックの履歴で見る（日付は全項目に出すので、
+  // 追加・変えた人と同じ所に意味の違う名前を混ぜない）
   const person = item.is_checked
     ? item.checked_by && {
-        name: item.checked_by.display_name,
+        member: item.checked_by,
         label: "チェックした人：",
       }
-    : lastChecked
-      ? item.checked_by && {
-          name: item.checked_by.display_name,
-          label: "前回チェックした人：",
-        }
-      : item.edited_by && {
-          name: item.edited_by.display_name,
-          label: "追加・変えた人：",
-        };
+    : item.edited_by && {
+        member: item.edited_by,
+        label: "追加・変えた人：",
+      };
   const [draft, setDraft] = useState(shown.name);
   // D-141：名前を押したときも、メモを押したときも、名前とメモの2つの欄を出してまとめて保存する
   const [memoDraft, setMemoDraft] = useState(shown.memo ?? "");
@@ -302,27 +292,8 @@ export function ItemRow({
   // SC-07-10：行の「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目を左スワイプのボタンに並べる。
   // backToMenu は「よく使う項目に保存」をキャンセルしたときに「…」を開き直す（D-189）。スワイプから開いたときは開き直さない
   function rowActions(backToMenu: () => void): RowMenuItem[] {
-    const repeatAction = item.is_repeating
-      ? "通常に戻す"
-      : "繰り返し利用にする";
     return [
-      ...(onToggleRepeat
-        ? [
-            {
-              key: "repeat",
-              label: repeatAction,
-              icon: item.is_repeating ? "repeat-off" : "repeat",
-              swipe: {
-                label: item.is_repeating ? "通常" : "繰り返し",
-                ariaLabel: `${shown.name}を${repeatAction}`,
-                tone: "deep",
-              },
-              disabled: savingRepeat || sortDisabled,
-              onSelect: () => onToggleRepeat(item),
-            } satisfies RowMenuItem,
-          ]
-        : []),
-      // D-249（利用者が案から選んだ）：前回のチェックがある繰り返し利用の項目だけ。PC の「…」から開けるようにし、
+      // D-249（利用者が案から選んだ）・D-264：前回のチェックがある項目だけ。PC の「…」から開けるようにし、
       // 指の端末では「3日前」を押して開くので、左スワイプのボタンには並べない（swipe なし）
       ...(onShowHistory && lastChecked
         ? [
@@ -432,7 +403,7 @@ export function ItemRow({
               aria-describedby={[
                 hasMemo && memoId,
                 lastChecked && lastCheckedId,
-                person && personId,
+                person && !editing && personId,
                 errorId,
               ]
                 .filter(Boolean)
@@ -532,15 +503,33 @@ export function ItemRow({
                   type="button"
                   id={memoId}
                   onClick={() => startEditing("memo")}
-                  className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word large:pb-3 xlarge:pb-4 xsmall:text-xs large:text-base xlarge:text-lg"
+                  className={`block w-full cursor-grab text-left text-sm whitespace-pre-wrap text-muted wrap-break-word xsmall:text-xs large:text-base xlarge:text-lg ${person ? "pb-1" : "pb-2.5 large:pb-3 xlarge:pb-4"}`}
                 >
                   <span className="sr-only">メモ：</span>
                   {shown.memo}
                 </button>
               )}
+              {person && (
+                // D-266（利用者が案から選んだ）：表示名は名前（メモがあればその下）の下に小さく出す。名前の幅を狭めず、
+                // 頭文字を入れた人ごとの色の丸を添えて、メモと見分け、誰の項目かを色でも追えるようにする。
+                // 長い名前は1行で「…」と省く（全体は title で見られる）。
+                // メモがない行は今までどおり上下の中央にそろえ、1行の名前なら行の高さを変えない
+                <span
+                  id={personId}
+                  title={person.member.display_name}
+                  className={`flex min-w-0 items-center gap-1.5 text-xs text-muted large:text-sm xlarge:text-base ${hasMemo ? "pb-2.5 large:pb-3 xlarge:pb-4" : ""}`}
+                >
+                  <MemberInitial
+                    member={person.member}
+                    className="size-4.5 text-[0.6875rem] large:size-5 large:text-xs xlarge:size-5.5 xlarge:text-[0.8125rem]"
+                  />
+                  <span className="sr-only">{person.label}</span>
+                  <span className="truncate">{person.member.display_name}</span>
+                </span>
+              )}
             </div>
           )}
-          {/* D-122・D-244：繰り返し利用の項目は、名前の右に前回のチェック（「今日」「2日前」）を小さく出す。
+          {/* D-122・D-244・D-264：名前の右に前回のチェック（「今日」「2日前」）を小さく出す。
                 名前を入力している間は、入力欄を広く使うので出さない。
                 サーバーとブラウザで日付の境目がずれても、ブラウザの表示を使う */}
           {lastChecked && !editing && (
@@ -569,28 +558,6 @@ export function ItemRow({
                   <span suppressHydrationWarning>{lastChecked}</span>
                 </span>
               )}
-            </span>
-          )}
-
-          {/* D-130・D-223：チェックした人・追加・変えた人の表示名。持ち物名の幅を優先し、長い名前は「…」で省く（全体は title で見られる）。
-                スマホ・PC で同じ出し方。名前を入力している間は出さない */}
-          {person && !editing && (
-            <span className={`${firstLine} min-w-0`}>
-              <span
-                id={personId}
-                title={person.name}
-                className="max-w-20 min-w-0 truncate text-xs text-muted large:max-w-24 large:text-sm xlarge:max-w-28 xlarge:text-base"
-              >
-                <span className="sr-only">{person.label}</span>
-                {person.name}
-              </span>
-            </span>
-          )}
-
-          {/* D-244（利用者の指示）：くり返しの印は行の右端に置く。前回のチェックや表示名の有無・長さが違っても、印が縦にそろう */}
-          {onToggleRepeat && item.is_repeating && !editing && (
-            <span className={firstLine}>
-              <RepeatBadge />
             </span>
           )}
 

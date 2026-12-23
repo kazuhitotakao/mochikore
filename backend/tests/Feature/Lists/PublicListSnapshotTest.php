@@ -95,7 +95,7 @@ class PublicListSnapshotTest extends ListApiTestCase
         $this->assertSame(['id', 'public_list_id', 'group_id', 'name', 'memo', 'sort_order', 'is_repeating'], array_keys(PublicListItem::firstOrFail()->getAttributes()));
         $this->assertSame(['タオル', '着替え'], $this->publicItemNames());
         foreach ($this->getJson("/api/public/lists/{$this->publicId($this->list)}")->json('data.items') as $item) {
-            $this->assertSame(['id', 'name', 'memo', 'group_id', 'sort_order', 'is_repeating'], array_keys($item));
+            $this->assertSame(['id', 'name', 'memo', 'group_id', 'sort_order'], array_keys($item));
         }
         $this->assertArrayNotHasKey('is_checked', $this->getJson("/api/public/lists/{$this->publicId($this->list)}")->json('data.groups.0'));
     }

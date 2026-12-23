@@ -20,7 +20,7 @@ class SavedGroupItem extends Model
     {
         return [
             'sort_order' => 'integer',
-            'is_repeating' => 'boolean',
+            // D-264：is_repeating（やめた「繰り返し利用」の設定）は、将来「いつもの買い物」で引き継げるよう列だけ残し、読み書きしない
         ];
     }
 }

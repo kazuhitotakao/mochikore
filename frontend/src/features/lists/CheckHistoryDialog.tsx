@@ -10,6 +10,7 @@ import type { ItemCheck } from "@/types/api";
 import { waitForItemSaves } from "./itemSaveQueue";
 import { checkHistoryDateLabel } from "./lastChecked";
 import { PreviewError, PreviewLoading } from "./ListPreviewDialog";
+import { MemberInitial } from "./MemberInitial";
 
 // 読み終わるまでダイアログを見せずに待つ長さ。本番の読み込み（約0.2〜0.3秒）が収まり、待たせすぎない長さ
 const HIDDEN_WAIT_MS = 500;
@@ -23,7 +24,7 @@ type Props = {
 };
 
 /**
- * SC-07-28・D-249（利用者が案から選んだ）：繰り返し利用の項目のチェックの履歴。新しい順に10件まで、日付と曜日だけを出す。
+ * SC-07-28・D-249（利用者が案から選んだ）・D-264：項目のチェックの履歴。新しい順に10件まで、日付と曜日だけを出す。
  * 共同編集のリストでは、チェックした人の表示名も出す（D-130）。見るだけで、ここからは直さない。
  * Esc・外枠・「閉じる」で閉じる（02_画面配置 共通5）。開いたときだけ置き、閉じたら親が外す
  */
@@ -113,10 +114,17 @@ export function CheckHistoryDialog({
                 {check.checked_by && (
                   <span
                     title={check.checked_by.display_name}
-                    className="ml-auto min-w-0 truncate text-sm text-muted"
+                    className="ml-auto flex min-w-0 items-center gap-1.5 text-sm text-muted"
                   >
+                    {/* D-266：項目の行と同じ頭文字の丸と色で、誰のチェックかを見分ける */}
+                    <MemberInitial
+                      member={check.checked_by}
+                      className="size-5 text-xs"
+                    />
                     <span className="sr-only">チェックした人：</span>
-                    {check.checked_by.display_name}
+                    <span className="truncate">
+                      {check.checked_by.display_name}
+                    </span>
                   </span>
                 )}
               </li>

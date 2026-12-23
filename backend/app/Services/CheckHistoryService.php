@@ -8,21 +8,21 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
 /**
- * D-249（利用者が案から選んだ）：繰り返し利用の項目のチェックの履歴。
+ * D-249（利用者が案から選んだ）：項目のチェックの履歴。D-264 で繰り返し利用の設定をやめ、すべての項目で記録する。
  * チェックを付けたとき（API-11・37）に記録し、項目ごとに新しい順で PackingListItemCheck::MAX_PER_ITEM 件まで残す。
  * 親リストをロックしたトランザクションの中で呼ぶ（同じ項目のチェックが同時に届いても混ざらない）。
  */
 class CheckHistoryService
 {
     /**
-     * 今チェックを付けた繰り返し利用の項目を記録する。1つ前のチェック（previous_checked_at）がまだ履歴になければ、
-     * 先にそれも残す（記録を始める前・繰り返し利用にする前のチェックを、次のチェックで失わないため、D-242）。
+     * 今チェックを付けた項目を記録する。1つ前のチェック（previous_checked_at）がまだ履歴になければ、
+     * 先にそれも残す（記録を始める前のチェックを、次のチェックで失わないため、D-242・D-264）。
      *
      * @param  iterable<PackingListItem>  $items  last_checked_at・previous_checked_at を付けた後の値にした項目
      */
     public function record(iterable $items, int $userId): void
     {
-        $items = collect($items)->filter(fn (PackingListItem $item) => $item->is_repeating && $item->last_checked_at !== null)->values();
+        $items = collect($items)->filter(fn (PackingListItem $item) => $item->last_checked_at !== null)->values();
         if ($items->isEmpty()) {
             return;
         }
@@ -54,8 +54,8 @@ class CheckHistoryService
     }
 
     /**
-     * API-91：新しい順の履歴。最後のチェック（last_checked_at）が履歴にないとき（記録を始める前・繰り返し利用にする前の
-     * チェック）は、それも1件として先頭に出す（D-242）。
+     * API-91：新しい順の履歴。最後のチェック（last_checked_at）が履歴にないとき（記録を始める前のチェック、
+     * 貼り付けてチェック済みで足したとき）は、それも1件として先頭に出す（D-242・D-264）。
      *
      * @return Collection<int, PackingListItemCheck>
      */

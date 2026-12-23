@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\GroupCheckMode;
 use App\Http\Requests\IndexSavedGroupsRequest;
 use App\Http\Requests\StoreSavedGroupRequest;
 use App\Http\Resources\SavedGroupResource;
@@ -36,6 +35,7 @@ class SavedGroupController extends Controller
     /**
      * API-40 よく使うグループの保存（F-28）。新しく作ったら201、同じカテゴリーの同名があれば200で既存を返す（設定は新しいもので上書き、D-122）。
      * D-172：中の項目（items）を送ったときは、中の項目も新しい内容で上書きする。送らなければ変えない。
+     * D-264：旧画面が送る check_mode・repeating_item_indexes は受け取るが使わない（繰り返し利用の設定をやめた）。
      */
     public function store(StoreSavedGroupRequest $request, SavedGroupService $service): SavedGroupResource
     {
@@ -43,9 +43,7 @@ class SavedGroupController extends Controller
             $request->user(),
             $request->validated('name'),
             $request->validated('category_id'),
-            GroupCheckMode::from($request->validated('check_mode')),
             $request->validated('items'),
-            $request->validated('repeating_item_indexes', []),
         );
 
         return new SavedGroupResource($savedGroup->load(['category', 'items']));

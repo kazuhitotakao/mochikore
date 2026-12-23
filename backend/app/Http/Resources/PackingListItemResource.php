@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\PackingList;
 use App\Models\PackingListItem;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Collection;
@@ -14,10 +15,10 @@ use Illuminate\Support\Collection;
 class PackingListItemResource extends JsonResource
 {
     /**
-     * D-130・D-223：チェックした人・追加・変えた人として表示名を出してよい人（利用者のID → 表示名）。
+     * D-130・D-223：チェックした人・追加・変えた人として表示名を出してよい人（利用者のID → 表示名と色の番号）。
      * null なら checked_by・edited_by を返さない。
      *
-     * @var Collection<int, string>|null
+     * @var Collection<int, array{display_name: string, color: int}>|null
      */
     private ?Collection $memberNames = null;
 
@@ -36,22 +37,56 @@ class PackingListItemResource extends JsonResource
     /**
      * D-130・D-223：メンバーがいる共同編集のリストの、今の所有者とメンバーの表示名。個人用のリストでは空。
      * 抜けた人・外された人は入らないので、その人のチェック・追加・変更には表示名を返さない。
+     * D-266：表示名に添える丸の色の番号（color）も一緒に返す。
      *
-     * @return Collection<int, string>
+     * @return Collection<int, array{display_name: string, color: int}>
      */
     public static function memberNames(PackingList $list): Collection
     {
-        return $list->members_count > 0
-            ? collect([$list->user])->merge($list->members->pluck('user'))->pluck('display_name', 'id')
-            : collect();
+        if ($list->members_count === 0) {
+            return collect();
+        }
+
+        $people = collect([$list->user])->merge($list->members->pluck('user'));
+        $colors = self::memberColors($people->pluck('id'));
+
+        return $people->mapWithKeys(fn (User $user) => [
+            $user->id => ['display_name' => $user->display_name, 'color' => $colors[$user->id]],
+        ]);
     }
 
     /**
-     * D-130：最後にチェックを付けた人（last_checked_at と組）。外しても残し、繰り返し利用の「前回」に添える。
+     * D-266（利用者が案から選んだ）：人ごとの色の番号（0 から PackingList::MEMBER_COLORS - 1）。
+     * 色は人に付ける：利用者ごとに決まった番号から始め、同じリストの中で重なったら空いている次の番号へずらす。
+     * ずらす順番を利用者のIDの小さい順にそろえるので、同じ顔ぶれなら所有者が誰でも・どのリストでも同じ色になる
+     * （まとめ表示で並べても、同じ人が同じ色）。色の数より人が多いリストでは、あとの人から重なる。
+     * 番号だけを返し、利用者のIDは返さない（D-119）。
+     *
+     * @param  Collection<int, int>  $userIds
+     * @return array<int, int> 利用者のID → 色の番号
+     */
+    public static function memberColors(Collection $userIds): array
+    {
+        $colors = [];
+        $taken = [];
+        foreach ($userIds->sort() as $userId) {
+            $color = $userId % PackingList::MEMBER_COLORS;
+            while (count($taken) < PackingList::MEMBER_COLORS && isset($taken[$color])) {
+                $color = ($color + 1) % PackingList::MEMBER_COLORS;
+            }
+            $taken[$color] = true;
+            $colors[$userId] = $color;
+        }
+
+        return $colors;
+    }
+
+    /**
+     * D-130：最後にチェックを付けた人（last_checked_at と組）。外しても残す（チェック済みの行・チェックの履歴に出す、D-266）。
      * 利用者のIDは返さない（D-119）。
      *
-     * @param  Collection<int, string>  $names
-     * @return array{display_name: string}|null
+     * @param  Collection<int, array{display_name: string, color: int}>  $names
+     * @return array{display_name: string, color: int}|null
      */
     public static function checkedBy(PackingListItem $item, Collection $names): ?array
     {
@@ -62,8 +97,8 @@ class PackingListItemResource extends JsonResource
      * D-223：最後に追加した人・名前かメモを変えた人。チェックしていない持ち物の行に出す。
      * 利用者のIDは返さない（D-119）。
      *
-     * @param  Collection<int, string>  $names
-     * @return array{display_name: string}|null
+     * @param  Collection<int, array{display_name: string, color: int}>  $names
+     * @return array{display_name: string, color: int}|null
      */
     public static function editedBy(PackingListItem $item, Collection $names): ?array
     {
@@ -71,14 +106,15 @@ class PackingListItemResource extends JsonResource
     }
 
     /**
-     * @param  Collection<int, string>  $names
-     * @return array{display_name: string}|null
+     * 表示名を出してよい人（今の所有者・メンバー）なら、表示名と色の番号。それ以外は null。
+     * チェックの履歴（PackingListItemCheckResource）も同じ形で返す。
+     *
+     * @param  Collection<int, array{display_name: string, color: int}>  $names
+     * @return array{display_name: string, color: int}|null
      */
-    private static function nameOf(?int $userId, Collection $names): ?array
+    public static function nameOf(?int $userId, Collection $names): ?array
     {
-        return $userId !== null && $names->has($userId)
-            ? ['display_name' => $names->get($userId)]
-            : null;
+        return $userId !== null ? $names->get($userId) : null;
     }
 
     /**
@@ -94,10 +130,9 @@ class PackingListItemResource extends JsonResource
             'group_id' => $this->group_id,
             'sort_order' => $this->sort_order,
             'is_checked' => $this->is_checked,
-            'is_repeating' => (bool) $this->is_repeating,
             // D-250：非表示にした項目か（グループの非表示は groups の is_hidden）
             'is_hidden' => (bool) $this->is_hidden,
-            // D-122：最後にチェックを付けた日時（なければ null）。繰り返し利用の項目で「前回」として出す
+            // D-122・D-264：最後にチェックを付けた日時（なければ null）。すべての項目の行に「前回」として出す
             'last_checked_at' => $this->last_checked_at,
             'checked_by' => $this->when(
                 $this->memberNames !== null,

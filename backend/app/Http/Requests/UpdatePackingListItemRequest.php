@@ -34,6 +34,7 @@ class UpdatePackingListItemRequest extends FormRequest
             'memo' => ['bail', 'sometimes', 'nullable', 'string', 'max:200'],
             // V-09：JSON の true/false だけ。0/1・"true"・null は変換せずに拒否する
             'is_checked' => ['bail', 'sometimes', 'required', 'boolean:strict'],
+            // V-43・D-264：繰り返し利用の設定はやめた。旧画面が送っても断らないよう形だけ確かめ、値は使わない
             'is_repeating' => ['bail', 'sometimes', 'required', 'boolean:strict'],
             // V-44・D-250：非表示。JSON の true/false だけ
             'is_hidden' => ['bail', 'sometimes', 'required', 'boolean:strict'],

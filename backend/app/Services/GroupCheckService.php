@@ -34,7 +34,7 @@ class GroupCheckService
         DB::transaction(function () use ($user, $list) {
             // D-106：持ち物と空グループを別々のタイミングで解除しない。
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
-            // D-122・D-130：前回の日時と付けた人は残す（繰り返し利用の「前回」に出す）。
+            // D-122・D-130：前回の日時と付けた人は残す（行の「前回」とチェックの履歴に出す、D-264）。
             // D-236：ほかのメンバーの「自分だけ」のグループと中の項目は、この人の画面にないので外さない
             // D-245：全部外すのは次に使う準備なので、1件ずつ外した日時も消し、この後のチェックは新しく記録する
             $locked->items()->visibleTo($user)

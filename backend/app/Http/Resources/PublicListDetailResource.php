@@ -26,7 +26,7 @@ class PublicListDetailResource extends PublicListSummaryResource
                 'id' => $group->id,
                 'name' => $group->name,
                 'sort_order' => $group->sort_order,
-                // D-122：「繰り返し利用」の印を出すための設定だけを返す
+                // D-243・D-248：旧画面との互換用（いつも normal）
                 'check_mode' => $group->check_mode,
             ]),
             // 写しにはチェック状態・前回チェックした日・チェックした人を持たない（D-136）
@@ -37,7 +37,6 @@ class PublicListDetailResource extends PublicListSummaryResource
                 'memo' => $item->memo,
                 'group_id' => $item->group_id,
                 'sort_order' => $item->sort_order,
-                'is_repeating' => $item->is_repeating,
             ]),
         ];
     }

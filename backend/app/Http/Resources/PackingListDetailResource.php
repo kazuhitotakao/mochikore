@@ -60,11 +60,10 @@ class PackingListDetailResource extends JsonResource
                 'group_id' => $item->group_id,
                 'sort_order' => $item->sort_order,
                 'is_checked' => $item->is_checked,
-                'is_repeating' => $item->is_repeating,
                 // D-250：非表示にした項目か
                 'is_hidden' => $item->is_hidden,
                 'last_checked_at' => $item->last_checked_at,
-                // D-130：最後にチェックを付けた人。自分の分も返し、外しても残す（繰り返し利用の「前回」に添える）
+                // D-130：最後にチェックを付けた人。自分の分も返し、外しても残す（チェック済みの行・チェックの履歴に出す、D-266）
                 'checked_by' => PackingListItemResource::checkedBy($item, $names),
                 // D-223：最後に追加した人・名前かメモを変えた人。チェックしていない持ち物の行に出す（自分の分も返す）
                 'edited_by' => PackingListItemResource::editedBy($item, $names),

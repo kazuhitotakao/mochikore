@@ -36,14 +36,15 @@ class PackingListItemController extends Controller
     }
 
     /**
-     * API-11 項目の名前・メモ・チェック・繰り返し利用・非表示（D-250）の変更。送られた項目だけを変える（C-03）。
+     * API-11 項目の名前・メモ・チェック・非表示（D-250）の変更。送られた項目だけを変える（C-03）。
+     * D-264：繰り返し利用の設定はやめた。開いたままの旧画面が送る is_repeating は、エラーにせず受け取って使わない。
      */
     public function update(UpdatePackingListItemRequest $request, PackingListItem $item, PackingListItemService $service): PackingListItemResource
     {
         // D-43・D-119：持ち物が入っているリストの所有者・メンバーでなければ、存在しない持ち物と同じ404
         Gate::authorize('editContents', $item);
 
-        $item = $service->update($request->user(), $item, $request->validated());
+        $item = $service->update($request->user(), $item, $request->safe()->except('is_repeating'));
         // D-236：自分だけの項目を切り替えても、共有リストが変わったという合図を出さない。
         if ($item->isPrivate()) {
             request()->attributes->set(NotifyListChange::PRIVATE_CHANGE, true);

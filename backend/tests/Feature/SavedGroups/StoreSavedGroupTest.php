@@ -66,18 +66,20 @@ class StoreSavedGroupTest extends ListApiTestCase
         $this->assertSame(1, SavedGroup::count());
     }
 
-    public function test_同じ名前の項目も保存順の位置で繰り返し利用を覚える(): void
+    public function test_旧画面の繰り返し利用の項目は受け取るが、覚えずに返さない(): void
     {
+        // D-264：繰り返し利用の設定はやめた。形の違うものは今までどおり断る（V-21・D-243）
         $body = ['name' => '買い物', 'category_id' => $this->categoryId('買い物'), 'items' => ['牛乳', '牛乳']];
 
         $this->save($body + ['repeating_item_indexes' => [1]])->assertCreated()
-            ->assertJsonPath('data.repeating_item_indexes', [1]);
+            ->assertJsonMissingPath('data.repeating_item_indexes');
 
         foreach ([[2], [1, 1], ['1'], [null]] as $invalid) {
             $this->save($body + ['repeating_item_indexes' => $invalid])->assertUnprocessable();
         }
+        $this->assertDatabaseMissing('saved_group_items', ['is_repeating' => true]);
         $this->actingAsUser($this->user)->getJson('/api/saved-groups')->assertOk()
-            ->assertJsonPath('data.0.repeating_item_indexes', [1]);
+            ->assertJsonMissingPath('data.0.repeating_item_indexes');
     }
 
     public function test_repeatを送っても、候補はnormalで覚える(): void
@@ -254,7 +256,7 @@ class StoreSavedGroupTest extends ListApiTestCase
 
     public function test_同じ名前を保存し直すと、中の項目も新しい内容で上書きする(): void
     {
-        // D-172：確認なしで上書きする。D-248：repeat を送ると、中の項目をすべて繰り返し利用で覚える
+        // D-172：確認なしで上書きする。D-264：旧画面が repeat を送っても、中の項目を繰り返し利用で覚えない
         $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
         $existing->items()->createMany([['name' => '石けん', 'sort_order' => 0], ['name' => 'タオル', 'sort_order' => 1]]);
 
@@ -263,9 +265,10 @@ class StoreSavedGroupTest extends ListApiTestCase
             ->assertJsonPath('data.id', $existing->id)
             ->assertJsonPath('data.check_mode', 'normal')
             ->assertJsonPath('data.items', ['歯ブラシ', '歯みがき粉'])
-            ->assertJsonPath('data.repeating_item_indexes', [0, 1]);
+            ->assertJsonMissingPath('data.repeating_item_indexes');
 
         $this->assertSame(1, SavedGroup::count());
+        $this->assertDatabaseMissing('saved_group_items', ['is_repeating' => true]);
         $this->assertSame(['歯ブラシ', '歯みがき粉'], $this->itemNames($existing));
     }
 
@@ -295,9 +298,9 @@ class StoreSavedGroupTest extends ListApiTestCase
         $this->assertSame(['石けん', 'タオル'], $this->itemNames($existing));
     }
 
-    public function test_中の項目を送らずにrepeatを送ると、覚えている項目を繰り返し利用にする(): void
+    public function test_中の項目を送らずにrepeatを送っても、覚えている項目を変えない(): void
     {
-        // D-248：旧画面のグループ整理（SC-09）からの保存。項目の名前と順番は変えない
+        // D-248・D-264：旧画面のグループ整理（SC-09）からの保存。項目の名前・順番・設定は変えない
         $existing = SavedGroup::factory()->for($this->user)->create(['name' => '洗面用具', 'category_id' => $this->categoryId('旅行・お泊まり')]);
         $existing->items()->createMany([['name' => '石けん', 'sort_order' => 0], ['name' => 'タオル', 'sort_order' => 1]]);
 
@@ -305,9 +308,10 @@ class StoreSavedGroupTest extends ListApiTestCase
             ->assertOk()
             ->assertJsonPath('data.check_mode', 'normal')
             ->assertJsonPath('data.items', ['石けん', 'タオル'])
-            ->assertJsonPath('data.repeating_item_indexes', [0, 1]);
+            ->assertJsonMissingPath('data.repeating_item_indexes');
 
         $this->assertSame(['石けん', 'タオル'], $this->itemNames($existing));
+        $this->assertDatabaseMissing('saved_group_items', ['is_repeating' => true]);
         $this->assertSame(GroupCheckMode::Normal, $existing->fresh()->check_mode);
     }
 

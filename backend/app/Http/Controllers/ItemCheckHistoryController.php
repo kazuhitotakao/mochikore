@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Gate;
 class ItemCheckHistoryController extends Controller
 {
     /**
-     * API-91 繰り返し利用の項目のチェックの履歴（D-249）。新しい順に10件まで返す。SC-07・SC-20 の「チェックの履歴」で読む。
+     * API-91 項目のチェックの履歴（D-249・D-264）。新しい順に10件まで返す。SC-07・SC-20 の「チェックの履歴」で読む。
      */
     public function __invoke(PackingListItem $item, CheckHistoryService $service): AnonymousResourceCollection
     {

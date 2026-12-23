@@ -97,7 +97,6 @@ import { keepsCheckRecord, opensRecheckWindow } from "./checkRecord";
 import { enqueueItemSave } from "./itemSaveQueue";
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
-import { countNewlyRepeating } from "./newlyRepeating";
 import {
   moveItemToGroup,
   reorderVisibleGroups,
@@ -336,12 +335,6 @@ export function ListDetail({
   // D-250：状態は非表示の項目・グループも含む全部を持つ（allItems・allGroups）。並べ替えの保存（API-19・36）と
   // 開き直し用の控えだけが全部を使い、一覧・件数・操作は非表示を除いた items・groups を使う
   const [allItems, setItems] = useState(initial.items);
-  const [savingRepeatItems, setSavingRepeatItems] = useState<
-    ReadonlySet<number>
-  >(new Set());
-  const [savingRepeatGroup, setSavingRepeatGroup] = useState<number | null>(
-    null,
-  );
   // D-98：グループの順番は見出しを動かして変えるので、画面の状態として持つ
   const [allGroups, setGroups] = useState(initial.groups);
   // D-250（利用者が案から選んだ）：非表示の項目・グループは、この画面の一覧・件数・操作にないものとして扱い、
@@ -445,6 +438,8 @@ export function ListDetail({
   const [selectedGroupIds, setSelectedGroupIds] = useState<ReadonlySet<number>>(
     new Set(),
   );
+  // D-265：選ぶ表示の「チェック済みを選択」で、隠していたチェック済みを出したか。選ぶ表示を終えたら隠した状態に戻す
+  const [checkedShownForSelect, setCheckedShownForSelect] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
@@ -563,8 +558,6 @@ export function ListDetail({
       draggingGroup ||
       reordering ||
       groupChecking !== undefined ||
-      savingRepeatItems.size > 0 ||
-      savingRepeatGroup !== null ||
       bulkDeleting ||
       publication.sending,
     onSynced: applyRemoteList,
@@ -659,11 +652,7 @@ export function ListDetail({
   const draggingItem = items.find((item) => item.id === draggingItemId);
   // 「よく使うグループに保存」の対象。ほかのメンバーがグループを消したら、ダイアログも出さない
   const savingGroup = groups.find((group) => group.id === savingGroupId);
-  // 繰り返し利用の項目は四角で再表示できるようにし、まとめて削除する件数からは外す。
   const checkedItems = items.filter((item) => item.is_checked);
-  const checkedItemIds = checkedItems
-    .filter((item) => !item.is_repeating)
-    .map((item) => item.id);
   const sectionsWithItems = new Set(items.map((item) => item.group_id));
   const checkedEmptyGroups = groups.filter(
     (group) => group.is_checked && !sectionsWithItems.has(group.id),
@@ -1087,7 +1076,7 @@ export function ListDetail({
     setGroups((current) =>
       current.map((group) => ({ ...group, is_checked: false })),
     );
-    // D-122・D-130：前回の日付とチェックした人は残る（繰り返し利用の項目で「前回」と一緒に出す）
+    // D-122・D-130：前回の日付とチェックした人は残る（行の「前回」とチェックの履歴に出す、D-264）
     setItems((current) =>
       current.map((item) => ({ ...item, is_checked: false })),
     );
@@ -1541,86 +1530,6 @@ export function ListDetail({
     });
   }
 
-  function handleToggleItemRepeat(item: PackingListItem) {
-    if (
-      savingRepeatItems.has(item.id) ||
-      (savingRepeatGroup !== null && savingRepeatGroup === item.group_id)
-    )
-      return;
-    const before = Boolean(item.is_repeating);
-    const next = !before;
-    const showRepeat = (value: boolean) =>
-      setItems((current) =>
-        current.map((candidate) =>
-          candidate.id === item.id
-            ? { ...candidate, is_repeating: value }
-            : candidate,
-        ),
-      );
-
-    setGroupCheckError(null);
-    setSavingRepeatItems((current) => new Set(current).add(item.id));
-    showRepeat(next);
-    // D-146・D-194：チェックやグループの変更と同じ順に送り、失敗したら設定だけを戻す。
-    enqueueItemSave(list.id, async () => {
-      try {
-        await clientApi<PackingListItem>(`/items/${item.id}`, {
-          method: "PATCH",
-          body: { is_repeating: next },
-        });
-        setNotice(
-          next
-            ? `「${item.name}」を繰り返し利用にしました。`
-            : `「${item.name}」を通常に戻しました。`,
-        );
-      } catch (failure) {
-        showRepeat(before);
-        if (redirectIfAuthError(failure)) return;
-        if (isNotFound(failure)) router.refresh();
-        else setGroupCheckError(repeatErrorMessage(failure));
-      } finally {
-        setSavingRepeatItems((current) => {
-          const remaining = new Set(current);
-          remaining.delete(item.id);
-          return remaining;
-        });
-      }
-    });
-  }
-
-  function handleRepeatGroupItems(groupId: number) {
-    if (savingRepeatGroup !== null) return;
-    setSavingRepeatGroup(groupId);
-    setGroupCheckError(null);
-    enqueueItemSave(list.id, async () => {
-      try {
-        const result = await clientApi<{ item_ids: number[] }>(
-          `/groups/${groupId}/repeat-items`,
-          {
-            method: "POST",
-          },
-        );
-        const ids = new Set(result.item_ids);
-        // D-246（利用者が案から選んだ）：知らせる件数は、新しく繰り返し利用になった項目だけ
-        const changed = countNewlyRepeating(items, ids);
-        setItems((current) =>
-          current.map((item) =>
-            ids.has(item.id) ? { ...item, is_repeating: true } : item,
-          ),
-        );
-        if (changed > 0) {
-          setNotice(`${changed}件を繰り返し利用にしました。`);
-        }
-      } catch (failure) {
-        if (redirectIfAuthError(failure)) return;
-        if (isNotFound(failure)) router.refresh();
-        else setGroupCheckError(repeatErrorMessage(failure));
-      } finally {
-        setSavingRepeatGroup(null);
-      }
-    });
-  }
-
   // 共有の設定は、送る前に押し直したら最後の値だけを送る。
   const pendingPrivacy = useRef(
     new Map<number, { wanted: boolean; before: boolean }>(),
@@ -1760,17 +1669,8 @@ export function ListDetail({
             <ItemRow
               key={item.id}
               item={item}
-              lastChecked={
-                item.is_repeating
-                  ? lastChecked(item.last_checked_at, today)
-                  : null
-              }
-              onToggleRepeat={handleToggleItemRepeat}
-              savingRepeat={
-                savingRepeatItems.has(item.id) ||
-                (savingRepeatGroup !== null &&
-                  savingRepeatGroup === item.group_id)
-              }
+              // D-264：繰り返し利用の設定をやめ、一度でもチェックした項目に前回のチェックを出す
+              lastChecked={lastChecked(item.last_checked_at, today)}
               unsavedEdit={unsavedChanges.edits.get(item.id)}
               deleteError={unsavedChanges.deleteErrors.get(item.id) ?? null}
               onToggleCheck={handleToggleCheck}
@@ -2139,9 +2039,26 @@ export function ListDetail({
     setSelectPurpose(purpose);
     setSelectedItemIds(new Set());
     setSelectedGroupIds(new Set());
+    if (checkedShownForSelect) setShowChecked(false);
+    setCheckedShownForSelect(false);
     setBulkDeleteError(null);
     // D-105：「選んで削除」の間は左スワイプを使わない。戻ったときに「削除」を開いたまま残さない
     setSwipeOpenKey(null);
+  }
+
+  // D-265（利用者が決めた）：「チェック済みを削除」の代わりに、選ぶ表示でチェック済みの項目をまとめて選ぶ。
+  // 隠しているチェック済みも一覧に出し、消すもの・移すものを見て、残したい項目は押して外せるようにする。
+  // 非表示の項目（D-250）は items に入っていないので選ばない
+  function selectCheckedItems() {
+    if (!showChecked) {
+      setShowChecked(true);
+      setCheckedShownForSelect(true);
+    }
+    setSelectedItemIds((current) => {
+      const next = new Set(current);
+      for (const item of checkedItems) next.add(item.id);
+      return next;
+    });
   }
 
   function toggleInSet(
@@ -2418,12 +2335,6 @@ export function ListDetail({
             ),
           )
         }
-        onRepeatItems={
-          groupId !== null && groupItems.some((item) => !item.is_repeating)
-            ? () => handleRepeatGroupItems(groupId)
-            : undefined
-        }
-        repeatingItems={savingRepeatGroup !== null}
         // D-236：「自分だけ」のグループの鍵の印と、みんなで共有との切り替え
         isPrivate={isPrivateGroup(groupId)}
         canMakePrivate={canMakePrivate}
@@ -2581,9 +2492,28 @@ export function ListDetail({
   // D-125：分割表示では、上下それぞれの上に固定する。たたむと見出しだけになり、もう一方が残りの高さを使う。
   // D-135・D-153：文字の大きさに合わせる。小は高さ48px・文字16px、中（初め）は48px・18px、大は64px・24px
   // D-139（利用者の指示）：一覧の上に専用の行を作らず、リスト名の行の右端にチェック欄と同じ四角を置く。表示の切り替えで通信しない。
-  // 選ぶ表示（「選んで削除」など）の間は、選ぶ対象が変わらないよう出さない（D-100）
+  // 選ぶ表示（「選んで削除」など）の間は、選ぶ対象が変わらないよう出さない（D-100）。
+  // D-265：代わりに同じ場所へ「チェック済みを選択」を置く。チェック済みがないとき・全部選んでいるときは押せない
   function renderShowCheckedToggle(className: string) {
-    if (selecting || !hasCheckedToShow) return null;
+    if (selecting) {
+      if (checkedItems.length === 0) return null;
+      const allCheckedSelected = checkedItems.every(
+        (item) =>
+          selectedItemIds.has(item.id) ||
+          (item.group_id !== null && selectedGroupIds.has(item.group_id)),
+      );
+      return (
+        <button
+          type="button"
+          onClick={selectCheckedItems}
+          disabled={bulkDeleting || transfer !== null || allCheckedSelected}
+          className={`btn-outline btn-sm tap-target whitespace-nowrap ${className}`}
+        >
+          チェック済みを選択
+        </button>
+      );
+    }
+    if (!hasCheckedToShow) return null;
     return (
       <ShowCheckedToggle
         id={showCheckedSwitchId}
@@ -2787,10 +2717,6 @@ export function ListDetail({
                       showChecked={showChecked}
 
                       onChecksReset={handleChecksReset}
-                      checkedItemIds={checkedItemIds}
-                      onCheckedItemsDeleted={(itemIds, result) =>
-                        handleBulkDeleted(itemIds, [], result)
-                      }
                       // D-142：「項目を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
                       // D-250：非表示の項目・グループは見えている分ではないので消さずに残す
                       allItemIds={items.map((item) => item.id)}
@@ -2865,7 +2791,11 @@ export function ListDetail({
             {/* SC-07-2（利用者の指示）：リストをシンプルに見せるため、見出しはリスト名だけにする。
             持ち物の件数は出さない（D-95） */}
             <header className="flex flex-col gap-2">
-              <div className="flex items-start justify-between gap-3">
+              {/* D-265：選ぶ表示の「チェック済みを選択」はアイコンより幅を取るので、リスト名と並びきらないときは
+                次の行の右へ回し、リスト名を細い列にしない */}
+              <div
+                className={`flex items-start justify-between gap-3 ${selecting ? "flex-wrap gap-y-3" : ""}`}
+              >
                 <h1
                   id={pageHeadingId}
                   className="min-w-0 text-2xl font-medium wrap-break-word"
@@ -2874,7 +2804,9 @@ export function ListDetail({
                 </h1>
                 {/* D-139：リスト名の1行目の字面（行の真ん中より少し下）にそろえて1.5px下げ、押せる範囲（44px）は上下の余白に重ねる */}
                 {showCheckedToggle && (
-                  <div className="-my-1.5 flex shrink-0 translate-y-[1.5px]">
+                  <div
+                    className={`-my-1.5 flex shrink-0 translate-y-[1.5px] ${selecting ? "ml-auto" : ""}`}
+                  >
                     {showCheckedToggle}
                   </div>
                 )}
@@ -3349,15 +3281,6 @@ function hiddenErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
     return (
       error.errors.is_hidden?.[0] ?? error.errors._form?.[0] ?? error.message
-    );
-  }
-  return NETWORK_ERROR_MESSAGE;
-}
-
-function repeatErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.code === "validation_error") {
-    return (
-      error.errors.is_repeating?.[0] ?? error.errors._form?.[0] ?? error.message
     );
   }
   return NETWORK_ERROR_MESSAGE;

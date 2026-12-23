@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Lists;
 
+use App\Http\Resources\PackingListItemResource;
 use App\Models\Category;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
@@ -38,6 +39,20 @@ abstract class ListApiTestCase extends TestCase
     protected function actingAsUser(User $user): static
     {
         return $this->withToken(app(AuthService::class)->issueToken($user));
+    }
+
+    /**
+     * D-130・D-223・D-266：checked_by・edited_by の応答の形（表示名と色の番号）を、渡した順に返す。
+     * 色の番号は同じリストの人たちの中で決まるので、そのリストの所有者とメンバーをまとめて渡す。
+     * 番号の決まりそのものは MemberColorTest で確かめる。
+     *
+     * @return list<array{display_name: string, color: int}>
+     */
+    protected function memberNames(User ...$people): array
+    {
+        $colors = PackingListItemResource::memberColors(collect($people)->pluck('id'));
+
+        return array_map(fn (User $user) => ['display_name' => $user->display_name, 'color' => $colors[$user->id]], $people);
     }
 
     /**

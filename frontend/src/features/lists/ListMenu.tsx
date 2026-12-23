@@ -27,7 +27,6 @@ import type { InviteLink, ItemDeleteResult } from "@/types/api";
 import { CollaborativeBadge, InvitingBadge } from "./CollaborativeBadge";
 import { CollaborationDialog } from "./CollaborationDialog";
 import { bulkDeleteErrorMessage } from "./itemErrors";
-import { waitForItemSaves } from "./itemSaveQueue";
 import { tokyoDateLabel } from "./lastChecked";
 import { ShareLinkDialog } from "./ShareLinkDialog";
 import { TextExportDialog } from "./TextExportDialog";
@@ -46,9 +45,6 @@ type Props = {
   showChecked: boolean;
 
   onChecksReset: () => void;
-  // 非表示・たたんだグループの中も含む、チェック済みの持ち物（SC-07、利用者の指示）
-  checkedItemIds: number[];
-  onCheckedItemsDeleted: (itemIds: number[], result: ItemDeleteResult) => void;
   // D-142：「項目を全部削除」で消すもの。隠れたチェック済み・たたんだグループの中も含む全部の持ち物とグループ
   allItemIds: number[];
   allGroupIds: number[];
@@ -97,14 +93,13 @@ type Props = {
   canExportText: boolean;
 };
 
-type Confirming = "reset-checks" | "delete-checked" | "delete-all" | null;
+type Confirming = "reset-checks" | "delete-all" | null;
 
 // 確認で「キャンセル」を押した後・ダイアログを閉じた後や、メニューの中身を切り替えた後に、カーソルを移す「…」の項目
 type MenuItemKey =
   | "public"
   | "refresh-public"
   | "reset-checks"
-  | "delete-checked"
   | "delete-all"
   | "share-publish"
   | "share-back"
@@ -131,8 +126,6 @@ export function ListMenu({
   showChecked,
 
   onChecksReset,
-  checkedItemIds,
-  onCheckedItemsDeleted,
   allItemIds,
   allGroupIds,
   hiddenCount = 0,
@@ -176,16 +169,15 @@ export function ListMenu({
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // 確認を開いた後に別の通信が完了しても、確認した対象を勝手に増やさない（D-100、利用者の指示）。
-  const [checkedDeleteIds, setCheckedDeleteIds] = useState<number[]>([]);
-  // D-142：「項目を全部削除」も、確認を開いたときの持ち物とグループだけを消す
+  // D-142：「項目を全部削除」は、確認を開いたときの持ち物とグループだけを消す（確認を開いた後に別の通信が完了しても、
+  // 確認した対象を勝手に増やさない、D-100）
   const [allDeleteTarget, setAllDeleteTarget] = useState<{
     itemIds: number[];
     groupIds: number[];
   }>({ itemIds: [], groupIds: [] });
   // 「…」を開き直したときにカーソルを移す項目。描画に使わないので ref に置く
   const focusAfterReopen = useRef<MenuItemKey | null>(null);
-  const focusAfterCheckedDelete = useRef(false);
+  const focusAfterDelete = useRef(false);
   // SC-07-4・D-114：「リンクで共有」のダイアログを開いているか
   const [sharing, setSharing] = useState(false);
   // SC-07-4・D-119：「共同編集」のダイアログを開いているか
@@ -219,9 +211,8 @@ export function ListMenu({
   }, [menuOpen, menuPage]);
 
   useEffect(() => {
-    if (confirming !== null || sending || !focusAfterCheckedDelete.current)
-      return;
-    focusAfterCheckedDelete.current = false;
+    if (confirming !== null || sending || !focusAfterDelete.current) return;
+    focusAfterDelete.current = false;
     // 子の確認が閉じ、送信中の無効化も外れた後で「…」へ戻す（D-73）。キーボードで操作していたときだけ（D-189）
     focusMenuButton(menuContainer.current?.querySelector("button"));
   }, [confirming, sending]);
@@ -308,42 +299,6 @@ export function ListMenu({
     }
   }
 
-  // チェック済みも「選んで削除」と同じAPI-38で消す。グループは消さず、戻す候補にも入れない（D-100）。
-  async function handleDeleteChecked() {
-    if (
-      sending ||
-      saving ||
-      publication.sending ||
-      checkedDeleteIds.length === 0
-    )
-      return;
-    setSending(true);
-    setError(null);
-
-    try {
-      await waitForItemSaves(listId);
-      const result = await clientApi<ItemDeleteResult>(
-        `/lists/${listId}/items/bulk-delete`,
-        {
-          method: "POST",
-          body: {
-            item_ids: checkedDeleteIds,
-            group_ids: [],
-            checked_only: true,
-          },
-        },
-      );
-      onCheckedItemsDeleted(checkedDeleteIds, result);
-      focusAfterCheckedDelete.current = true;
-      setConfirming(null);
-    } catch (failure) {
-      if (handleMovingError(failure)) return;
-      setError(bulkDeleteErrorMessage(failure));
-    } finally {
-      setSending(false);
-    }
-  }
-
   // D-142（利用者の指示）：持ち物とグループを全部消して、空のリストにする。「選んで削除」と同じAPI-38で消し、
   // リスト名・説明文・公開・共同編集はそのまま（公開内容は写しなので変わらない、D-136）
   async function handleDeleteAll() {
@@ -364,7 +319,7 @@ export function ListMenu({
         { method: "POST", body: { item_ids: itemIds, group_ids: groupIds } },
       );
       onAllDeleted(itemIds, groupIds, result);
-      focusAfterCheckedDelete.current = true;
+      focusAfterDelete.current = true;
       setConfirming(null);
     } catch (failure) {
       if (handleMovingError(failure)) return;
@@ -667,25 +622,8 @@ export function ListMenu({
                     <MenuLabel icon="reset">チェックを全部外す</MenuLabel>
                   </button>
                 </li>
-                {/* SC-07-4（利用者の指示）：チェック済みが0件のときは出さない。項目が減り、メニューが短くなる */}
-                {checkedItemIds.length > 0 && (
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCheckedDeleteIds([...checkedItemIds]);
-                        openConfirm("delete-checked");
-                      }}
-                      disabled={saving || publication.sending}
-                      data-menu-item="delete-checked"
-                      className={`${MENU_ITEM} text-danger`}
-                    >
-                      <MenuLabel icon="trash" danger>
-                        チェック済みを削除（{checkedItemIds.length}件）
-                      </MenuLabel>
-                    </button>
-                  </li>
-                )}
+                {/* D-265（利用者が決めた）：「チェック済みを削除」はなくした。チェックの履歴を消さないよう、消すものを
+                    「選んで削除」の一覧で確かめてから消す（選ぶ画面の「チェック済みを選択」でまとめて選べる） */}
                 <li>
                   <button
                     type="button"
@@ -741,24 +679,6 @@ export function ListMenu({
         onCancel={() => {
           setConfirming(null);
           reopenMenu("reset-checks");
-        }}
-      />
-
-      {/* SC-07（利用者の指示）：非表示も含むチェック済みの件数と、元に戻せないことを伝える（D-95・D-100）。 */}
-      <ConfirmDialog
-        open={confirming === "delete-checked"}
-        title="チェック済み項目の削除"
-        message={`チェック済みの項目（${checkedDeleteIds.length}件）を削除しますか？`}
-        caution="※ 削除すると元に戻せません。"
-        confirmLabel="削除する"
-        cancelLabel="キャンセル"
-        busy={sending}
-        destructive
-        error={error}
-        onConfirm={() => void handleDeleteChecked()}
-        onCancel={() => {
-          setConfirming(null);
-          reopenMenu("delete-checked");
         }}
       />
 
