@@ -11,10 +11,10 @@ use Illuminate\Support\Facades\DB;
 
 class DailyCleanupService
 {
-    public function __construct(private CollaborationService $collaboration) {}
+    public function __construct(private CollaborationService $collaboration, private TagService $tags) {}
 
     /**
-     * @return array{users: int, lists: int, members: int, items: int, tokens: int}
+     * @return array{users: int, lists: int, members: int, items: int, tokens: int, tags: int}
      */
     public function run(): array
     {
@@ -30,6 +30,8 @@ class DailyCleanupService
             'members' => $this->collaboration->purgeLeft($trashCutoff),
             'items' => $this->deleteTrashedItems($now->copy()->subDays(PackingListItem::TRASH_RETENTION_DAYS)),
             'tokens' => $this->deleteExpiredTokens($now),
+            // D-82：だれも使わなくなった利用者のタグ。公開リストを消した後に数えるので、最後に回す
+            'tags' => $this->tags->deleteUnused(),
         ];
     }
 

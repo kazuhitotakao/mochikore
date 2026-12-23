@@ -46,6 +46,8 @@ class ShowPublicPackingListTest extends ListApiTestCase
                 // D-203：数と、見ている人の状態（ログインしていなければ false）
                 'likes_count' => 0,
                 'copies_count' => 0,
+                // D-82：タグを付けていなければ空
+                'tags' => [],
                 'is_liked' => false,
                 'is_owner' => false,
                 'groups' => [

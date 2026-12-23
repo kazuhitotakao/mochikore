@@ -31,6 +31,8 @@ class PublicListSummaryResource extends JsonResource
             // D-203：いいねとコピーした人の数（withReactionCounts で読む）。誰がしたかは返さない
             'likes_count' => $this->likes_count,
             'copies_count' => $this->copies_count,
+            // D-82：付けたタグの名前を、選んだ順に（最初に登録された書き方）
+            'tags' => $this->tags->pluck('name'),
         ];
     }
 }

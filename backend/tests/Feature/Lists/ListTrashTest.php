@@ -417,7 +417,7 @@ class ListTrashTest extends ListApiTestCase
         $recentMember->forceFill(['deleted_at' => now()->subMinutes(PackingList::TRASH_GRACE_MINUTES)->addSecond()])->save();
 
         $this->artisan('maintenance:cleanup')
-            ->expectsOutput('未認証アカウント0件、削除したリスト1件、抜けたメンバー1件、削除済みの持ち物0件、期限切れのログイン情報0件を削除しました。')
+            ->expectsOutput('未認証アカウント0件、削除したリスト1件、抜けたメンバー1件、削除済みの持ち物0件、期限切れのログイン情報0件、使われなくなったタグ0件を削除しました。')
             ->assertSuccessful();
 
         $this->assertModelMissing($old);

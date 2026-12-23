@@ -15,9 +15,14 @@ use Illuminate\Support\Facades\DB;
  */
 class PublicListService
 {
-    public function publish(User $user, PackingList $list, bool $showDisplayName = false): PublicList
+    public function __construct(private TagService $tags) {}
+
+    /**
+     * @param  list<string>  $tags  D-82：付けるタグ（任意、5個まで）。送り直しで今ある公開内容を返すときは変えない
+     */
+    public function publish(User $user, PackingList $list, bool $showDisplayName = false, array $tags = []): PublicList
     {
-        return DB::transaction(function () use ($user, $list, $showDisplayName) {
+        return DB::transaction(function () use ($user, $list, $showDisplayName, $tags) {
             // 退会と順番をそろえ、処理の途中で公開内容が増えないようにする（D-196）。
             User::query()->lockForUpdate()->findOrFail($user->id);
             $locked = PackingList::query()->lockForUpdate()->findOrFail($list->id);
@@ -36,7 +41,10 @@ class PublicListService
                 throw new ApiException(ApiErrorCode::PublicListLimitReached, '公開リストは100件までです。「自分の公開リスト」で削除してから公開してください。');
             }
 
-            return $this->writeSnapshot($locked, now(), $showDisplayName);
+            $public = $this->writeSnapshot($locked, now(), $showDisplayName);
+            $this->tags->sync($public, $tags);
+
+            return $public;
         }, 3);
     }
 
@@ -117,6 +125,24 @@ class PublicListService
             $locked = PublicList::listed()->lockForUpdate()->findOrFail($publicList->id);
             abort_unless($locked->user_id === $user->id, 404);
             $locked->update(['show_display_name' => $showDisplayName]);
+
+            return $locked;
+        }, 3);
+    }
+
+    /**
+     * D-82：公開した後に、本人がタグを置き換える（API-96）。公開ID・公開日時・公開内容は変えない。
+     * 表示名の切り替え（API-83）と同じく、元のリストを削除した後でも変えられる。
+     *
+     * @param  list<string>  $tags
+     */
+    public function updateTags(User $user, PublicList $publicList, array $tags): PublicList
+    {
+        return DB::transaction(function () use ($user, $publicList, $tags) {
+            User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked = PublicList::listed()->lockForUpdate()->findOrFail($publicList->id);
+            abort_unless($locked->user_id === $user->id, 404);
+            $this->tags->sync($locked, $tags);
 
             return $locked;
         }, 3);

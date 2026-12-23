@@ -38,5 +38,8 @@ class CategorySeeder extends Seeder
                 ['example' => $category['example'], 'sort_order' => $index + 1],
             );
         }
+
+        // D-82：本番は公開のたびにこの Seeder だけを流すので、初期タグもここから入れる（カテゴリーとの関連に id が要る）
+        $this->call(TagSeeder::class);
     }
 }

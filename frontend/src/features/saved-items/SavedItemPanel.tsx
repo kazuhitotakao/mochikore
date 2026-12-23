@@ -361,10 +361,11 @@ export function SavedItemPanel({
       }}
       // 利用者の指示：スマホ幅（640px未満）は親指で選びやすいよう画面の下から出し、
       // 640px以上はほかのダイアログと同じく中央に出す（640pxはSC-09の2列と同じ境目、D-73）
-      className="mx-auto mt-auto mb-0 w-full max-w-[640px] rounded-t-3xl bg-background p-0 text-foreground backdrop:bg-overlay/50 sm:my-auto sm:max-w-lg sm:rounded-2xl"
+      className="mx-auto mt-auto mb-0 max-h-[calc(100dvh-2rem)] w-full max-w-[640px] rounded-t-3xl bg-background p-0 text-foreground backdrop:bg-overlay/50 sm:my-auto sm:max-w-lg sm:rounded-2xl short:overflow-y-auto short:overscroll-contain"
     >
-      {/* D-73（利用者の指示）：候補の件数や応答待ち・タブの切り替えで、パネルと下の操作が上下に動かないようにする。 */}
-      <div className="flex h-[min(80dvh,32rem)] flex-col gap-4 px-5 py-5">
+      {/* D-73（利用者の指示）：候補の件数や応答待ち・タブの切り替えで、パネルと下の操作が上下に動かないようにする。
+          低い画面（short:、スマホの横向きなど）は候補の場所がなくなるので、高さを決めずにダイアログ全体を動かす（利用者の指示） */}
+      <div className="flex h-[min(80dvh,32rem)] flex-col gap-4 px-5 py-5 short:h-auto">
         {/* SC-08-2：閉じても追加しない */}
         <div className="flex shrink-0 items-center justify-between gap-3">
           <h2 id="saved-item-panel-heading" className="text-lg font-bold">
@@ -447,7 +448,9 @@ export function SavedItemPanel({
           aria-labelledby={`${tabsId}-${tab}`}
           aria-busy={current === null}
           className={
-            categoryPickerOpen ? "hidden" : "min-h-0 flex-1 overflow-y-auto"
+            categoryPickerOpen
+              ? "hidden"
+              : "min-h-0 flex-1 overflow-y-auto short:flex-none short:overflow-visible"
           }
         >
           {current === null ? (
@@ -523,7 +526,7 @@ export function SavedItemPanel({
           )}
         </div>
 
-        {/* SC-08-6：選択件数（項目とグループの合計）と「追加」。1件以上選ぶと押せる */}
+        {/* SC-08-6：選択件数（項目とグループの合計）と「追加」。1件以上選ぶと押せる（低い画面では候補の後ろに置き、ダイアログを動かして押す） */}
         <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-3">
           {addError && (
             <p role="alert" className="text-sm text-danger">

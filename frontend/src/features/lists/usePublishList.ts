@@ -7,6 +7,7 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { PublishedListSummary } from "@/types/api";
 import { waitForItemSaves } from "./itemSaveQueue";
+import { firstTagError } from "./tags";
 import { waitForItemAdds } from "./unsavedItems";
 import { forgetPublishedSearch } from "./useOwnListSearch";
 
@@ -14,6 +15,8 @@ type PublicationAction = "publish" | "refresh";
 
 type Options = {
   listId: number;
+  // D-82：「タグを選択」のおすすめを数えるカテゴリー（このリストのカテゴリー）
+  categoryId: number;
   blocked: boolean;
   onPublished: (
     list: PublishedListSummary & { content_updated_at?: string },
@@ -25,6 +28,7 @@ type Options = {
 // D-196：公開に失敗したときは、確認の中で理由を読み直せるようにする。
 export function usePublishList({
   listId,
+  categoryId,
   blocked,
   onPublished,
   onModerated,
@@ -36,6 +40,8 @@ export function usePublishList({
   const [sending, setSending] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [showDisplayName, setShowDisplayName] = useState(false);
+  // D-82：一般公開の確認で選んだタグ。「公開する」を押したときに一緒に保存する
+  const [tags, setTags] = useState<string[]>([]);
 
   async function confirmPublish() {
     if (!confirming || blocked || inFlight.current) return;
@@ -50,8 +56,11 @@ export function usePublishList({
       >(`/lists/${listId}/public-content`, {
         method: confirming === "refresh" ? "PUT" : "POST",
         body:
-          confirming === "publish" && showDisplayName
-            ? { show_display_name: true }
+          confirming === "publish" && (showDisplayName || tags.length > 0)
+            ? {
+                ...(showDisplayName ? { show_display_name: true } : {}),
+                ...(tags.length > 0 ? { tags } : {}),
+              }
             : undefined,
       });
       if (confirming === "publish") forgetPublishedSearch();
@@ -71,7 +80,7 @@ export function usePublishList({
       }
       setDialogError(
         failure instanceof ApiError && failure.status < 500
-          ? failure.message
+          ? (firstTagError(failure.errors) ?? failure.message)
           : NETWORK_ERROR_MESSAGE,
       );
     } finally {
@@ -86,10 +95,14 @@ export function usePublishList({
     dialogError,
     showDisplayName,
     setShowDisplayName,
+    categoryId,
+    tags,
+    setTags,
     requestPublish: (action: PublicationAction = "publish") => {
       if (blocked || inFlight.current) return;
       setDialogError(null);
       setShowDisplayName(false);
+      setTags([]);
       setConfirming(action);
     },
     confirmPublish: () => void confirmPublish(),
