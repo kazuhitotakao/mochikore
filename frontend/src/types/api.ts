@@ -104,8 +104,15 @@ export type PublicReactionCounts = {
   copies_count: number;
 };
 
+// D-82：公開リストに付けたタグの名前（選んだ順）。API-14〜16・73・81・83・96 で返す。限定公開のリンクにはない
+export type PublicListTags = {
+  tags: string[];
+};
+
 // API-15 の1件（公開リスト一覧 SC-10 のカード）
-export type PublicListCard = PublicPackingListSummary & PublicReactionCounts;
+export type PublicListCard = PublicPackingListSummary &
+  PublicReactionCounts &
+  PublicListTags;
 
 // API-81・83 の1件（自分の公開リスト SC-21）
 export type PublishedListSummary = PublicListCard & {
@@ -140,7 +147,21 @@ export type PublicListIndex = PaginatedResponse<PublicListCard> & {
   meta: {
     sort: "newest" | "most_copied";
     category_counts: { category_id: number; lists_count: number }[] | null;
+    // D-82：「タグで探す」に出すおすすめのタグ（使われているタグだけ、8件まで）。カテゴリーを選んでいればその中で数える
+    suggested_tags: string[];
   };
+};
+
+// API-94：「タグを選択」の画面のおすすめ。カテゴリー関連は20件まで、共通タグは件数で切らない（D-82。利用者の指示で8件の上限をやめた）
+export type TagSuggestions = {
+  category: string[];
+  common: string[];
+};
+
+// API-95：入力したときの候補（10件まで）と、同じタグが候補にあるか（ないときだけ「＋ 追加」を出す、D-82）
+export type TagSearchResult = {
+  tags: string[];
+  exact_match: boolean;
 };
 
 // リスト本体。API-06・08 の応答（D-67）
@@ -209,9 +230,13 @@ export type MemberName = {
 };
 
 // API-16：チェック状態と前回チェックした日を型にも含めず、公開画面から編集操作へ渡さない。
-// いいね・コピーした人の数と、見ている人がいいねしているか・公開した本人かは API-16 だけが返す（API-48 にはない、D-203）
+// いいね・コピーした人の数と、見ている人がいいねしているか・公開した本人かは API-16 だけが返す（API-48 にはない、D-203）。
+// タグも API-16 だけ（D-82）
 export type PublicPackingListDetail = PublicPackingListSummary &
-  Partial<PublicReactionCounts & { is_liked: boolean; is_owner: boolean }> & {
+  Partial<
+    PublicReactionCounts &
+      PublicListTags & { is_liked: boolean; is_owner: boolean }
+  > & {
     groups: Omit<PackingListGroup, "is_private" | "is_hidden">[];
     items: Omit<
       PackingListItem,

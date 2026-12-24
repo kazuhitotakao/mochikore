@@ -47,6 +47,10 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "PUT", path: /^\/lists\/\d+\/public-content$/ },
   { method: "GET", path: /^\/me\/public-lists$/ },
   { method: "PATCH", path: /^\/me\/public-lists\/\d+\/display-name$/ },
+  // API-94〜96・D-82：公開リストのタグ（おすすめ・入力の候補・公開した後の置き換え）
+  { method: "GET", path: /^\/tags\/suggestions$/ },
+  { method: "GET", path: /^\/tags$/ },
+  { method: "PUT", path: /^\/me\/public-lists\/\d+\/tags$/ },
   { method: "DELETE", path: /^\/me\/public-lists\/\d+$/ },
   // API-46・47：限定公開のリンクを作る・止める（D-114）
   { method: "POST", path: /^\/lists\/\d+\/share-link$/ },

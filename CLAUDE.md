@@ -37,7 +37,7 @@ Codex用のルートの `AGENTS.md` も同じ内容。片方を直したら、�
 |---|---|
 | リスト | `packing_lists` / `PackingList` |
 | 項目（D-159 で「持ち物」から変えた。設計書・コメントの説明文には「持ち物」と書いた所が残る） | `packing_list_items` / `PackingListItem` |
-| カテゴリー | `categories` / `Category`。リストの用途。10種類で固定 |
+| カテゴリー | `categories` / `Category`。リストの用途。11種類で固定（D-267） |
 | グループ | `packing_list_groups` / `PackingListGroup`。リスト内の任意の分類 |
 | よく使う項目 | `saved_items` / `SavedItem`。リストとは独立 |
 | よく使うグループ | `saved_groups` / `SavedGroup`。中の項目は `saved_group_items` / `SavedGroupItem`（名前と順番だけ、D-172）。よく使う項目（`saved_items`）とは別 |
@@ -51,6 +51,7 @@ Codex用のルートの `AGENTS.md` も同じ内容。片方を直したら、�
 | 写真 | `user_avatars` / `UserAvatar`。本人の写真1枚（D-128）。ブラウザで256px四方のJPEGに作り直し、data URLの文字で送る・返す。本人と共同編集のメンバーにだけ見せ、公開リストには出さない |
 | 公開内容 | `public_lists` / `PublicList`（グループは `public_list_groups`、項目は `public_list_items`）。公開した時点の写しと公開専用のIDを持つ。元のリストを編集・削除しても残り、公開した本人が別に削除できる。退会時は残すか削除するかを選ぶ（D-196）。限定公開のリンクは元のリストを見せる |
 | いいね・コピーした人 | `public_list_likes` / `PublicListLike`、`public_list_copies` / `PublicListCopy`。公開内容ごとに1人1行。コピーした人は一度でもコピーした人で、コピーを消しても減らない。誰がしたかは見せない（D-203） |
+| タグ | `tags` / `Tag`。一般公開の写しに5個まで付ける（`public_list_tags`）。初期タグ（`is_initial`）のうち、どのカテゴリーでも使うものが共通タグ（`common_sort_order`）。カテゴリーごとのおすすめは `category_tags` で、TagSeeder だけが書く。画面の切り替えの見出しは「どんな場面？」（カテゴリー関連）と「どんな条件？」（共通タグ）。カテゴリー（`categories`）とは別（D-82） |
 | 一覧の並び順 | `users.list_sort`（値は `App\Enums\ListSort`）。自分のリスト一覧（SC-05）の並び順で、アカウントに覚える。「手動で並べ替え」（`custom`）の位置は `packing_list_sort_orders` / `PackingListSortOrder` に人ごとに持つ。参加しているリストを並べても、ほかのメンバーの一覧は変えない（D-170）。まとめ表示のカードの並び順は `users.combined_view_sort`（値は同じ）で別に選び、手動の位置は `combined_views.sort_order` に持つ（本人だけのものなので別の表にしない、D-171） |
 | ピン留め | `packing_list_pins` / `PackingListPin`。自分のリスト一覧（SC-05）で先頭に並べるリスト。人ごとに持ち、参加しているリストをピン留めしても、ほかのメンバーの一覧は変えない。まとめ表示のカードにはない（D-218） |
 | 一覧から非表示 | `packing_list_hides` / `PackingListHide`。自分のリスト一覧（SC-05）の下の「非表示のリスト」に分けるリスト。人ごとに持ち、ほかのメンバーの一覧・まとめ表示・リストを選ぶ所は変えない。抜けた・外されたら消す（D-238） |

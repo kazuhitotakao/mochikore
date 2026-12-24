@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -96,6 +97,16 @@ class PublicList extends Model
     public function items(): HasMany
     {
         return $this->hasMany(PublicListItem::class);
+    }
+
+    /**
+     * D-82：付けたタグを、選んだ順に読む。
+     *
+     * @return BelongsToMany<Tag, $this>
+     */
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class, 'public_list_tags')->withPivot('sort_order')->orderByPivot('sort_order');
     }
 
     /**

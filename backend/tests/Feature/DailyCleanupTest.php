@@ -52,7 +52,7 @@ class DailyCleanupTest extends TestCase
         $verified = User::factory()->create(['created_at' => now()->subYear()]);
 
         $this->artisan('maintenance:cleanup')
-            ->expectsOutput('未認証アカウント2件、削除したリスト0件、抜けたメンバー0件、削除済みの持ち物0件、期限切れのログイン情報0件を削除しました。')
+            ->expectsOutput('未認証アカウント2件、削除したリスト0件、抜けたメンバー0件、削除済みの持ち物0件、期限切れのログイン情報0件、使われなくなったタグ0件を削除しました。')
             ->assertSuccessful();
 
         $this->assertModelMissing($expired);
@@ -122,7 +122,7 @@ class DailyCleanupTest extends TestCase
         $recent = PackingListItem::factory()->for($list)->create(['deleted_at' => now()->subDays(7)->addSecond()]);
         $updatedAt = $list->updated_at;
 
-        $this->assertSame(['users' => 0, 'lists' => 0, 'members' => 0, 'items' => 2, 'tokens' => 0], app(DailyCleanupService::class)->run());
+        $this->assertSame(['users' => 0, 'lists' => 0, 'members' => 0, 'items' => 2, 'tokens' => 0, 'tags' => 0], app(DailyCleanupService::class)->run());
 
         $this->assertDatabaseMissing('packing_list_items', ['id' => $expired->id]);
         $this->assertDatabaseMissing('packing_list_items', ['id' => $older->id]);
@@ -180,7 +180,7 @@ class DailyCleanupTest extends TestCase
 
         $this->assertSame(103, app(DailyCleanupService::class)->run()['users']);
         $this->assertDatabaseCount('users', 0);
-        $this->assertSame(['users' => 0, 'lists' => 0, 'members' => 0, 'items' => 0, 'tokens' => 0], app(DailyCleanupService::class)->run());
+        $this->assertSame(['users' => 0, 'lists' => 0, 'members' => 0, 'items' => 0, 'tokens' => 0, 'tags' => 0], app(DailyCleanupService::class)->run());
     }
 
     public function test_削除後の古い本人情報でログイン情報を作り直せない(): void

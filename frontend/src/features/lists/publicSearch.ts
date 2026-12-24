@@ -34,6 +34,20 @@ export function publicListHref(query: URLSearchParams, page = 1): string {
   return PUBLIC_LISTS_PATH + (search ? `?${search}` : "");
 }
 
+/**
+ * D-82：「タグで探す」の札。検索した条件（キーワード・カテゴリー・並び順）はそのままでタグだけを変え、1ページ目に戻す。
+ * null は、タグの絞り込みを外す。
+ */
+export function publicListTagHref(
+  query: URLSearchParams,
+  tag: string | null,
+): string {
+  const next = new URLSearchParams(query);
+  next.delete("tag");
+  if (tag !== null) next.set("tag", tag);
+  return publicListHref(next);
+}
+
 export function validateKeyword(value: string): string | undefined {
   return [...trimLikeLaravel(value)].length > KEYWORD_MAX_LENGTH
     ? "キーワードは100文字以内で入力してください。"

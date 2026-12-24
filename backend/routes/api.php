@@ -43,6 +43,7 @@ use App\Http\Controllers\SavedGroupController;
 use App\Http\Controllers\SavedItemController;
 use App\Http\Controllers\SharedPackingListController;
 use App\Http\Controllers\ShareLinkController;
+use App\Http\Controllers\TagController;
 use App\Http\Controllers\TransferItemsController;
 use App\Http\Controllers\UpdateEmptyGroupCheckController;
 use App\Http\Controllers\UpdateGroupController;
@@ -127,6 +128,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/lists/{list}/public-content', [ManagePublicListController::class, 'update']);
         Route::get('/me/public-lists', [ManagePublicListController::class, 'index']);
         Route::patch('/me/public-lists/{publicList}/display-name', [ManagePublicListController::class, 'updateDisplayName'])->whereNumber('publicList');
+        // API-94〜96・D-82：公開リストのタグ。「タグを選択」の画面のおすすめ・入力の候補と、公開した後のタグの置き換え
+        Route::get('/tags/suggestions', [TagController::class, 'suggestions']);
+        Route::get('/tags', [TagController::class, 'index']);
+        Route::put('/me/public-lists/{publicList}/tags', [ManagePublicListController::class, 'updateTags'])->whereNumber('publicList');
         Route::delete('/me/public-lists/{publicList}', [ManagePublicListController::class, 'destroy'])->whereNumber('publicList');
         // API-46・47・D-114：限定公開のリンクを作る・止める
         Route::post('/lists/{list}/share-link', [ShareLinkController::class, 'store']);

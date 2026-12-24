@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { PublicPackingListDetail } from "@/types/api";
 import { PublicBadge } from "./PublicBadge";
 import { SelectMark } from "./SelectionList";
+import { tagLabel } from "./tags";
 
 type Item = PublicPackingListDetail["items"][number];
 
@@ -65,6 +66,15 @@ export function PublicListContent({
           <span className="tag-category">{list.category.name}</span>
           <PublicBadge mode={mode} />
         </p>
+        {/* D-82：公開リストのタグ（限定公開のリンクにはない）。カードと同じ押せない文字にする
+            （利用者の指示：押すと思わぬうちに公開リスト一覧へ移ってしまうため。タグで探すのは一覧の「タグで探す」） */}
+        {list.tags && list.tags.length > 0 && (
+          <ul aria-label="タグ" className="tag-hash">
+            {list.tags.map((name) => (
+              <li key={name}>{tagLabel(name)}</li>
+            ))}
+          </ul>
+        )}
         {list.description && (
           <p className="whitespace-pre-wrap wrap-break-word">
             {list.description}

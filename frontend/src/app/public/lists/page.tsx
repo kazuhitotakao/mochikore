@@ -67,6 +67,9 @@ export default async function PublicListsPage(
       : "";
 
   const chosenSort = chosenPublicListSort(params.sort);
+  // D-82：絞り込んでいるタグ。空なら絞り込まない（Laravel も空は null にする）
+  const rawTag = Array.isArray(params.tag) ? params.tag.at(-1) : params.tag;
+  const selectedTag = trimLikeLaravel(rawTag ?? "") || null;
 
   return (
     <>
@@ -81,17 +84,17 @@ export default async function PublicListsPage(
         <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
           公開リスト
         </h1>
+        {/* 入力しながら探す（利用者の指示）ので、条件が変わっても作り直さない（作り直すと入力中のキーボードが閉じる）。
+            ほかの操作で条件が変わったときは、部品の中で入力欄の値を入れ替える */}
         <PublicListSearch
-          key={
-            query.toString() +
-            JSON.stringify(serverErrors) +
-            (failure?.code ?? "ok")
-          }
           categories={categories}
           categoryCounts={result?.meta.category_counts ?? null}
           initialKeyword={keyword}
           initialCategory={category}
           chosenSort={chosenSort}
+          selectedTag={selectedTag}
+          suggestedTags={result?.meta.suggested_tags ?? []}
+          query={query.toString()}
           serverErrors={serverErrors}
           serverMessage={serverMessage}
         />

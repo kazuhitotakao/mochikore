@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\PackingList;
+use App\Models\Tag;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -23,6 +24,8 @@ class IndexPublicListsRequest extends FormRequest
 
         return [
             'keyword' => ['bail', 'sometimes', 'nullable', 'string', 'max:100'],
+            // V-46・D-82：絞り込むタグ（1つ）。書き方の違い（全角半角・大小・ひらがなカタカナ）は同じタグとして探す
+            'tag' => ['bail', 'sometimes', 'nullable', 'string', 'max:'.Tag::MAX_LENGTH],
             'category_id' => [...$integer, Rule::exists('categories', 'id')],
             'page' => $integer,
             // V-25・D-117：並び順。省略は Laravel が決めた並び（D-208）。空文字・配列・定義外の値は拒否する

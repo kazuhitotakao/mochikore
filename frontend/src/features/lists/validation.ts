@@ -102,7 +102,7 @@ export function validateSavedItemName(value: string): string | undefined {
 }
 
 /**
- * V-05：10種類から1つ選ぶ。
+ * V-05：11種類から1つ選ぶ。
  */
 export function validateCategory(value: number | null): string | undefined {
   return value === null ? "カテゴリーを選択してください。" : undefined;

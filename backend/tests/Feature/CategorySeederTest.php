@@ -13,13 +13,13 @@ class CategorySeederTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_10カテゴリーが設計の順に例つきで登録される(): void
+    public function test_11カテゴリーが設計の順に例つきで登録される(): void
     {
         $this->seed(CategorySeeder::class);
 
         $categories = Category::orderBy('sort_order')->get(['name', 'example', 'sort_order']);
 
-        // 01_機能一覧「カテゴリーの一覧」・D-69：買い物はお出かけの次、その他は最後
+        // 01_機能一覧「カテゴリーの一覧」・D-69・D-267：買い物はお出かけの次、イベント・行事はその他の前、その他は最後
         $this->assertSame([
             ['name' => '旅行・お泊まり', 'example' => '旅行、帰省、出張', 'sort_order' => 1],
             ['name' => 'お出かけ', 'example' => '公園、遊園地、外出', 'sort_order' => 2],
@@ -30,7 +30,8 @@ class CategorySeederTest extends TestCase
             ['name' => '通院・入院', 'example' => '診察、検査、入院', 'sort_order' => 7],
             ['name' => '結婚式・お葬式', 'example' => '式に持っていくもの', 'sort_order' => 8],
             ['name' => '防災・避難', 'example' => '非常用の持ち出し、避難', 'sort_order' => 9],
-            ['name' => 'その他', 'example' => 'どれにも当てはまらないもの', 'sort_order' => 10],
+            ['name' => 'イベント・行事', 'example' => 'お誕生日、クリスマス、七五三', 'sort_order' => 10],
+            ['name' => 'その他', 'example' => 'どれにも当てはまらないもの', 'sort_order' => 11],
         ], $categories->toArray());
     }
 
@@ -41,7 +42,7 @@ class CategorySeederTest extends TestCase
 
         $this->seed(CategorySeeder::class);
 
-        $this->assertSame(10, Category::count());
+        $this->assertSame(11, Category::count());
         $this->assertSame($before, Category::orderBy('id')->pluck('name', 'id')->all());
     }
 
@@ -72,7 +73,7 @@ class CategorySeederTest extends TestCase
 
         $this->seed(CategorySeeder::class);
 
-        $this->assertSame(10, Category::count());
+        $this->assertSame(11, Category::count());
         foreach ($oldIds as $name => $id) {
             $this->assertSame($id, Category::where('name', $name)->value('id'));
         }
@@ -80,9 +81,39 @@ class CategorySeederTest extends TestCase
         $shopping = Category::where('name', '買い物')->firstOrFail();
         $this->assertGreaterThan(max($oldIds), $shopping->id);
         $this->assertSame(3, $shopping->sort_order);
-        $this->assertSame(10, Category::where('name', 'その他')->value('sort_order'));
+        $this->assertSame(11, Category::where('name', 'その他')->value('sort_order'));
         $this->assertSame('公園、遊園地、外出', Category::where('name', 'お出かけ')->value('example'));
 
         $this->assertSame($oldIds['お出かけ'], DB::table('packing_lists')->where('id', $listId)->value('category_id'));
+    }
+
+    public function test_10種類が登録済みなら、既存のidとリストの所属を保ってイベント・行事をその他の前に足す(): void
+    {
+        // D-267：公開先には10種類が入っている。その他のリストを足した後もその他のまま
+        $now = now();
+        $oldNames = ['旅行・お泊まり', 'お出かけ', '買い物', '保育園・学校', '仕事・通勤', '趣味・スポーツ', '通院・入院', '結婚式・お葬式', '防災・避難', 'その他'];
+        foreach ($oldNames as $index => $name) {
+            DB::table('categories')->insert(['name' => $name, 'example' => '例', 'sort_order' => $index + 1, 'created_at' => $now, 'updated_at' => $now]);
+        }
+        $oldIds = Category::pluck('id', 'name')->all();
+        $listId = DB::table('packing_lists')->insertGetId([
+            'user_id' => User::factory()->create()->id,
+            'category_id' => $oldIds['その他'],
+            'title' => '誕生日会',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $this->seed(CategorySeeder::class);
+
+        $this->assertSame(11, Category::count());
+        foreach ($oldIds as $name => $id) {
+            $this->assertSame($id, Category::where('name', $name)->value('id'));
+        }
+        $event = Category::where('name', 'イベント・行事')->firstOrFail();
+        $this->assertGreaterThan(max($oldIds), $event->id);
+        $this->assertSame(10, $event->sort_order);
+        $this->assertSame(11, Category::where('name', 'その他')->value('sort_order'));
+        $this->assertSame($oldIds['その他'], DB::table('packing_lists')->where('id', $listId)->value('category_id'));
     }
 }

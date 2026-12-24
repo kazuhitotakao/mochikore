@@ -8,6 +8,7 @@ import { AuthorChip } from "./AuthorChip";
 import { CarriedNoticeBar } from "./CarriedNoticeBar";
 import { PreviewablePublicListLink } from "./PublicListPreview";
 import { ReactionCounts } from "./ReactionCounts";
+import { tagLabel } from "./tags";
 import type { PublicListIndex } from "@/types/api";
 import { PUBLIC_RESULTS_MEMORY } from "./publicResultsMemory";
 import {
@@ -75,6 +76,14 @@ export function PublicListResults({
                 {list.description && (
                   <p className="line-clamp-2 text-sm text-muted">
                     {list.description}
+                  </p>
+                )}
+                {/* D-82：付けたタグ。押せない文字で並べる（押して探すのは上の「タグで探す」だけ。詳細 SC-11 でも押せない） */}
+                {list.tags.length > 0 && (
+                  <p className="tag-hash">
+                    {list.tags.map((name) => (
+                      <span key={name}>{tagLabel(name)}</span>
+                    ))}
                   </p>
                 )}
                 {/* D-32（利用者の指示）：表示名はカテゴリーと同じ行の右端（カードの右下）に置き、リスト名の幅を削らない。

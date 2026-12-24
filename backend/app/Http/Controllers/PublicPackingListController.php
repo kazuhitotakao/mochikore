@@ -7,7 +7,10 @@ use App\Http\Resources\PublicListDetailResource;
 use App\Http\Resources\PublicListSummaryResource;
 use App\Models\PackingList;
 use App\Models\PublicList;
+use App\Models\Tag;
 use App\Services\PublicListService;
+use App\Services\TagService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Arr;
@@ -30,6 +33,7 @@ class PublicPackingListController extends Controller
             ->with([
                 'category',
                 'user:id,display_name',
+                'tags',
                 'groups' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
                 'items' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
             ])
@@ -46,15 +50,22 @@ class PublicPackingListController extends Controller
     /**
      * API-15 公開リスト一覧。リスト名・カテゴリーは公開した時点のもので探す（D-136）。
      */
-    public function index(IndexPublicListsRequest $request, PublicListService $service): AnonymousResourceCollection
+    public function index(IndexPublicListsRequest $request, PublicListService $service, TagService $tags): AnonymousResourceCollection
     {
         $filters = $request->validated();
-        $lists = PublicList::listed()->with(['category', 'user:id,display_name'])->withReactionCounts();
+        $lists = PublicList::listed()->with(['category', 'user:id,display_name', 'tags'])->withReactionCounts();
 
         if (($filters['keyword'] ?? null) !== null) {
-            // D-18：入力の%・_をワイルドカードにせず、リスト名の部分一致だけで探す
-            $keyword = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $filters['keyword']);
-            $lists->whereRaw("title LIKE ? ESCAPE '!'", ['%'.$keyword.'%']);
+            // D-18：入力の%・_をワイルドカードにせず、部分一致で探す。D-82：リスト名かタグ名に含まれるもの。
+            // タグ名もリスト名と同じ照合順序で比べる（全角半角・大小などの扱いをそろえる）
+            $keyword = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $filters['keyword']).'%';
+            $lists->where(fn (Builder $query) => $query->whereRaw("title LIKE ? ESCAPE '!'", [$keyword])
+                ->orWhereHas('tags', fn (Builder $tag) => $tag->whereRaw("tags.name LIKE ? ESCAPE '!'", [$keyword])));
+        }
+
+        if (($filters['tag'] ?? null) !== null) {
+            // D-82：タグを押して絞り込む。同じタグかは、付けるときと同じ判定の文字で比べる
+            $lists->whereHas('tags', fn (Builder $tag) => $tag->where('tags.normalized_name', Tag::normalize($filters['tag'])));
         }
 
         if (isset($filters['category_id'])) {
@@ -76,8 +87,15 @@ class PublicPackingListController extends Controller
             ->paginate(20, ['*'], 'page', (int) ($filters['page'] ?? 1))
             ->appends([...Arr::except($filters, 'page'), 'sort' => $sort]);
 
-        // D-208：使った並び順を返し、画面はそれを選んだ形で出す。D-207：件数を出すかは Laravel が決め、出さないときは null を返す
+        // D-208：使った並び順を返し、画面はそれを選んだ形で出す。D-207：件数を出すかは Laravel が決め、出さないときは null を返す。
+        // D-82：おすすめのタグは、選んでいるカテゴリーで数える（キーワード・タグの条件とは合わせない）
+        $categoryId = isset($filters['category_id']) ? (int) $filters['category_id'] : null;
+
         return PublicListSummaryResource::collection($page)
-            ->additional(['meta' => ['sort' => $sort, 'category_counts' => $service->categoryCounts()]]);
+            ->additional(['meta' => [
+                'sort' => $sort,
+                'category_counts' => $service->categoryCounts(),
+                'suggested_tags' => $tags->suggestionsForSearch($categoryId),
+            ]]);
     }
 }

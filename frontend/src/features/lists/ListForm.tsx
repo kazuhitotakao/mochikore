@@ -187,7 +187,7 @@ export function ListForm({ categories, list, returnHref, onSaved }: Props) {
         <FieldError id="title-error" message={fieldErrors.errors.title} />
       </div>
 
-      {/* SC-06-4：10種類から1つだけ選ぶ。名前の下に短い例を添える */}
+      {/* SC-06-4：11種類から1つだけ選ぶ。名前の下に短い例を添える */}
       <fieldset
         id="category_id"
         disabled={busy}

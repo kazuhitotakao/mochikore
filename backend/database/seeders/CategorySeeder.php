@@ -22,6 +22,8 @@ class CategorySeeder extends Seeder
         ['name' => '通院・入院', 'example' => '診察、検査、入院'],
         ['name' => '結婚式・お葬式', 'example' => '式に持っていくもの'],
         ['name' => '防災・避難', 'example' => '非常用の持ち出し、避難'],
+        // D-267：後から足した。id は既存の後になるが、表示順で「その他」の前に置く
+        ['name' => 'イベント・行事', 'example' => 'お誕生日、クリスマス、七五三'],
         ['name' => 'その他', 'example' => 'どれにも当てはまらないもの'],
     ];
 
@@ -38,5 +40,8 @@ class CategorySeeder extends Seeder
                 ['example' => $category['example'], 'sort_order' => $index + 1],
             );
         }
+
+        // D-82：本番は公開のたびにこの Seeder だけを流すので、初期タグもここから入れる（カテゴリーとの関連に id が要る）
+        $this->call(TagSeeder::class);
     }
 }
