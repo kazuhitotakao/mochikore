@@ -118,7 +118,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           <div className="flex flex-col gap-2">
             <dt className="font-bold">リストと保存した項目</dt>
             <dd>
-              リスト名・説明・カテゴリー、項目名・チェック状態・チェックした日時・並び順・グループ、よく使う項目・よく使うグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。チェックした日時は項目ごとに最近の10回分を残し、前回からの日数とチェックの履歴の表示に使います。
+              リスト名・説明・カテゴリー、項目名・チェック状態・チェックした日時・並び順・グループ、お気に入り・保存したグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。チェックした日時は項目ごとに最近の10回分を残し、前回からの日数とチェックの履歴の表示に使います。
             </dd>
           </div>
           <div className="flex flex-col gap-2">
@@ -272,7 +272,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
               本人のリスト（コピーして保存したものを含む。共同編集のメンバーも使えなくなります）
             </li>
             <li>項目・チェック状態・チェックした日時・グループ</li>
-            <li>よく使う項目・よく使うグループ</li>
+            <li>お気に入り・保存したグループ</li>
             <li>ログイン情報・パスワード再設定の情報</li>
           </ul>
           <p className="text-sm text-muted">

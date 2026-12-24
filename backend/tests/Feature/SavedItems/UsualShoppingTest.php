@@ -14,7 +14,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Lists\ListApiTestCase;
 
 /**
- * API-34 の item_ids：「いつもの買い物」で選んだ、このリストの持ち物のチェックを外して戻す（F-49、D-270）。
+ * API-34 の item_ids：「いつもの」で選んだ、このリストの持ち物のチェックを外して戻す（F-49、D-270）。
  */
 class UsualShoppingTest extends ListApiTestCase
 {
@@ -85,6 +85,7 @@ class UsualShoppingTest extends ListApiTestCase
                     'id' => $this->milk->id, 'name' => '牛乳', 'memo' => '低脂肪', 'group_id' => $this->dairy->id,
                     'sort_order' => $before->sort_order, 'is_checked' => false, 'is_hidden' => false,
                     'last_checked_at' => $before->last_checked_at->toJSON(),
+                    'previous_checked_at' => null,
                     // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
                     'checked_by' => null, 'edited_by' => null,
                 ]],

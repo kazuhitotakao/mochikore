@@ -438,7 +438,7 @@ export function CombinedViewDetail({
         className="fixed bottom-0 left-1/2 z-30 flex w-full max-w-[640px] -translate-x-1/2 flex-col divide-y divide-line-soft border-t border-line bg-background empty:hidden sm:border-x split:static split:-mx-5 split:w-auto split:max-w-none split:shrink-0 split:translate-x-0 split:sm:border-x-0"
       />
 
-      {/* D-233（利用者の指示）：分割表示では「よく使う項目から追加」を各リストの下に置かず（上のリストでは画面の中ほどに来るため）、
+      {/* D-233（利用者の指示）：分割表示では「選んで追加」を各リストの下に置かず（上のリストでは画面の中ほどに来るため）、
           画面のいちばん下の帯の右端に1つだけ置く（SC-07 の帯と同じ形、D-134）。押すと2件のリスト名を出し、選んだリストの
           パネル（SC-08）を開く（利用者が案から選んだ）。通知・エラーの欄の下に並べ、iPhone の下の余白もとる。
           キーボードに合わせて上下を縮めている間（root の data-keyboard-fit、useKeyboardFit）は、縮めるのと同じコマで隠す。
@@ -446,7 +446,7 @@ export function CombinedViewDetail({
       {splittable && (
         <div className="relative z-40 -mx-5 hidden shrink-0 justify-end border-t border-line bg-background px-5 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] split:flex [[data-keyboard-fit]_&]:hidden">
           <RowMenu
-            label="よく使う項目から追加"
+            label="選んで追加"
             open={savedMenuOpen}
             onOpenChange={setSavedMenuOpen}
             items={lists.map((list) => {

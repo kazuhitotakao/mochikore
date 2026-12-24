@@ -15,7 +15,7 @@ class BulkAddItemsController extends Controller
 {
     /**
      * API-34 よく使う項目・よく使うグループから一括追加（F-22・F-28、D-172）。
-     * D-270：「いつもの買い物」で選んだこのリストの持ち物は、チェックを外して戻す（F-49）。
+     * D-270：「いつもの」で選んだこのリストの持ち物は、チェックを外して戻す（F-49）。
      * 新しく作ったグループと、追加した持ち物と、戻した持ち物と、grouping_revision を返す。
      */
     public function __invoke(StoreBulkItemsRequest $request, PackingList $list, PackingListItemService $service): JsonResponse

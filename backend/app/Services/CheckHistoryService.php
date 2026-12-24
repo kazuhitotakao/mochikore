@@ -47,10 +47,24 @@ class CheckHistoryService
 
     /**
      * D-122：付けてから1分以内に1件ずつ外した（押し間違いとして前の記録へ戻した）ときは、そのチェックの記録を消す。
+     * D-270：戻した前回のさらに1つ前（previous_checked_at）は空になっているので、履歴から入れ直す。
+     * 空のままだと、2回以上チェックした項目が次のチェックまで「いつもの」（SC-08）から消えるため。
+     * 呼ぶ前に、項目の last_checked_at を戻した後の値で保存しておく。
      */
     public function forget(PackingListItem $item, CarbonInterface $checkedAt): void
     {
         $item->checks()->where('checked_at', $checkedAt)->delete();
+
+        if ($item->last_checked_at === null) {
+            return;
+        }
+        $older = $item->checks()->where('checked_at', '<', $item->last_checked_at)
+            ->orderByDesc('checked_at')->orderByDesc('id')->first();
+        if ($older !== null) {
+            $item->previous_checked_at = $older->checked_at;
+            $item->previous_checked_by = $older->checked_by;
+            $item->save();
+        }
     }
 
     /**

@@ -135,6 +135,8 @@ class PackingListItemResource extends JsonResource
             'is_hidden' => (bool) $this->is_hidden,
             // D-122・D-264：最後にチェックを付けた日時（なければ null）。すべての項目の行に「前回」として出す
             'last_checked_at' => $this->last_checked_at,
+            // D-270：その1つ前にチェックを付けた日時（なければ null）。あれば2回以上チェックしているので、「いつもの」（SC-08）に出す
+            'previous_checked_at' => $this->previous_checked_at,
             'checked_by' => $this->when(
                 $this->memberNames !== null,
                 fn () => self::checkedBy($this->resource, $this->memberNames),

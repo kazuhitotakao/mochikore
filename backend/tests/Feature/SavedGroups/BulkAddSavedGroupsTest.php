@@ -91,7 +91,7 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
         $added = $this->list->items()->where('sort_order', '>', 4)->orderBy('sort_order')->get();
         $item = fn (int $index, int $groupId, int $sortOrder) => [
             'id' => $added[$index]->id, 'name' => $added[$index]->name, 'memo' => null, 'group_id' => $groupId,
-            'sort_order' => $sortOrder, 'is_checked' => false, 'is_hidden' => false, 'last_checked_at' => null,
+            'sort_order' => $sortOrder, 'is_checked' => false, 'is_hidden' => false, 'last_checked_at' => null, 'previous_checked_at' => null,
             // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
             'checked_by' => null, 'edited_by' => null,
         ];

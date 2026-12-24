@@ -161,6 +161,58 @@ class CheckHistoryTest extends ListApiTestCase
         $this->assertSame(['12-01 09:00'], $this->times($this->milk));
     }
 
+    /**
+     * D-270：API-07 の項目の previous_checked_at（その1つ前のチェック）。日本時間の「12-01 09:00」の形、なければ null
+     */
+    private function previousOf(PackingListItem $item): ?string
+    {
+        $shown = collect($this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")->assertOk()->json('data.items'))
+            ->firstWhere('id', $item->id);
+        $previous = $shown['previous_checked_at'];
+
+        return $previous === null ? null : Carbon::parse($previous)->timezone('Asia/Tokyo')->format('m-d H:i');
+    }
+
+    public function test_2回目からは1つ前のチェックの日時を返し、押し間違いを戻したら1つ前を履歴から入れ直す(): void
+    {
+        $this->check($this->milk);
+        $this->assertNull($this->previousOf($this->milk));
+
+        $this->at('2026-12-03 09:00:00');
+        $this->check($this->milk, false);
+        $this->at('2026-12-05 09:00:00');
+        $this->check($this->milk);
+        $this->assertSame('12-01 09:00', $this->previousOf($this->milk));
+
+        // 共同編集のメンバーが付けて押し間違いで戻しても、1つ前を付けた人（所有者）を入れ直す
+        $this->list->members()->create(['user_id' => $this->member->id]);
+        $this->at('2026-12-06 09:00:00');
+        $this->check($this->milk, false);
+        $this->at('2026-12-08 09:00:00');
+        $this->check($this->milk, true, $this->member);
+        $this->assertSame('12-05 09:00', $this->previousOf($this->milk));
+
+        // D-122：押し間違いとして前回（12/5）に戻す。D-270：その1つ前（12/1）も空にせず、履歴から入れ直す
+        $this->at('2026-12-08 09:01:00');
+        $this->check($this->milk, false, $this->member);
+
+        $this->assertSame(['12-05 09:00', '12-01 09:00'], $this->times($this->milk));
+        $this->assertSame('12-01 09:00', $this->previousOf($this->milk));
+        $this->assertSame($this->owner->id, $this->milk->fresh()->previous_checked_by);
+    }
+
+    public function test_1回だけのチェックを押し間違いで戻したら、前回も1つ前も空のまま(): void
+    {
+        $this->check($this->milk);
+        $this->at('2026-12-01 09:01:00');
+        $this->check($this->milk, false);
+
+        $milk = $this->milk->fresh();
+        $this->assertNull($milk->last_checked_at);
+        $this->assertNull($milk->previous_checked_at);
+        $this->assertNull($this->previousOf($this->milk));
+    }
+
     public function test_外して1分以内に付け直しても増やさず、1分を過ぎたら新しく残す(): void
     {
         $this->check($this->milk);

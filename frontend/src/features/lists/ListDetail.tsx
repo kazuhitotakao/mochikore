@@ -185,7 +185,7 @@ function byListOrder(a: PackingListItem, b: PackingListItem): number {
   return a.sort_order - b.sort_order || a.id - b.id;
 }
 
-// D-146：画面だけで変えたチェック（保存の前）。付けたときは前回の日付を今にし（D-122）、
+// D-146：画面だけで変えたチェック（保存の前）。付けたときは前回の日付を今にし（D-122）、それまでの前回を1つ前にする（D-270）。
 // チェックした人は保存できてから出す（前にチェックした人の名前を出さないよう、空にしておく、D-130）
 function checkedLocally(
   item: PackingListItem,
@@ -196,6 +196,9 @@ function checkedLocally(
     ...item,
     is_checked: checked,
     last_checked_at: checked ? new Date().toISOString() : item.last_checked_at,
+    previous_checked_at: checked
+      ? item.last_checked_at
+      : item.previous_checked_at,
     checked_by: checked ? null : item.checked_by,
   };
 }
@@ -229,6 +232,7 @@ function restoreCheck(
     ...item,
     is_checked: previous.is_checked,
     last_checked_at: previous.last_checked_at,
+    previous_checked_at: previous.previous_checked_at,
     checked_by: previous.checked_by,
   };
 }
@@ -460,7 +464,7 @@ export function ListDetail({
   );
   // SC-07-17：お気に入りに保存しようとしている持ち物。null なら保存のダイアログを出さない
   const [savingItem, setSavingItem] = useState<PackingListItem | null>(null);
-  // SC-07-27・D-172：よく使うグループに保存しようとしているグループ。null なら保存のダイアログを出さない
+  // SC-07-27・D-172：「グループを保存」で保存しようとしているグループ。null なら保存のダイアログを出さない
   const [savingGroupId, setSavingGroupId] = useState<number | null>(null);
   // D-189（利用者の指示）：上の2つは行・見出しの「…」から開く。「キャンセル」（Esc・外枠も同じ）で閉じたら、
   // 開いた行の「…」を開き直す。保存できたときは開き直さない（次に開くときに置き換わる）
@@ -662,7 +666,7 @@ export function ListDetail({
     (item) => isVisibleItem(item) || item.id === draggingItemId,
   );
   const draggingItem = items.find((item) => item.id === draggingItemId);
-  // 「よく使うグループに保存」の対象。ほかのメンバーがグループを消したら、ダイアログも出さない
+  // 「グループを保存」の対象。ほかのメンバーがグループを消したら、ダイアログも出さない
   const savingGroup = groups.find((group) => group.id === savingGroupId);
   const checkedItems = items.filter((item) => item.is_checked);
   const sectionsWithItems = new Set(items.map((item) => item.group_id));
@@ -908,7 +912,7 @@ export function ListDetail({
     ]);
   }
 
-  // D-270：「いつもの買い物」から戻した（チェックを外した）持ち物を、保存できた値で一覧へ戻す。
+  // D-270：「いつもの」から戻した（チェックを外した）持ち物を、保存できた値で一覧へ戻す。
   // 隠れるのを待っている・下へ動くのを待っている分はやめ、外した覚え（D-245）も消す（この後のチェックは新しい購入として記録される）
   function applyUnchecked(saved: PackingListItem[]) {
     if (saved.length === 0) return;
@@ -2058,6 +2062,7 @@ export function ListDetail({
         return {
           ...item,
           last_checked_at: latest.last_checked_at,
+          previous_checked_at: latest.previous_checked_at,
           checked_by: keepMemberNames(latest, item).checked_by,
         };
       }),
@@ -2379,7 +2384,7 @@ export function ListDetail({
         onConvertToItem={() => {
           if (groupId !== null) handleConvertToItem(groupId);
         }}
-        // D-172：同じメニューの「よく使うグループに保存」。未分類には見出しがないので使わない
+        // D-172：同じメニューの「グループを保存」。未分類には見出しがないので使わない
         onSaveAsFavorite={(backToMenu) => {
           if (groupId !== null)
             openFromRowMenu(() => setSavingGroupId(groupId), backToMenu);
@@ -2499,14 +2504,12 @@ export function ListDetail({
   const footerVisible =
     selecting || notice || reorderError || groupCheckError || restoreError;
 
-  // SC-07-5・D-134：「よく使う項目から追加」（形は savedItemsButton.tsx）。SC-07 では画面の下の帯の右端、
+  // SC-07-5・D-134：「選んで追加」（形は savedItemsButton.tsx）。SC-07 では画面の下の帯の右端、
   // まとめ表示（SC-20）では各リストの下の右端に置く。空のリスト・全部チェック済みでも使える。
   // D-233：まとめ表示の分割表示では各リストの下に出さず（AddItemRow の split:hidden）、画面の下の帯（CombinedViewDetail）に1つだけ置く
   const savedItemsButton = (
     <button
       type="button"
-      // D-252：見える文字は「よく使う項目」に短くしたので、読み上げで何をするかを伝える
-      aria-label="よく使う項目から追加"
       // D-257：「非表示」の一覧の最後の1件を消した後に、キーボードのカーソルをここへ移す
       id={savedItemsButtonId}
       onClick={() => setPanelOpen(true)}
@@ -2670,20 +2673,20 @@ export function ListDetail({
               className={`flex items-center justify-between gap-3 px-5 py-2 ${body ? "border-t border-line-soft" : ""}`}
             >
               {scrolledDown ? (
-                // 「よく使う項目から追加」と同じ控えめな形にし、矢印だけ緑にする
+                // 「選んで追加」と同じ控えめな形にし、矢印だけ緑にする
                 <button
                   type="button"
                   onClick={scrollToTop}
                   className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted press hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <Icon name="arrow-up" className="size-4 text-brand" />
-                  {/* D-252：幅359px以下では「非表示」「よく使う項目」と1行に並ぶよう、矢印だけにする（読み上げは残す） */}
+                  {/* D-252：幅359px以下では「非表示」「選んで追加」と1行に並ぶよう、矢印だけにする（読み上げは残す） */}
                   <span className="max-[359px]:sr-only">先頭へ</span>
                 </button>
               ) : (
                 <span />
               )}
-              {/* D-252（利用者が案から選んだ）：「非表示」は「よく使う項目」の左 */}
+              {/* D-252（利用者が案から選んだ）：「非表示」は「選んで追加」の左 */}
               <div className="flex items-center gap-3">
                 {hiddenButton}
                 {savedItemsButton}
@@ -3028,7 +3031,7 @@ export function ListDetail({
               listId={list.id}
               listCategoryId={meta.category.id}
               categories={categories}
-              // D-270：買い物のリストだけ「いつもの買い物」を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で出す
+              // D-270：買い物のリストだけ「いつもの」を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で出す
               usual={
                 meta.category.name === SHOPPING_CATEGORY_NAME
                   ? usualSections(

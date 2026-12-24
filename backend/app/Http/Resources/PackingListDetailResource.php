@@ -66,6 +66,8 @@ class PackingListDetailResource extends JsonResource
                 // D-250：非表示にした項目か
                 'is_hidden' => $item->is_hidden,
                 'last_checked_at' => $item->last_checked_at,
+                // D-270：その1つ前にチェックを付けた日時（なければ null）。あれば2回以上チェックしているので、「いつもの」（SC-08）に出す
+                'previous_checked_at' => $item->previous_checked_at,
                 // D-130：最後にチェックを付けた人。自分の分も返し、外しても残す（チェック済みの行・チェックの履歴に出す、D-266）
                 'checked_by' => PackingListItemResource::checkedBy($item, $names),
                 // D-223：最後に追加した人・名前かメモを変えた人。チェックしていない持ち物の行に出す（自分の分も返す）

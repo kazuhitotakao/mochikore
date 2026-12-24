@@ -78,7 +78,7 @@ class PasteItemsTest extends ListApiTestCase
         $added = $this->list->items()->where('sort_order', '>=', 5)->orderBy('sort_order')->get();
         $item = fn (int $index, string $name, ?int $groupId) => [
             'id' => $added[$index]->id, 'name' => $name, 'memo' => null, 'group_id' => $groupId,
-            'sort_order' => 5 + $index, 'is_checked' => false, 'is_hidden' => false, 'last_checked_at' => null,
+            'sort_order' => 5 + $index, 'is_checked' => false, 'is_hidden' => false, 'last_checked_at' => null, 'previous_checked_at' => null,
             // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
             'checked_by' => null, 'edited_by' => null,
         ];
