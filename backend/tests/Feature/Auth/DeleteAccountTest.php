@@ -88,7 +88,7 @@ class DeleteAccountTest extends TestCase
         $this->assertNull($otherCopy->fresh()->source_list_id);
         $this->assertSame($copyGroup->id, $copyItem->fresh()->group_id);
         $this->assertTrue($copyItem->fresh()->is_checked);
-        $this->assertDatabaseCount('categories', 10);
+        $this->assertDatabaseCount('categories', 11);
         foreach ([$currentToken, $secondToken] as $token) {
             $this->app['auth']->forgetGuards();
             $this->withToken($token)->getJson('/api/me')->assertUnauthorized();

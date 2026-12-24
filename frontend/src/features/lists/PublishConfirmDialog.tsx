@@ -3,6 +3,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
 import { focusMenuButton, useInputModality } from "@/components/menuFocus";
 import { TagPicker } from "./TagPicker";
+import { prefetchTagSuggestions } from "./tagSuggestions";
 import { TAG_MAX_COUNT, tagLabel } from "./tags";
 import type { PublishList } from "./usePublishList";
 
@@ -25,6 +26,12 @@ export function PublishConfirmDialog({
     if (wasPicking.current && !pickingTags) focusMenuButton(opener.current);
     wasPicking.current = pickingTags;
   }, [pickingTags]);
+  // D-267：一般公開の確認を開いたら、「タグを選択」のおすすめを読んでおく（開いたときに一覧を動かさないため）
+  const publishing = publication.confirming === "publish";
+  const { categoryId } = publication;
+  useEffect(() => {
+    if (publishing) prefetchTagSuggestions(categoryId);
+  }, [publishing, categoryId]);
   return (
     <>
       <ConfirmDialog

@@ -23,6 +23,7 @@ import {
   tagLabel,
   typedTag,
 } from "./tags";
+import { loadTagSuggestions, rememberedTagSuggestions } from "./tagSuggestions";
 
 // D-82：おすすめのカテゴリー関連（何のためのリストか）と共通タグ（だれと・何日・どうやって・いつ）の切り替え。
 // 開いたときはいつもカテゴリー関連。見出しは役割が分かる言葉にした（利用者の指示）
@@ -34,9 +35,6 @@ type Tab = (typeof TABS)[number]["key"];
 
 // 入力のたびに送らないよう、打ち終わるのを少し待ってから候補を読む
 const SEARCH_DELAY_MS = 250;
-
-// D-176 と同じく、読めたおすすめはカテゴリーごとに覚えておき、次に開いたときにすぐ出す（裏で読み直して入れ替える）
-const rememberedSuggestions = new Map<number, TagSuggestions>();
 
 type Loaded<T> = { key: string; value: T } | { key: string; error: string };
 
@@ -97,7 +95,8 @@ export function TagPicker({
   const keyword = typedTag(query);
   const keywordError = keyword === "" ? undefined : tagError(keyword);
   const suggestionKey = `${categoryId}-${reloadCount}`;
-  const remembered = rememberedSuggestions.get(categoryId);
+  // 読めたおすすめはカテゴリーごとに覚えておき、次に開いたときにすぐ出す（裏で読み直して入れ替える）
+  const remembered = rememberedTagSuggestions(categoryId);
   const suggestions =
     loadedSuggestions?.key === suggestionKey
       ? loadedSuggestions
@@ -105,6 +104,14 @@ export function TagPicker({
         ? { key: suggestionKey, value: remembered }
         : null;
   const candidates = searched?.key === keyword ? searched : null;
+  // D-267：カテゴリー関連のおすすめが0件（初期タグのない「その他」で、人気タグもまだないとき）は、
+  // 切り替えを出さずに共通タグだけを出す。読み込み中は出すかが分からないので、読み終えてから出す
+  // （出しておいて0件で消すと、開いた直後に一覧が上下に動く。ふつうは開く前に先読みして読み終えている）
+  const showTabs =
+    suggestions !== null &&
+    !("error" in suggestions) &&
+    suggestions.value.category.length > 0;
+  const shownTab: Tab = showTabs ? tab : "common";
 
   useEffect(() => {
     openModal(ref.current);
@@ -119,15 +126,14 @@ export function TagPicker({
   // おすすめ（API-94）。開いたときと「もう一度読み込む」で読む
   useEffect(() => {
     let ignore = false;
-    clientApi<TagSuggestions>(`/tags/suggestions?category_id=${categoryId}`)
+    loadTagSuggestions(categoryId)
       .then((value) => {
         if (ignore) return;
-        rememberedSuggestions.set(categoryId, value);
         setLoadedSuggestions({ key: suggestionKey, value });
       })
       .catch((failure: unknown) => {
         if (ignore || redirectIfAuthError(failure)) return;
-        if (rememberedSuggestions.has(categoryId)) return;
+        if (rememberedTagSuggestions(categoryId)) return;
         setLoadedSuggestions({
           key: suggestionKey,
           error: NETWORK_ERROR_MESSAGE,
@@ -294,7 +300,7 @@ export function TagPicker({
 
         <div className="shrink-0">
           <label htmlFor={inputId} className="sr-only">
-            タグを検索・入力
+            タグを検索・追加
           </label>
           <LimitedInput
             ref={inputRef}
@@ -303,7 +309,7 @@ export function TagPicker({
             type="text"
             enterKeyHint="done"
             autoComplete="off"
-            placeholder="タグを検索・入力"
+            placeholder="タグを検索・追加"
             value={query}
             disabled={saving}
             aria-describedby={`${inputId}-error`}
@@ -335,45 +341,48 @@ export function TagPicker({
         {keyword === "" ? (
           <>
             {/* おすすめの切り替え。見た目は SC-08 の「項目」「グループ」と同じ。選んでいる方は色だけでなく太字でも示す */}
-            <div
-              role="tablist"
-              aria-label="おすすめの種類"
-              className="flex shrink-0 gap-1 rounded-xl border border-line bg-sunken p-1"
-            >
-              {TABS.map(({ key, label }) => {
-                const current = key === tab;
-                return (
-                  <button
-                    key={key}
-                    ref={(element) => {
-                      tabRefs.current[key] = element;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={`${tabsId}-${key}`}
-                    aria-selected={current}
-                    aria-controls={`${tabsId}-panel`}
-                    tabIndex={current ? 0 : -1}
-                    onClick={() => setTab(key)}
-                    onKeyDown={handleTabKeyDown}
-                    className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-                      current
-                        ? "bg-brand font-bold text-white"
-                        : "text-muted press-soft hover:bg-brand-soft hover:text-brand-deep"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+            {showTabs && (
+              <div
+                role="tablist"
+                aria-label="おすすめの種類"
+                className="flex shrink-0 gap-1 rounded-xl border border-line bg-sunken p-1"
+              >
+                {TABS.map(({ key, label }) => {
+                  const current = key === tab;
+                  return (
+                    <button
+                      key={key}
+                      ref={(element) => {
+                        tabRefs.current[key] = element;
+                      }}
+                      type="button"
+                      role="tab"
+                      id={`${tabsId}-${key}`}
+                      aria-selected={current}
+                      aria-controls={`${tabsId}-panel`}
+                      tabIndex={current ? 0 : -1}
+                      onClick={() => setTab(key)}
+                      onKeyDown={handleTabKeyDown}
+                      className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                        current
+                          ? "bg-brand font-bold text-white"
+                          : "text-muted press-soft hover:bg-brand-soft hover:text-brand-deep"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div
               // 切り替えたら一覧を作り直し、前の一覧で動かした位置を残さず先頭から見せる
-              key={tab}
+              key={shownTab}
               ref={listRef}
               id={`${tabsId}-panel`}
-              role="tabpanel"
-              aria-labelledby={`${tabsId}-${tab}`}
+              role={showTabs ? "tabpanel" : "group"}
+              aria-label={showTabs ? undefined : "おすすめ"}
+              aria-labelledby={showTabs ? `${tabsId}-${shownTab}` : undefined}
               aria-busy={suggestions === null}
               className={`min-h-0 flex-1 overflow-y-auto overscroll-contain short:flex-none short:overflow-visible ${moreBelow ? "fade-bottom" : ""}`}
             >
@@ -394,7 +403,7 @@ export function TagPicker({
                 </div>
               ) : (
                 <TagRows
-                  names={suggestions.value[tab]}
+                  names={suggestions.value[shownTab]}
                   isSelected={isSelected}
                   full={full}
                   disabled={saving}
