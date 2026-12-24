@@ -1259,7 +1259,9 @@ export function OwnListIndex({
       <div
         className={`fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)] ${notice || sortError || (hasPublicBar && !hidesBottom) ? "border-t border-line bg-background sm:border-x" : "pointer-events-none"}`}
       >
-        {!hidesBottom && (
+        {/* 左スワイプのボタンを開いている間は「＋」を出さない：「＋」の高さにあるカードでは右端の「削除」に重なり、
+            「削除」を押したつもりで新しいリストの画面へ移るため（SC-07 の「＋」と同じ、D-269） */}
+        {!hidesBottom && swipeOpenId === null && swipeOpenViewId === null && (
           <NewListButton
             limitReached={listLimitReached}
             onLimitReached={() => setNotice("リストは100件までです。")}

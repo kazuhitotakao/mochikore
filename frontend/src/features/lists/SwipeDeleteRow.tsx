@@ -113,7 +113,8 @@ export function useSwipeOpenRow() {
         ),
     };
   }
-  return { setSwipeOpenKey, swipeProps };
+  // どれかの行のボタンを開いている間は、画面の右下に浮かべた丸い「＋」を隠す（右端の「削除」に重なるため、D-269）
+  return { setSwipeOpenKey, swipeProps, swipeOpen: swipeOpenKey !== null };
 }
 
 /** D-105：グループを中の項目ごと削除するときの確認の文（SC-07 の見出しのスワイプと、まとめて追加のプレビューで共通） */

@@ -511,7 +511,11 @@ export function ListDetail({
     return () => registerSavedPanel(list.id, null);
   }, [registerSavedPanel, list.id, meta.title]);
   // D-105：左スワイプで「削除」を出している行（持ち物は item-ID、グループは group-ID）。開けるのは1行だけ
-  const { setSwipeOpenKey, swipeProps } = useSwipeOpenRow();
+  const {
+    setSwipeOpenKey,
+    swipeProps,
+    swipeOpen: swipeRowOpen,
+  } = useSwipeOpenRow();
   // D-105：見出しを左スワイプして削除しようとしているグループ。確認してから中の持ち物ごと消す
   // D-257：下の帯の「非表示」の一覧から消すとき（hidden）は、中の非表示の項目も一緒に消す。
   // reopenMenu は、その一覧の行の「…」から選んだときに、確認の「キャンセル」で「…」を開き直すもの（D-189）
@@ -2623,8 +2627,9 @@ export function ListDetail({
         <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background pb-[env(safe-area-inset-bottom)] sm:border-x">
           {/* D-154（利用者の指示）：いちばん下までスクロールしなくても持ち物を足せるよう、帯のすぐ上の右端に丸い「＋」を
               浮かべる。押すと一覧の最後の追加欄を開く（空きを押して開く操作も残す）。帯と同じく、選ぶ表示の間と、
-              スマホで入力している間は出さない */}
-          {savedBarVisible && (
+              スマホで入力している間は出さない。左スワイプのボタンを開いている間も出さない：「＋」の高さにある行では
+              右端の「削除」に重なり、「削除」を押したつもりで追加欄が開くため（帯は残す、D-269） */}
+          {savedBarVisible && !swipeRowOpen && (
             <div className="pointer-events-none absolute right-5 bottom-full mb-3">
               <button
                 type="button"
