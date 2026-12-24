@@ -56,7 +56,8 @@ export function MemberMark({ member, label, id, className = "" }: Props) {
   // 下に入りきらないときは上に開く（「…」のメニューと同じ決まり、D-125）
   useMenuPlacement(open, popup, container);
 
-  // 丸の真ん中にそろえ、画面・入れ物の端からはみ出す分だけ左右にずらす（表示する前に測る）
+  // 丸の真ん中にそろえ、画面・入れ物の端からはみ出す分だけ左右にずらす（表示する前に測る）。
+  // 見た目だけをずらす left ではなく margin で置き場所そのものを動かす（下の「幅を持たせない」と同じ理由）
   useLayoutEffect(() => {
     const anchor = container.current;
     const element = bubble.current;
@@ -69,7 +70,7 @@ export function MemberMark({ member, label, id, className = "" }: Props) {
       bounds.left,
       Math.min(center - width / 2, bounds.right - width),
     );
-    element.style.left = `${left - center}px`;
+    element.style.marginLeft = `${left - center}px`;
   }, [open, label]);
 
   return (
@@ -91,11 +92,13 @@ export function MemberMark({ member, label, id, className = "" }: Props) {
       </button>
       {open && (
         // 丸の真ん中から下（入りきらなければ上）へ出す。文は丸の読み上げと同じなので、読み上げには出さない。
-        // 見るだけのものなので押した操作は受けず、下に隠れた行・丸をそのまま押せるようにする（押すと外として閉じる）
+        // 見るだけのものなので押した操作は受けず、下に隠れた行・丸をそのまま押せるようにする（押すと外として閉じる）。
+        // 幅を持たせない（w-0）：幅があると、丸の真ん中から吹き出しの幅ぶん右へ見えない箱が残り、
+        // スマホ幅で画面の右端を越えてページが横に広がる（下に固定した帯もずれる）
         <span
           ref={popup}
           aria-hidden
-          className="group/popup pointer-events-none absolute top-full left-1/2 z-10 block pt-2 data-up:top-auto data-up:bottom-full data-up:pt-0 data-up:pb-2"
+          className="group/popup pointer-events-none absolute top-full left-1/2 z-10 block w-0 pt-2 data-up:top-auto data-up:bottom-full data-up:pt-0 data-up:pb-2"
         >
           <span
             ref={bubble}
