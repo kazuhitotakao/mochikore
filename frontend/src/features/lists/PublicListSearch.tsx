@@ -217,7 +217,7 @@ export function PublicListSearch({
           <FieldError id="keyword-error" message={errors.keyword} />
         </div>
         <div>
-          {/* SC-10-4：「すべて」と10種類。id は errors の項目名と同じにし、入力エラーのときにこの枠へカーソルを移す（C-04） */}
+          {/* SC-10-4：「すべて」と11種類。id は errors の項目名と同じにし、入力エラーのときにこの枠へカーソルを移す（C-04） */}
           <CategoryPicker
             id="category_id"
             label="カテゴリー"

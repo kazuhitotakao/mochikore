@@ -79,19 +79,19 @@ class PublicListTagTest extends ListApiTestCase
         return $this->signedIn($user)->getJson($uri);
     }
 
-    public function test_初期タグを134個入れ、繰り返しても重複せず、先に登録された書き方を残す(): void
+    public function test_初期タグを145個入れ、繰り返しても重複せず、先に登録された書き方を残す(): void
     {
-        $this->assertSame(134, Tag::where('is_initial', true)->count());
+        $this->assertSame(145, Tag::where('is_initial', true)->count());
         $this->assertSame(45, Tag::whereNotNull('common_sort_order')->count());
-        // 関連89個と、カテゴリーごとにおすすめに出す共通タグ（合わせて199個）
-        $this->assertSame(288, DB::table('category_tags')->count());
+        // 関連100個と、カテゴリーごとにおすすめに出す共通タグ（合わせて213個）
+        $this->assertSame(313, DB::table('category_tags')->count());
 
         // 利用者が先に「きゃんぷ」と入れていたら、その書き方のまま初期タグにする
         Tag::where('normalized_name', Tag::normalize('キャンプ'))->update(['name' => 'きゃんぷ', 'is_initial' => false]);
         $this->seed(TagSeeder::class);
 
-        $this->assertSame(134, Tag::count());
-        $this->assertSame(288, DB::table('category_tags')->count());
+        $this->assertSame(145, Tag::count());
+        $this->assertSame(313, DB::table('category_tags')->count());
         $camp = Tag::where('normalized_name', 'きゃんぷ')->firstOrFail();
         $this->assertSame('きゃんぷ', $camp->name);
         $this->assertTrue($camp->is_initial);
@@ -121,7 +121,7 @@ class PublicListTagTest extends ListApiTestCase
         ])->assertCreated()->assertJsonPath('data.tags', ['ソロキャンプ', 'キャンプ', '男性']);
 
         // 新しく作ったのは「ソロキャンプ」だけ（前後の空白は除く）
-        $this->assertSame(135, Tag::count());
+        $this->assertSame(146, Tag::count());
         $this->assertSame(['ソロキャンプ', 'キャンプ', '男性'], PublicList::findOrFail($this->publicId($list))->tags()->pluck('name')->all());
 
         // 送り直し（公開済み）は今ある公開内容を返し、タグも変えない
@@ -259,7 +259,7 @@ class PublicListTagTest extends ListApiTestCase
         // 共通タグは、人気 → このカテゴリー用の共通タグだけ（共通タグ全体の順では埋めない）。20件を超えても切らない
         $this->getAs($users[0], '/api/tags/suggestions?category_id='.$this->categoryId(self::HOBBY))->assertOk()
             ->assertExactJson(['data' => [
-                'category' => ['登山', 'ソロキャンプ', 'キャンプ', 'バーベキュー', '釣り', 'ジム', 'ゴルフ', 'スキー', 'スノーボード', 'ライブ', 'フェス', '推し活'],
+                'category' => ['登山', 'ソロキャンプ', 'キャンプ', 'バーベキュー', '釣り', 'ジム', 'ゴルフ', 'スキー', 'スノーボード', 'ライブ', 'フェス', '推し活', '習い事'],
                 'common' => [
                     '男の子',
                     '男性', '女性', '大人', '子連れ', '家族', '子ども', '小学生', 'ペット',
@@ -282,6 +282,71 @@ class PublicListTagTest extends ListApiTestCase
                     '雨の日', '暑さ対策', '寒さ対策',
                 ],
             ]]);
+    }
+
+    public function test_イベント・行事のおすすめを表の順に出し、関連の初期タグのないその他は人気タグだけを関連に出す(): void
+    {
+        $user = User::factory()->create();
+
+        // D-267：イベント・行事は関連17個と共通14個。その他から移したお誕生日・クリスマス・お正月もここに出す
+        $this->getAs($user, '/api/tags/suggestions?category_id='.$this->categoryId('イベント・行事'))->assertOk()
+            ->assertExactJson(['data' => [
+                'category' => [
+                    'お誕生日', 'ホームパーティー',
+                    'お正月', '節分', 'ひな祭り', 'こどもの日', '七夕', 'ハロウィン', 'クリスマス',
+                    '母の日', '父の日', '敬老の日',
+                    'お宮参り', 'お食い初め', '七五三',
+                    '忘年会', '新年会',
+                ],
+                'common' => ['男の子', '女の子', '大人', '家族', '子ども', '赤ちゃん', '乳児', '幼児', '小学生', '高齢者', '春', '夏', '秋', '冬'],
+            ]]);
+
+        // 受験は保育園・学校へ移した（習い事の趣味・スポーツは上のテストで確かめる）
+        $this->assertSame(['入園準備', '入学準備', '受験', '遠足'], array_slice(
+            $this->getAs($user, '/api/tags/suggestions?category_id='.$this->categoryId('保育園・学校'))->json('data.category'), 4, 4,
+        ));
+
+        // その他は関連の初期タグを持たない（画面は切り替えを出さずに共通タグだけを出す）。共通タグの表は今のまま
+        $other = '/api/tags/suggestions?category_id='.$this->categoryId('その他');
+        $this->getAs($user, $other)->assertOk()
+            ->assertExactJson(['data' => [
+                'category' => [],
+                'common' => [
+                    '男性', '女性', '大人', '家族', '子ども', '赤ちゃん', '幼児', '小学生', '中学生', '高校生', '大学生', '妊婦', '高齢者', 'ペット',
+                    '車', '電車',
+                    '春', '夏', '秋', '冬',
+                ],
+            ]]);
+
+        // 利用者が作ったタグも、ほかのカテゴリーと同じく5人以上が使えば人気タグとして関連に出す
+        $users = User::factory()->count(5)->create()->all();
+        $this->publishedByEach($users, 'その他', ['引っ越し']);
+        $this->publishedByEach(array_slice($users, 0, 4), 'その他', ['大掃除']);
+        $this->assertSame(['引っ越し'], $this->getAs($user, $other)->json('data.category'));
+    }
+
+    public function test_初期タグから外したタグは、付いている公開リストを残して利用者のタグと同じ扱いにする(): void
+    {
+        // D-267：前の TagSeeder で入っていた「引っ越し」「新生活」が、初期タグとして残っている状態
+        foreach (['引っ越し', '新生活'] as $name) {
+            Tag::create(['name' => $name, 'normalized_name' => Tag::normalize($name), 'is_initial' => true]);
+        }
+        $list = $this->publishedWith(null, 'その他', ['引っ越し']);
+
+        $this->seed(TagSeeder::class);
+
+        $this->assertFalse(Tag::where('name', '引っ越し')->firstOrFail()->is_initial);
+        $this->getJson("/api/public/lists/{$this->publicId($list)}")->assertOk()->assertJsonPath('data.tags', ['引っ越し']);
+        // 入力の候補には、一般公開中のリストで使われている分だけ出る
+        $this->getAs(User::factory()->create(), '/api/tags?keyword='.urlencode('引っ越し'))->assertOk()
+            ->assertExactJson(['data' => ['tags' => ['引っ越し'], 'exact_match' => true]]);
+        $this->getAs(User::factory()->create(), '/api/tags?keyword='.urlencode('新生活'))->assertOk()
+            ->assertExactJson(['data' => ['tags' => [], 'exact_match' => false]]);
+
+        // 毎日の整理で、どの公開リストにも付いていないものだけが消える
+        app(DailyCleanupService::class)->run();
+        $this->assertTrue(Tag::where('name', '引っ越し')->exists());
+        $this->assertFalse(Tag::where('name', '新生活')->exists());
     }
 
     public function test_人数が同じ人気タグは先に登録されたタグを先に出す(): void
@@ -404,7 +469,7 @@ class PublicListTagTest extends ListApiTestCase
         $this->assertTrue(Tag::where('name', 'ソロキャンプ')->exists());
         $this->assertFalse(Tag::whereIn('name', ['ぼっちキャンプ', '入院セット'])->exists());
         // 初期タグは使われていなくても残す
-        $this->assertSame(134, Tag::where('is_initial', true)->count());
+        $this->assertSame(145, Tag::where('is_initial', true)->count());
     }
 
     public function test_運営は管理コマンドで利用者のタグを消し、初期タグは消さない(): void

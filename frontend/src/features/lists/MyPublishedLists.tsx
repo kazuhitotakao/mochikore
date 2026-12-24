@@ -23,6 +23,7 @@ import { PreviewablePublicListLink } from "./PublicListPreview";
 import { publicListDetailFromListHref } from "./publicSearch";
 import { ReactionCounts } from "./ReactionCounts";
 import { TagPicker } from "./TagPicker";
+import { prefetchTagSuggestions } from "./tagSuggestions";
 import { firstTagError, tagLabel } from "./tags";
 import { useOwnListSearch } from "./useOwnListSearch";
 
@@ -315,7 +316,11 @@ export function MyPublishedLists({
                 <RowMenu
                   label={`「${list.title}」の公開リストの操作`}
                   open={openMenuId === list.id}
-                  onOpenChange={(open) => setOpenMenuId(open ? list.id : null)}
+                  onOpenChange={(open) => {
+                    // D-267：「タグを編集」で開く前に、そのカテゴリーのおすすめを読んでおく
+                    if (open) prefetchTagSuggestions(list.category.id);
+                    setOpenMenuId(open ? list.id : null);
+                  }}
                   disabled={sending || savingDisplayName || savingTags}
                   items={[
                     // D-82：公開した後にタグを変える。今のタグを選んだ状態で「タグを選択」を開く

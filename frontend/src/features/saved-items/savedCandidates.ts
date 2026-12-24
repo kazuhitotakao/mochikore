@@ -8,7 +8,7 @@ import type { SavedGroup, SavedItem } from "@/types/api";
  */
 type Candidates = { items?: SavedItem[]; groups?: SavedGroup[] };
 
-// カテゴリーは10種類で固定なので、数を限らない
+// カテゴリーは11種類で固定なので、数を限らない
 const candidates = new Map<number, Candidates>();
 
 /** 読み込めたよく使う項目を覚える */
