@@ -107,17 +107,38 @@ class UsualShoppingTest extends ListApiTestCase
         $this->assertTrue($list->updated_at->isBefore(now()->subHours(12)));
     }
 
-    public function test_戻した直後にチェックしても、今の日時で購入として記録する(): void
+    public function test_戻してから1分以内にチェックし直したら、戻したのを取り消したとみなし、前回と履歴を変えない(): void
     {
+        $before = $this->milk->fresh();
         $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
-        $this->assertNull($this->milk->fresh()->unchecked_at);
 
-        // D-245 の「外して1分以内の付け直し」にしない（API-37 でまとめて外したときと同じ）
+        // D-271：画面の「元に戻す」は、1件ずつのチェック（API-11）で送る。D-245 の付け直しとして前の記録を残す
+        $this->travel(59)->seconds();
+        $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true])
+            ->assertOk()
+            ->assertJsonPath('data.last_checked_at', $before->last_checked_at->toJSON());
+
+        $milk = $this->milk->fresh();
+        $this->assertTrue($milk->is_checked);
+        $this->assertTrue($milk->last_checked_at->equalTo($before->last_checked_at));
+        $this->assertSame($this->user->id, $milk->checked_by);
+        $this->assertNull($milk->previous_checked_at);
+        $this->assertNull($milk->unchecked_at);
+        $this->assertSame(1, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
+    }
+
+    public function test_戻してから1分たってチェックしたら、今の日時で購入として記録する(): void
+    {
+        $before = $this->milk->fresh();
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
+
+        $this->travel(61)->seconds();
         $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true])->assertOk();
 
         $milk = $this->milk->fresh();
         $this->assertTrue($milk->is_checked);
         $this->assertTrue($milk->last_checked_at->isAfter(now()->subMinute()));
+        $this->assertTrue($milk->previous_checked_at->equalTo($before->last_checked_at));
         $this->assertSame(2, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
     }
 
