@@ -290,6 +290,8 @@ export type BulkAddResult = {
   // D-172：よく使うグループから新しく作ったグループだけ。同じ名前の今あるグループに足したときは入らない
   groups: PackingListGroup[];
   items: PackingListItem[];
+  // D-270：「いつもの買い物」でチェックを外して戻した持ち物（送った item_ids のすべて、表示順）。戻さなければ []
+  unchecked_items: PackingListItem[];
 };
 
 // API-74 貼り付けた文からまとめて追加した結果（D-161）。groups は新しく作ったグループだけ、items は足した順

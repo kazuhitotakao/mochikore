@@ -10,7 +10,7 @@ export type SwipeAction = {
   key: string;
   // アイコンの下に出す短い言葉（4文字まで。「保存」「グループ」「削除」など）
   label: string;
-  // 読み上げ（「Tシャツをよく使う項目に保存」など。見える言葉を含める）
+  // 読み上げ（「Tシャツをお気に入りに保存」など。見える言葉を含める）
   ariaLabel: string;
   icon: IconName;
   tone: RowSwipeTone;

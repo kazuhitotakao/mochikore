@@ -42,6 +42,10 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { SaveGroupDialog } from "@/features/saved-items/SaveGroupDialog";
 import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
 import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
+import {
+  SHOPPING_CATEGORY_NAME,
+  usualSections,
+} from "@/features/saved-items/usualShopping";
 import type {
   BulkAddResult,
   Category,
@@ -288,7 +292,7 @@ type Props = {
   list: PackingListDetail;
   // D-148：ページ（Server Component）が描くたびに作る印。手元に残した画面を使い回したかを見分ける（lib/pageReuse.ts）
   renderId: string;
-  // SC-07-17：よく使う項目に保存するときのカテゴリーの選択肢（API-18）
+  // SC-07-17：お気に入りに保存するときのカテゴリーの選択肢（API-18）
   categories: Category[];
   // D-94：チェック済みを表示したまま SC-06・SC-09 へ行って戻ったときだけ true
   initialShowChecked: boolean;
@@ -454,7 +458,7 @@ export function ListDetail({
     list.id,
     groups.map((group) => group.id),
   );
-  // SC-07-17：よく使う項目に保存しようとしている持ち物。null なら保存のダイアログを出さない
+  // SC-07-17：お気に入りに保存しようとしている持ち物。null なら保存のダイアログを出さない
   const [savingItem, setSavingItem] = useState<PackingListItem | null>(null);
   // SC-07-27・D-172：よく使うグループに保存しようとしているグループ。null なら保存のダイアログを出さない
   const [savingGroupId, setSavingGroupId] = useState<number | null>(null);
@@ -902,6 +906,25 @@ export function ListDetail({
         (item) => !current.some((existing) => existing.id === item.id),
       ),
     ]);
+  }
+
+  // D-270：「いつもの買い物」から戻した（チェックを外した）持ち物を、保存できた値で一覧へ戻す。
+  // 隠れるのを待っている・下へ動くのを待っている分はやめ、外した覚え（D-245）も消す（この後のチェックは新しい購入として記録される）
+  function applyUnchecked(saved: PackingListItem[]) {
+    if (saved.length === 0) return;
+    const savedById = new Map(saved.map((item) => [item.id, item]));
+    for (const item of saved) {
+      cancelHide(item.id);
+      cancelSink(item.id);
+      recentUnchecks.current.delete(item.id);
+      groupCheckUndo.current.delete(item.group_id);
+    }
+    setItems((current) =>
+      current.map((existing) => {
+        const latest = savedById.get(existing.id);
+        return latest ? keepMemberNames(latest, existing) : existing;
+      }),
+    );
   }
 
   // API-74・D-161：貼り付けた文からまとめて追加できた。
@@ -3005,6 +3028,20 @@ export function ListDetail({
               listId={list.id}
               listCategoryId={meta.category.id}
               categories={categories}
+              // D-270：買い物のリストだけ「いつもの買い物」を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で出す
+              usual={
+                meta.category.name === SHOPPING_CATEGORY_NAME
+                  ? usualSections(
+                      groups,
+                      items.map((item) =>
+                        withUnsavedEdit(
+                          item,
+                          unsavedChanges.edits.get(item.id),
+                        ),
+                      ),
+                    )
+                  : null
+              }
               onClose={() => setPanelOpen(false)}
               onAdded={(result) => {
                 // API-34：項目は選んだ順に末尾へ、よく使うグループは同じ名前のグループの最後か新しいグループに入った（D-172）。
@@ -3012,6 +3049,7 @@ export function ListDetail({
                 const intoHiddenGroup =
                   result.items.filter(inHiddenGroup).length;
                 applyAddedWithGroups(result);
+                applyUnchecked(result.unchecked_items);
                 setPanelOpen(false);
                 // D-250：非表示のグループに入った項目は見えないので、知らせる
                 if (intoHiddenGroup > 0) {

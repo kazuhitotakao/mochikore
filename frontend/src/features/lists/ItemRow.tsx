@@ -67,7 +67,7 @@ type Props = {
   // D-150：失敗した編集の「もう一度保存」「取り消す」
   onRetryEdit: (item: PackingListItem) => void;
   onDiscardEdit: (item: PackingListItem) => void;
-  // SC-07-10・17：「よく使う項目に保存」を選んだとき。backToMenu はダイアログを「キャンセル」で閉じたときに
+  // SC-07-10・17：「お気に入りに保存」を選んだとき。backToMenu はダイアログを「キャンセル」で閉じたときに
   // この行の「…」を開き直す（D-189）
   onSaveAsFavorite: (item: PackingListItem, backToMenu: () => void) => void;
   // SC-07-28・D-249：「チェックの履歴」を開く（前回のチェックの「3日前」・「…」）。backToMenu は「…」から開いたときに、
@@ -297,7 +297,7 @@ export function ItemRow({
   }
 
   // SC-07-10：行の「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目を左スワイプのボタンに並べる。
-  // backToMenu は「よく使う項目に保存」をキャンセルしたときに「…」を開き直す（D-189）。スワイプから開いたときは開き直さない
+  // backToMenu は「お気に入りに保存」をキャンセルしたときに「…」を開き直す（D-189）。スワイプから開いたときは開き直さない
   function rowActions(backToMenu: () => void): RowMenuItem[] {
     return [
       // D-249（利用者が案から選んだ）・D-264：前回のチェックがある項目だけ。PC の「…」から開けるようにし、
@@ -314,11 +314,12 @@ export function ItemRow({
         : []),
       {
         key: "save",
-        label: "よく使う項目に保存",
+        // D-270（利用者が案から選んだ）：SC-08 の「お気に入り」のタブとそろえる
+        label: "お気に入りに保存",
         icon: "save",
         swipe: {
           label: "保存",
-          ariaLabel: `${shown.name}をよく使う項目に保存`,
+          ariaLabel: `${shown.name}をお気に入りに保存`,
           tone: "muted",
         },
         onSelect: () => onSaveAsFavorite(shown, backToMenu),
