@@ -56,6 +56,8 @@ class ShowPackingListTest extends ListApiTestCase
                     // D-119：所有者で、共同編集のメンバーも招待リンクもない
                     'is_owner' => true,
                     'member_count' => 0,
+                    // D-268：個人用のリストでは空
+                    'members' => [],
                     'invite_token' => null,
                     'invite_expires_at' => null,
                     'groups' => [

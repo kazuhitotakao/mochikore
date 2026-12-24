@@ -141,6 +141,39 @@ class MemberColorTest extends ListApiTestCase
 
         $this->actingAsUser($user)->getJson("/api/lists/{$list->id}")->assertOk()
             ->assertJsonPath('data.items.0.edited_by', null)
-            ->assertJsonPath('data.items.0.checked_by', null);
+            ->assertJsonPath('data.items.0.checked_by', null)
+            // D-268：リスト名の下に出すメンバーも返さない
+            ->assertJsonPath('data.members', []);
+    }
+
+    public function test_共同編集のリストは、所有者とメンバー全員の表示名と色を、所有者・参加した順で返す(): void
+    {
+        [$first, $second] = $this->twoPeopleWithSameNumber();
+        // 所有者のほうがIDが大きくても、所有者を先に並べる。何も操作していないメンバーも入れる
+        $list = PackingList::factory()->for($second)->create();
+        $third = User::factory()->create(['display_name' => 'あとから']);
+        $list->members()->create(['user_id' => $third->id]);
+        $list->members()->create(['user_id' => $first->id]);
+        $colors = $this->colors([$first->id, $second->id, $third->id]);
+
+        // D-268：表示名と色の番号だけで、利用者のIDなどは返さない（D-119）。見る人が誰でも同じ並び・同じ色
+        $expected = [
+            ['display_name' => $second->display_name, 'color' => $colors[$second->id]],
+            ['display_name' => $third->display_name, 'color' => $colors[$third->id]],
+            ['display_name' => $first->display_name, 'color' => $colors[$first->id]],
+        ];
+        $this->actingAsUser($second)->getJson("/api/lists/{$list->id}")->assertOk()
+            ->assertJsonPath('data.members', $expected);
+        $this->actingAsUser($first)->getJson("/api/lists/{$list->id}")->assertOk()
+            ->assertJsonPath('data.members', $expected);
+    }
+
+    public function test_メンバーの色は、項目の行の人の色と同じ(): void
+    {
+        [$first, $second] = $this->twoPeopleWithSameNumber();
+        [$list] = $this->sharedList($first, $second);
+
+        $data = $this->actingAsUser($first)->getJson("/api/lists/{$list->id}")->assertOk()->json('data');
+        $this->assertSame($data['items'][0]['edited_by'], $data['members'][1]);
     }
 }

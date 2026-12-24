@@ -118,6 +118,7 @@ import {
 } from "./itemSorting";
 import { ListBadges } from "./ListBadges";
 import { ListMenu } from "./ListMenu";
+import { MemberLegend } from "./MemberLegend";
 import { OrganizeItemsLink } from "./OrganizeItemsLink";
 import { SelectionList } from "./SelectionList";
 import { SHOW_CHECKED_PARAM } from "./showChecked";
@@ -381,6 +382,8 @@ export function ListDetail({
   const hasShareLink = list.is_owner && !moderated && shareToken !== null;
   // D-119：共同編集のメンバーの数（所有者を除く）と招待リンク。招待・外す操作の結果をこの画面の中で持つ
   const [memberCount, setMemberCount] = useState(initial.member_count);
+  // D-268：リスト名の下に出すメンバー（所有者とメンバー全員の表示名と色）。API-07 を読み直すたびに入れ替える
+  const [members, setMembers] = useState(initial.members ?? []);
   const [invite, setInvite] = useState<InviteLink | null>(
     initial.invite_token && initial.invite_expires_at
       ? {
@@ -979,6 +982,7 @@ export function ListDetail({
     setModerated(Boolean(latest.moderated_at));
     setShareToken(latest.share_token);
     setMemberCount(latest.member_count);
+    setMembers(latest.members ?? []);
     setInvite(
       latest.invite_token && latest.invite_expires_at
         ? {
@@ -1043,6 +1047,7 @@ export function ListDetail({
           : null,
         share_token: shareToken,
         member_count: memberCount,
+        members,
         invite_token: invite?.invite_token ?? null,
         invite_expires_at: invite?.invite_expires_at ?? null,
       },
@@ -1061,6 +1066,7 @@ export function ListDetail({
     moderated,
     shareToken,
     memberCount,
+    members,
     invite,
   ]);
 
@@ -2663,6 +2669,10 @@ export function ListDetail({
   }
 
   const FrameTag = combined ? "section" : "div";
+  // D-268：メンバーがいる間だけ出す（最後の1人を外した直後は、読み直しを待たずに消す）
+  const memberLegend = memberCount > 0 && members.length > 0 && (
+    <MemberLegend members={members} />
+  );
   // SC-07 のリスト名の行の右端に置く切り替え（D-139）
   const showCheckedToggle = renderShowCheckedToggle("");
 
@@ -2763,6 +2773,8 @@ export function ListDetail({
                       onMemberCountChange={(count) => {
                         rememberMemberCount(list.id, count);
                         setMemberCount(count);
+                        // D-268：メンバーを外した・顔ぶれが変わっていたら、リスト名の下のメンバーと行の丸を読み直す
+                        if (count !== memberCount) syncNow();
                       }}
                       invite={invite}
                       onInviteChange={(value) => {
@@ -2819,6 +2831,9 @@ export function ListDetail({
             {meta.description && (
               <p className="whitespace-pre-wrap">{meta.description}</p>
             )}
+            {/* D-268（利用者の指示）：共同編集のリストは、リスト名（説明文があればその下）の下にメンバーを小さく並べる。
+            リスト名に寄せて置き、一覧との間は今までどおり空ける */}
+            {memberLegend && <div className="-mt-2">{memberLegend}</div>}
           </>
         )}
 
@@ -2835,6 +2850,8 @@ export function ListDetail({
               : `contents ${combined ? COMBINED_SPLIT_SCROLL : ""}`
           }
         >
+          {/* D-268：まとめ表示では、それぞれのリストの見出しの下に、そのリストのメンバーを出す（中身と一緒に動く） */}
+          {combined && memberLegend}
           {selecting && (
             // SC-07-18：「選んで削除」の選ぶ表示。隠したグループは出さない（D-101）
             <SelectionList

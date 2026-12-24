@@ -342,6 +342,9 @@ export type PackingListDetail = PackingList & {
   // 招待リンク（32文字の英数字）と期限は所有者にだけ、期限内のものを返す
   is_owner: boolean;
   member_count: number;
+  // D-268：リスト名の下に出す、所有者とメンバー全員（所有者が先、あとは参加した順。自分も入る）。個人用のリストでは空。
+  // 画面が先に新しくなり、API がまだ返していない間はない（undefined）
+  members?: MemberName[];
   invite_token: string | null;
   invite_expires_at: string | null;
   // D-106：空グループのチェックは本人用の取得にだけ含める。
