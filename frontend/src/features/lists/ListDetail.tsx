@@ -411,12 +411,14 @@ export function ListDetail({
   const moderatedNoticeId = useId();
   // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを添える（D-118）。
   // D-255：項目1件を削除した後は「元に戻す」を添え、消した項目（restore）を持つ。
+  // D-271：「いつもの」から戻した後も「元に戻す」を添え、戻した項目のID（recheck）を持つ。
   // D-230：公開リスト詳細（SC-11）で公開リストを削除して戻ったときは、その結果から始める。
   // D-256：公開リスト・限定公開のリストをコピーして移ってきたときも同じ
   const [notice, setNotice] = useState<
     | string
     | { text: string; href: string }
     | { text: string; restore: PackingListItem }
+    | { text: string; recheck: number[] }
     | null
   >(carried?.text ?? null);
   const [reordering, setReordering] = useState(false);
@@ -913,22 +915,40 @@ export function ListDetail({
   }
 
   // D-270：「いつもの」から戻した（チェックを外した）持ち物を、保存できた値で一覧へ戻す。
-  // 隠れるのを待っている・下へ動くのを待っている分はやめ、外した覚え（D-245）も消す（この後のチェックは新しい購入として記録される）
-  function applyUnchecked(saved: PackingListItem[]) {
-    if (saved.length === 0) return;
+  // 隠れるのを待っている・下へ動くのを待っている分はやめる。
+  // D-271：Laravel は外した日時を覚えるので、1件ずつ外したときと同じく、1分以内の付け直し（「元に戻す」）は前の記録のまま出す（D-245）。
+  // ここで外れた（画面でチェック済みだった）項目を、行と同じ名前で返す。ほかの人が先に外していた分は入れない
+  function applyUnchecked(saved: PackingListItem[]): PackingListItem[] {
+    if (saved.length === 0) return [];
     const savedById = new Map(saved.map((item) => [item.id, item]));
+    const now = Date.now();
+    const returned = items
+      .filter((item) => item.is_checked && savedById.has(item.id))
+      .map((item) => withUnsavedEdit(item, unsavedChanges.edits.get(item.id)));
     for (const item of saved) {
       cancelHide(item.id);
       cancelSink(item.id);
-      recentUnchecks.current.delete(item.id);
       groupCheckUndo.current.delete(item.group_id);
     }
+    for (const item of returned) recentUnchecks.current.set(item.id, now);
     setItems((current) =>
       current.map((existing) => {
         const latest = savedById.get(existing.id);
         return latest ? keepMemberNames(latest, existing) : existing;
       }),
     );
+    return returned;
+  }
+
+  // D-271（利用者が案から選んだ）：「いつもの」から戻した項目を、チェック済みに戻す。1件ずつ押したチェックと同じく
+  // API-11 で押した順に送る。戻してから1分以内の付け直し（D-245）なので、前回のチェックと履歴は変わらない。
+  // 戻した後にチェックした項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
+  function handleRecheckUsual(ids: number[]) {
+    setNotice(null);
+    for (const item of items) {
+      if (ids.includes(item.id) && !item.is_checked) handleToggleCheck(item);
+    }
+    if (!pointerInput.current) pendingFocusId.current = savedItemsButtonId;
   }
 
   // API-74・D-161：貼り付けた文からまとめて追加できた。
@@ -3052,10 +3072,17 @@ export function ListDetail({
                 const intoHiddenGroup =
                   result.items.filter(inHiddenGroup).length;
                 applyAddedWithGroups(result);
-                applyUnchecked(result.unchecked_items);
+                const returned = applyUnchecked(result.unchecked_items);
                 setPanelOpen(false);
+                // D-271：「いつもの」から戻した項目は「元に戻す」を添えて知らせる（お気に入り・グループから足した分は戻さない）。
                 // D-250：非表示のグループに入った項目は見えないので、知らせる
-                if (intoHiddenGroup > 0) {
+                if (returned.length > 0) {
+                  setRestoreError(null);
+                  setNotice({
+                    text: `${returned.length === 1 ? `「${returned[0].name}」` : `${returned.length}件`}をリストに戻しました。${hiddenGroupNotice(intoHiddenGroup)}`,
+                    recheck: returned.map((item) => item.id),
+                  });
+                } else if (intoHiddenGroup > 0) {
                   setNotice(hiddenGroupNotice(intoHiddenGroup));
                 }
               }}
@@ -3143,6 +3170,17 @@ export function ListDetail({
                     >
                       開く
                     </AppLink>
+                  </>
+                ) : "recheck" in notice ? (
+                  <>
+                    {notice.text}
+                    <button
+                      type="button"
+                      onClick={() => handleRecheckUsual(notice.recheck)}
+                      className="btn-outline btn-sm tap-target"
+                    >
+                      元に戻す
+                    </button>
                   </>
                 ) : (
                   <>

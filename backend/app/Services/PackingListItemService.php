@@ -481,7 +481,8 @@ class PackingListItemService
     /**
      * D-270：「いつもの」で選んだ、このリストの持ち物を今日のリストへ戻す。新しい持ち物は作らず、チェックを外すだけなので、
      * 名前・メモ・グループ・並び順・付けた日時と人・チェックの履歴は残り、revision・親の更新日時も変えない（D-25）。
-     * まとめて外す（API-37）と同じく外した日時は覚えず、この後のチェックは新しい購入として記録する（D-245 の付け直しにしない）。
+     * D-271（利用者が案から選んだ）：1件ずつ外したときと同じく外した日時を覚え、1分以内の付け直し（画面の「元に戻す」）は
+     * 戻したのを取り消したとみなして前の記録を残す（D-245）。1分たった後のチェックは新しい購入として記録する。
      * 戻した人を、最後に追加した人にする（D-223）。すでに外れている項目（ほかのメンバーが先に戻したなど）は何も変えない。
      *
      * @param  list<int>  $itemIds
@@ -501,7 +502,7 @@ class PackingListItemService
         }
 
         $locked->items()->whereKey($itemIds)->where('is_checked', true)
-            ->update(['is_checked' => false, 'unchecked_at' => null, 'edited_by' => $user->id]);
+            ->update(['is_checked' => false, 'unchecked_at' => now(), 'edited_by' => $user->id]);
 
         return $locked->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
     }
