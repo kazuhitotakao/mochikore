@@ -15,8 +15,6 @@ class SavedGroupResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $repeatingIndexes = $this->items->values()->filter(fn ($item) => $item->is_repeating)->keys()->all();
-
         return [
             'id' => $this->id,
             'name' => $this->name,
@@ -25,7 +23,6 @@ class SavedGroupResource extends JsonResource
             // D-172：中の項目の名前（保存した順）。よく使う項目から追加（SC-08）で件数と中身を見せる。
             // グループ整理（SC-09）で保存したもの・今までに保存したものは空
             'items' => $this->items->pluck('name')->all(),
-            'repeating_item_indexes' => $this->when($repeatingIndexes !== [], $repeatingIndexes),
             'category' => [
                 'id' => $this->category->id,
                 'name' => $this->category->name,

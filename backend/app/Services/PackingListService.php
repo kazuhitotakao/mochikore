@@ -162,7 +162,6 @@ class PackingListService
                 'memo' => $item->memo,
                 'sort_order' => $item->sort_order,
                 'is_checked' => false,
-                'is_repeating' => $item->is_repeating,
                 'is_hidden' => $original instanceof PackingList && $item->is_hidden,
             ]);
             // D-223：写した本人を、最後に追加・変えた人にする（元の項目の人は写さない）

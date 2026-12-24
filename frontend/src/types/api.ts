@@ -175,8 +175,7 @@ export type PackingList = {
   updated_at: string;
 };
 
-// D-122：グループごとのチェックの動き。normal は「通常」（チェックしたら隠す）、
-// repeat は「繰り返し利用」（チェックしたら隠し、表示中は前回のチェック日を出す）
+// D-122・D-248：グループごとのチェックの動き。旧画面との互換用で、Laravel はいつも normal を返す
 export type GroupCheckMode = "normal" | "repeat";
 
 export type PackingListGroup = {
@@ -201,14 +200,12 @@ export type PackingListItem = {
   group_id: number | null;
   sort_order: number;
   is_checked: boolean;
-  // 項目自身の設定。グループの設定とは別に、移動後も保つ。
-  is_repeating: boolean;
   // D-250：非表示にした項目。共同編集のメンバーにも同じに隠れる。公開・限定公開の内容には入れない
   is_hidden: boolean;
   // D-122：最後にチェックを付けた日時（UTC）。チェックしたことがなければ null。
-  // 項目かグループが繰り返し利用のときに「前回」として出す
+  // D-264：行に「前回」として出す（すべての項目）
   last_checked_at: string | null;
-  // D-130：最後にチェックを付けた人（last_checked_at と組。外しても残る）。API-07 とチェックを変える API-11・37 だけが返し、
+  // D-130：最後にチェックを付けた人（last_checked_at と組。外しても残る）。チェック済みの行に出す（D-266）。API-07 とチェックを変える API-11・37 だけが返し、
   // ほかの応答にはない（undefined）。メンバーがいる共同編集のリストで、今の所有者・メンバーが付けた持ち物だけ。それ以外は null
   checked_by?: MemberName | null;
   // D-223：最後に追加した人・名前かメモを変えた人。チェックしていない持ち物の行に出す。API-07 と、項目を足す・名前やメモを変える
@@ -217,7 +214,7 @@ export type PackingListItem = {
   edited_by?: MemberName | null;
 };
 
-// API-91・D-249：繰り返し利用の項目のチェックの履歴の1件（新しい順に10件まで）。checked_at は UTC。
+// API-91・D-249・D-264：項目のチェックの履歴の1件（新しい順に10件まで）。checked_at は UTC。
 // checked_by はメンバーがいる共同編集のリストで、今の所有者・メンバーが付けたときだけ（D-130 と同じ）。それ以外は null
 export type ItemCheck = {
   checked_at: string;
@@ -227,10 +224,12 @@ export type ItemCheck = {
 // D-130・D-223：チェックした人・追加・変えた人の表示名。自分の分も返す。利用者のIDは返さない（D-119）
 export type MemberName = {
   display_name: string;
+  // D-266：表示名に添える丸の色の番号（0〜5）。人ごとに決まり、同じリストの中では重ならない（7人目からは重なる）。
+  // 同じ顔ぶれなら、所有者が誰でも・どのリストでも同じ番号になる
+  color: number;
 };
 
 // API-16：チェック状態と前回チェックした日を型にも含めず、公開画面から編集操作へ渡さない。
-// グループの check_mode は「繰り返し利用」の印を出すために含む（D-122）。
 // いいね・コピーした人の数と、見ている人がいいねしているか・公開した本人かは API-16 だけが返す（API-48 にはない、D-203）。
 // タグも API-16 だけ（D-82）
 export type PublicPackingListDetail = PublicPackingListSummary &
@@ -256,14 +255,13 @@ export type SavedItem = {
   category: CategorySummary;
 };
 
-// よく使うグループ1件。API-39・40 で同じ形（D-102）。チェックの動きも覚える（D-122）
+// よく使うグループ1件。API-39・40 で同じ形（D-102）
 export type SavedGroup = {
   id: number;
   name: string;
   check_mode: GroupCheckMode;
   // D-172：中の項目の名前（保存した順）。グループ整理（SC-09）で保存したもの・今までに保存したものは空
   items: string[];
-  repeating_item_indexes?: number[];
   category: CategorySummary;
 };
 

@@ -18,6 +18,16 @@ class CheckedByTest extends ListApiTestCase
 
     private User $member;
 
+    /**
+     * D-266：応答の形（表示名と、このリストの人たちの中で決まる色の番号）
+     *
+     * @var array{display_name: string, color: int}
+     */
+    private array $mother;
+
+    /** @var array{display_name: string, color: int} */
+    private array $taro;
+
     private PackingList $list;
 
     private PackingListItem $milk;
@@ -30,6 +40,7 @@ class CheckedByTest extends ListApiTestCase
 
         $this->owner = User::factory()->create(['display_name' => 'おかあさん']);
         $this->member = User::factory()->create(['display_name' => 'たろう', 'password' => 'Password1!']);
+        [$this->mother, $this->taro] = $this->memberNames($this->owner, $this->member);
         $this->list = PackingList::factory()->for($this->owner)->create();
         $this->milk = PackingListItem::factory()->for($this->list)->create(['name' => '牛乳', 'sort_order' => 1]);
         $this->egg = PackingListItem::factory()->for($this->list)->create(['name' => '卵', 'sort_order' => 2]);
@@ -79,15 +90,15 @@ class CheckedByTest extends ListApiTestCase
 
         $this->assertSame($this->member->id, $this->milk->fresh()->checked_by);
         $this->assertSame([
-            '牛乳' => ['display_name' => 'たろう'],
+            '牛乳' => $this->taro,
             '卵' => null,
         ], $this->checkers($this->owner));
         // 自分がチェックした分も、ほかの人と同じ表示名で返す（利用者の指示、2026-11-29）
-        $this->assertSame(['display_name' => 'たろう'], $this->checkers($this->member)['牛乳']);
+        $this->assertSame($this->taro, $this->checkers($this->member)['牛乳']);
 
         // 所有者のチェックも、メンバーには所有者の表示名で返す
         $this->check($this->owner, $this->egg);
-        $this->assertSame(['display_name' => 'おかあさん'], $this->checkers($this->member)['卵']);
+        $this->assertSame($this->mother, $this->checkers($this->member)['卵']);
     }
 
     public function test_チェックを変える応答にも、チェックした人を返す(): void
@@ -96,12 +107,12 @@ class CheckedByTest extends ListApiTestCase
         $this->actingAsUser($this->member)
             ->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true])
             ->assertOk()
-            ->assertJsonPath('data.checked_by', ['display_name' => 'たろう']);
+            ->assertJsonPath('data.checked_by', $this->taro);
 
         // API-37：今回付けた持ち物は付けた人、付いていた持ち物は前の人のまま返す
         $this->bulkCheck($this->owner, true)
-            ->assertJsonPath('data.0.checked_by', ['display_name' => 'たろう'])
-            ->assertJsonPath('data.1.checked_by', ['display_name' => 'おかあさん']);
+            ->assertJsonPath('data.0.checked_by', $this->taro)
+            ->assertJsonPath('data.1.checked_by', $this->mother);
 
         // 項目を足す応答（API-10）は、足した人（D-223）と一緒に返す。足したばかりなのでチェックした人はいない
         $this->actingAsUser($this->owner)
@@ -126,7 +137,7 @@ class CheckedByTest extends ListApiTestCase
         $this->actingAsUser($this->owner)->patchJson("/api/items/{$this->milk->id}", ['name' => '低脂肪乳'])->assertOk();
 
         $this->assertSame($this->member->id, $this->milk->fresh()->checked_by);
-        $this->assertSame(['display_name' => 'たろう'], $this->checkers($this->owner)['低脂肪乳']);
+        $this->assertSame($this->taro, $this->checkers($this->owner)['低脂肪乳']);
     }
 
     public function test_まとめて外しても、チェックした人は前回の日付と一緒に残る(): void
@@ -139,18 +150,18 @@ class CheckedByTest extends ListApiTestCase
 
         // API-37：まとめて外しても、付けてからの時間に関係なく残る（D-122 の前回の日付と同じ）
         $this->bulkCheck($this->owner, false)
-            ->assertJsonPath('data.0.checked_by', ['display_name' => 'おかあさん'])
-            ->assertJsonPath('data.1.checked_by', ['display_name' => 'たろう']);
+            ->assertJsonPath('data.0.checked_by', $this->mother)
+            ->assertJsonPath('data.1.checked_by', $this->taro);
         $this->assertSame([
-            '牛乳' => ['display_name' => 'おかあさん'],
-            '卵' => ['display_name' => 'たろう'],
+            '牛乳' => $this->mother,
+            '卵' => $this->taro,
         ], $this->checkers($this->member));
 
         // API-13：チェックを全部外しても残る
         $this->check($this->member, $this->milk);
         $this->actingAsUser($this->owner)->postJson("/api/lists/{$this->list->id}/reset-checks")->assertNoContent();
         $this->assertFalse($this->milk->fresh()->is_checked);
-        $this->assertSame(['display_name' => 'たろう'], $this->checkers($this->owner)['牛乳']);
+        $this->assertSame($this->taro, $this->checkers($this->owner)['牛乳']);
     }
 
     public function test_1件ずつ外したときは、1分以内なら付ける前の人に戻し、過ぎたら残す(): void
@@ -167,7 +178,7 @@ class CheckedByTest extends ListApiTestCase
         $this->actingAsUser($this->member)
             ->patchJson("/api/items/{$this->milk->id}", ['is_checked' => false])
             ->assertOk()
-            ->assertJsonPath('data.checked_by', ['display_name' => 'おかあさん']);
+            ->assertJsonPath('data.checked_by', $this->mother);
         $milk = $this->milk->fresh();
         $this->assertSame('2026-11-29 10:00:00', $milk->last_checked_at->format('Y-m-d H:i:s'));
         $this->assertSame($this->owner->id, $milk->checked_by);
@@ -178,7 +189,7 @@ class CheckedByTest extends ListApiTestCase
         $this->travel(2)->minutes();
         $this->check($this->owner, $this->milk, false);
         $this->assertSame($this->member->id, $this->milk->fresh()->checked_by);
-        $this->assertSame(['display_name' => 'たろう'], $this->checkers($this->owner)['牛乳']);
+        $this->assertSame($this->taro, $this->checkers($this->owner)['牛乳']);
     }
 
     public function test_個人用のリストと、今のメンバーでない人のチェックには返さない(): void

@@ -12,8 +12,8 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * V-29・D-248 旧画面が送るグループの種類 check_mode（normal・repeat）。
- * 繰り返し利用は項目ごとに持つので（D-243）、repeat が来たら中の項目を繰り返し利用にして、グループは normal のまま保存する。
+ * V-29・D-248・D-264 旧画面が送るグループの種類 check_mode（normal・repeat）。
+ * D-264 で繰り返し利用の設定をやめたので、repeat が来てもグループは normal のまま保存し、中の項目の設定（is_repeating）も変えない。
  * SC-07 の見出しからは API-44、グループ整理（SC-09）からは API-30 で送られていた。
  */
 class GroupCheckModeTest extends ListApiTestCase
@@ -76,6 +76,14 @@ class GroupCheckModeTest extends ListApiTestCase
         ]);
     }
 
+    /**
+     * D-264：繰り返し利用の設定（列だけ残している is_repeating）を新しく書いていないこと。
+     */
+    private function assertNoRepeatingItems(): void
+    {
+        $this->assertSame([], PackingListItem::withTrashed()->where('is_repeating', true)->pluck('id')->all());
+    }
+
     private function assertListUntouched(): void
     {
         $list = $this->list->fresh();
@@ -83,7 +91,7 @@ class GroupCheckModeTest extends ListApiTestCase
         $this->assertTrue($list->updated_at->isBefore(now()->subHours(12)));
     }
 
-    public function test_repeatを送ると中の項目を繰り返し利用にし、グループはnormalのまま返す(): void
+    public function test_repeatを送ってもグループはnormalのまま返し、中の項目は変えない(): void
     {
         $deleted = PackingListItem::factory()->for($this->list)->create(['name' => '塩', 'sort_order' => 3, 'group_id' => $this->other->id]);
         $deleted->delete();
@@ -95,42 +103,21 @@ class GroupCheckModeTest extends ListApiTestCase
             ]]);
 
         $this->assertSame(GroupCheckMode::Normal, $this->other->fresh()->check_mode);
-        $this->assertTrue($this->miso->fresh()->is_repeating);
-        // ほかのグループの項目と、削除済みの項目は変えない（API-90 と同じ）
-        $this->assertFalse($this->milk->fresh()->is_repeating);
-        $this->assertFalse(PackingListItem::withTrashed()->find($deleted->id)->is_repeating);
-        // 項目の設定だけなので、API-90 と同じく版も更新日時も変えない
+        $this->assertNoRepeatingItems();
+        // 何も変わらないので、版も更新日時も変えない
         $this->assertListUntouched();
     }
 
-    public function test_もう繰り返し利用の項目だけなら何も変えない(): void
-    {
-        $this->miso->forceFill(['is_repeating' => true])->save();
-
-        $this->change($this->other, 'repeat')->assertOk()->assertJsonPath('data.check_mode', 'normal');
-
-        $this->assertTrue($this->miso->fresh()->is_repeating);
-        $this->assertListUntouched();
-    }
-
-    public function test_名前とrepeatを一度に送れ、名前だけの変更では項目の設定を変えない(): void
+    public function test_名前とrepeatを一度に送れ、名前だけを変える(): void
     {
         $this->actingAsUser($this->user)
             ->patchJson("/api/groups/{$this->other->id}", ['name' => '日用品', 'check_mode' => 'repeat'])
             ->assertOk()
             ->assertJsonPath('data.name', '日用品')
             ->assertJsonPath('data.check_mode', 'normal');
-        $this->assertTrue($this->miso->fresh()->is_repeating);
+        $this->assertNoRepeatingItems();
         // 名前が変わったので、グループの変更として版を進める（D-109）
         $this->assertSame(5, $this->list->fresh()->grouping_revision);
-
-        // C-03：送らなかった項目は変えない
-        $this->miso->forceFill(['is_repeating' => false])->save();
-        $this->patchJson("/api/groups/{$this->other->id}", ['name' => '消耗品'])
-            ->assertOk()
-            ->assertJsonPath('data.check_mode', 'normal');
-        $this->assertFalse($this->miso->fresh()->is_repeating);
-        $this->assertSame(6, $this->list->fresh()->grouping_revision);
     }
 
     public function test_前後の空白は削ってから比べる(): void
@@ -138,7 +125,7 @@ class GroupCheckModeTest extends ListApiTestCase
         // C-01：Laravel 標準の空白削除の後に判定する
         $this->change($this->other, ' repeat ')->assertOk()->assertJsonPath('data.check_mode', 'normal');
 
-        $this->assertTrue($this->miso->fresh()->is_repeating);
+        $this->assertNoRepeatingItems();
     }
 
     /**
@@ -166,38 +153,27 @@ class GroupCheckModeTest extends ListApiTestCase
             ->assertJsonPath('code', 'validation_error')
             ->assertJsonPath('errors.check_mode', [self::MESSAGE]);
 
-        $this->assertFalse($this->miso->fresh()->is_repeating);
         $this->assertSame(4, $this->list->fresh()->grouping_revision);
     }
 
-    public function test_normalを送っても、項目の設定とチェックは変えない(): void
+    public function test_normalとrepeatのどちらでも、前の設定とチェックと日付はそのまま(): void
     {
+        // D-264：やめる前に繰り返し利用にしていた項目の設定は、列に残したまま変えない
         $this->miso->forceFill(['is_repeating' => true])->save();
-        $this->check($this->miso);
-
-        // 旧画面の「通常に戻す」。項目ごとの設定は、今の画面で項目ごとに戻す（D-243）
-        $this->travelTo(Carbon::parse('2026-11-25 10:00:00'));
-        $this->change($this->other, 'normal')->assertOk()->assertJsonPath('data.check_mode', 'normal');
-
-        $miso = $this->miso->fresh();
-        $this->assertTrue($miso->is_repeating);
-        $this->assertTrue($miso->is_checked);
-        $this->assertTrue($miso->last_checked_at->equalTo(Carbon::parse('2026-11-24 10:00:00')));
-        $this->assertSame(4, $this->list->fresh()->grouping_revision);
-    }
-
-    public function test_repeatを送っても、前の日のチェックと日付はそのまま(): void
-    {
         $this->check($this->miso);
 
         // D-122：チェックは自動では外れない
         $this->travelTo(Carbon::parse('2026-11-25 10:00:00'));
-        $this->change($this->other, 'repeat')->assertOk();
+        foreach (['normal', 'repeat'] as $mode) {
+            $this->change($this->other, $mode)->assertOk()->assertJsonPath('data.check_mode', 'normal');
+        }
 
+        $this->assertDatabaseHas('packing_list_items', ['id' => $this->miso->id, 'is_repeating' => true]);
         $items = collect($this->getJson("/api/lists/{$this->list->id}")->assertOk()->json('data.items'))->keyBy('name');
-        $this->assertTrue($items['味噌']['is_repeating']);
+        $this->assertArrayNotHasKey('is_repeating', $items['味噌']);
         $this->assertTrue($items['味噌']['is_checked']);
         $this->assertSame(Carbon::parse('2026-11-24 10:00:00')->toJSON(), $items['味噌']['last_checked_at']);
+        $this->assertSame(4, $this->list->fresh()->grouping_revision);
     }
 
     public function test_残っていたrepeatのグループは、repeatを送るとnormalに直す(): void
@@ -207,7 +183,7 @@ class GroupCheckModeTest extends ListApiTestCase
         $this->change($this->other, 'repeat')->assertOk()->assertJsonPath('data.check_mode', 'normal');
 
         $this->assertSame(GroupCheckMode::Normal, $this->other->fresh()->check_mode);
-        $this->assertTrue($this->miso->fresh()->is_repeating);
+        $this->assertNoRepeatingItems();
     }
 
     public function test_共同編集のメンバーも送れ、他人と未認証は変えられない(): void
@@ -216,8 +192,7 @@ class GroupCheckModeTest extends ListApiTestCase
         $this->list->members()->create(['user_id' => $member->id]);
 
         // D-119：中身の操作なので、メンバーも使える
-        $this->change($this->other, 'repeat', $member)->assertOk();
-        $this->assertTrue($this->miso->fresh()->is_repeating);
+        $this->change($this->other, 'repeat', $member)->assertOk()->assertJsonPath('data.check_mode', 'normal');
 
         // D-43：他人のグループは、存在しないグループと同じ404
         $this->app['auth']->forgetGuards();
@@ -227,7 +202,7 @@ class GroupCheckModeTest extends ListApiTestCase
         $this->app['auth']->forgetGuards();
         $this->change($this->usual, 'repeat', User::factory()->unverified()->create())
             ->assertForbidden()->assertJsonPath('code', 'email_not_verified');
-        $this->assertFalse($this->milk->fresh()->is_repeating);
+        $this->assertNoRepeatingItems();
     }
 
     public function test_ほかのメンバーの自分だけのグループには送れない(): void
@@ -235,25 +210,24 @@ class GroupCheckModeTest extends ListApiTestCase
         $member = User::factory()->create();
         $this->list->members()->create(['user_id' => $member->id]);
         $private = PackingListGroup::factory()->for($this->list)->create(['name' => 'ひみつ', 'sort_order' => 2, 'private_user_id' => $member->id]);
-        $letter = PackingListItem::factory()->for($this->list)->create(['name' => '手紙', 'sort_order' => 3, 'group_id' => $private->id]);
+        PackingListItem::factory()->for($this->list)->create(['name' => '手紙', 'sort_order' => 3, 'group_id' => $private->id]);
 
         // D-236：存在しないグループと同じ404
         $this->change($private, 'repeat')->assertNotFound()->assertJsonPath('code', 'not_found');
-        $this->assertFalse($letter->fresh()->is_repeating);
 
         $this->app['auth']->forgetGuards();
         $this->change($private, 'repeat', $member)->assertOk()->assertJsonPath('data.check_mode', 'normal');
-        $this->assertTrue($letter->fresh()->is_repeating);
+        $this->assertNoRepeatingItems();
     }
 
-    public function test_グループ整理のrepeatは、保存した後の中の項目を繰り返し利用にする(): void
+    public function test_グループ整理のrepeatもnormalで保存し、中の項目は変えない(): void
     {
         $response = $this->saveGrouping([
             ['key' => 'a', 'id' => $this->usual->id, 'name' => 'いつもの買い物', 'check_mode' => 'normal'],
             ['key' => 'b', 'id' => $this->other->id, 'name' => 'その他の買い物', 'check_mode' => 'normal'],
             ['key' => 'c', 'id' => null, 'name' => '日用品の補充', 'check_mode' => 'repeat'],
         ], [$this->milk->id => 'a', $this->miso->id => 'c'], [
-            // D-183：同じ保存で足した項目も、入れたグループが repeat なら繰り返し利用にする
+            // D-183：同じ保存で足した項目も、繰り返し利用にはしない
             'new_items' => [['key' => 'n1', 'name' => '洗剤', 'group_key' => 'c'], ['key' => 'n2', 'name' => 'パン', 'group_key' => 'a']],
             'item_ids' => [$this->milk->id, 'n2', $this->miso->id, 'n1'],
         ])->assertOk();
@@ -261,12 +235,13 @@ class GroupCheckModeTest extends ListApiTestCase
         $response->assertJsonPath('data.groups.*.check_mode', ['normal', 'normal', 'normal'])
             ->assertJsonPath('data.groups.2.name', '日用品の補充')
             ->assertJsonPath('data.items.*.name', ['牛乳', 'パン', '味噌', '洗剤'])
-            ->assertJsonPath('data.items.*.is_repeating', [false, false, true, true])
+            ->assertJsonMissingPath('data.items.0.is_repeating')
             ->assertJsonPath('data.grouping_revision', 5);
         $this->assertSame(GroupCheckMode::Normal, PackingListGroup::where('name', '日用品の補充')->sole()->check_mode);
+        $this->assertNoRepeatingItems();
     }
 
-    public function test_グループ整理で構成を変えずにrepeatだけを送ると、項目の設定だけを変える(): void
+    public function test_グループ整理で構成を変えずにrepeatだけを送っても、何も変えない(): void
     {
         $groups = fn (string $mode) => [
             ['key' => 'a', 'id' => $this->usual->id, 'name' => 'いつもの買い物', 'check_mode' => 'normal'],
@@ -274,16 +249,13 @@ class GroupCheckModeTest extends ListApiTestCase
         ];
         $assignments = [$this->milk->id => 'a', $this->miso->id => 'b'];
 
-        $this->saveGrouping($groups('normal'), $assignments)->assertOk();
-        $this->assertFalse($this->miso->fresh()->is_repeating);
-        $this->assertListUntouched();
-
-        $this->saveGrouping($groups('repeat'), $assignments)->assertOk()
-            ->assertJsonPath('data.grouping_revision', 4)
-            ->assertJsonPath('data.groups.1.check_mode', 'normal')
-            ->assertJsonPath('data.items.*.is_repeating', [false, true]);
+        foreach (['normal', 'repeat'] as $mode) {
+            $this->saveGrouping($groups($mode), $assignments)->assertOk()
+                ->assertJsonPath('data.grouping_revision', 4)
+                ->assertJsonPath('data.groups.1.check_mode', 'normal');
+        }
         $this->assertSame(GroupCheckMode::Normal, $this->other->fresh()->check_mode);
-        // 項目の設定だけなので、API-90 と同じく版も更新日時も変えない
+        $this->assertNoRepeatingItems();
         $this->assertListUntouched();
     }
 
@@ -301,12 +273,10 @@ class GroupCheckModeTest extends ListApiTestCase
 
         $items = collect($response->json('data.items'))->keyBy('name');
         $this->assertSame($this->other->id, $items['牛乳']['group_id']);
-        // 保存した後に repeat のグループにいる項目だけが、繰り返し利用になる
-        $this->assertFalse($items['牛乳']['is_repeating']);
-        $this->assertTrue($items['味噌']['is_repeating']);
         $this->assertTrue($items['牛乳']['is_checked']);
         $this->assertTrue($items['味噌']['is_checked']);
         $this->assertTrue($this->milk->fresh()->last_checked_at->equalTo(Carbon::parse('2026-11-24 10:00:00')));
+        $this->assertNoRepeatingItems();
     }
 
     /**
@@ -338,8 +308,6 @@ class GroupCheckModeTest extends ListApiTestCase
             ->assertJsonPath('errors', ['groups.1.check_mode' => [self::MESSAGE]]);
 
         $this->assertSame('その他の買い物', $this->other->fresh()->name);
-        // 全体を断るので、正しく送ったほうのグループの項目も変えない
-        $this->assertFalse($this->milk->fresh()->is_repeating);
         $this->assertSame(4, $this->list->fresh()->grouping_revision);
     }
 }

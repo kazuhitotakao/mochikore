@@ -91,7 +91,7 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
         $added = $this->list->items()->where('sort_order', '>', 4)->orderBy('sort_order')->get();
         $item = fn (int $index, int $groupId, int $sortOrder) => [
             'id' => $added[$index]->id, 'name' => $added[$index]->name, 'memo' => null, 'group_id' => $groupId,
-            'sort_order' => $sortOrder, 'is_checked' => false, 'is_repeating' => $index === 0, 'is_hidden' => false, 'last_checked_at' => null,
+            'sort_order' => $sortOrder, 'is_checked' => false, 'is_hidden' => false, 'last_checked_at' => null,
             // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
             'checked_by' => null, 'edited_by' => null,
         ];
@@ -127,17 +127,18 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
         $this->assertSame(['未分類' => ['牛乳'], '洗面用具' => ['歯ブラシ', 'タオル']], $this->namesByGroup());
     }
 
-    public function test_個別の繰り返し設定を同じ名前の既存グループへ追加するときも引き継ぐ(): void
+    public function test_前に覚えた繰り返し利用の設定は、同じ名前の既存グループへ足すときも写さない(): void
     {
+        // D-264：繰り返し利用の設定はやめた（よく使うグループの列には残るが使わない）
         $existing = PackingListGroup::factory()->for($this->list)->create(['name' => $this->toiletries->name]);
         $this->toiletries->items()->where('name', 'タオル')->update(['is_repeating' => true]);
 
         $this->bulk(['saved_item_ids' => [], 'saved_group_ids' => [$this->toiletries->id], 'base_revision' => 3])
             ->assertCreated()->assertJsonPath('data.groups', [])
-            ->assertJsonPath('data.items.0.is_repeating', false)
-            ->assertJsonPath('data.items.1.is_repeating', true)
+            ->assertJsonMissingPath('data.items.1.is_repeating')
             ->assertJsonPath('data.items.1.group_id', $existing->id)
             ->assertJsonPath('data.items.1.is_checked', false);
+        $this->assertDatabaseMissing('packing_list_items', ['is_repeating' => true]);
     }
 
     public function test_同じ名前のグループがあれば、その最後に足し、グループの種類は変えない(): void

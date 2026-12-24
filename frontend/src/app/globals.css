@@ -113,6 +113,21 @@
   /* リストの公開・共同編集・招待の状態 */
   --color-list-status: #46658b;
   --color-list-status-soft: #e3edf9;
+  /* D-266：共同編集の表示名に添える丸の色（人ごと）。濃い色は頭文字、-soft は丸の地。
+     並びは Laravel が返す color（0〜5）の順。登録の近い人どうしは番号が隣になりやすいので、
+     隣どうし（6番目と1番目も）が似た色にならない順に並べている */
+  --color-member-1: #8a5a1c;
+  --color-member-1-soft: #f8e3c9;
+  --color-member-2: #46658b;
+  --color-member-2-soft: #e3edf9;
+  --color-member-3: #96465a;
+  --color-member-3-soft: #f8dde3;
+  --color-member-4: #5f574a;
+  --color-member-4-soft: #e8e1d3;
+  --color-member-5: #2f6652;
+  --color-member-5-soft: #dfeadb;
+  --color-member-6: #6b4c8f;
+  --color-member-6-soft: #ebe3f5;
   /* 削除・エラー */
   --color-danger: #b24a3b;
   /* D-151：押している間の色。薄い緑の地・深い緑の塗り・赤の塗りを一段濃くする（白・生成りの地は sand） */

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 /**
  * 持ち物。D-35：削除は一時削除にして、同じ内容画面の間は同じidのまま戻せるようにする。
  */
-#[Fillable(['name', 'memo', 'is_checked', 'is_repeating', 'is_hidden', 'sort_order'])]
+#[Fillable(['name', 'memo', 'is_checked', 'is_hidden', 'sort_order'])]
 class PackingListItem extends Model
 {
     /** @use HasFactory<PackingListItemFactory> */
@@ -50,7 +50,7 @@ class PackingListItem extends Model
     {
         return [
             'is_checked' => 'boolean',
-            'is_repeating' => 'boolean',
+            // D-264：is_repeating（やめた「繰り返し利用」の設定）は、将来「いつもの買い物」で引き継げるよう列だけ残し、読み書きしない
             // D-250：非表示にした項目。共同編集のメンバーにも同じに隠す
             'is_hidden' => 'boolean',
             // D-122：最後にチェックを付けた日時と、その1つ前。Fillable には入れず、チェックの処理だけが変える
@@ -84,7 +84,7 @@ class PackingListItem extends Model
     }
 
     /**
-     * D-249：繰り返し利用の項目にチェックを付けた履歴。
+     * D-249・D-264：項目にチェックを付けた履歴。
      *
      * @return HasMany<PackingListItemCheck, $this>
      */

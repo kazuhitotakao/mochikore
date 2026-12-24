@@ -18,6 +18,16 @@ class EditedByTest extends ListApiTestCase
 
     private User $member;
 
+    /**
+     * D-266：応答の形（表示名と、このリストの人たちの中で決まる色の番号）
+     *
+     * @var array{display_name: string, color: int}
+     */
+    private array $mother;
+
+    /** @var array{display_name: string, color: int} */
+    private array $taro;
+
     private PackingList $list;
 
     protected function setUp(): void
@@ -26,6 +36,7 @@ class EditedByTest extends ListApiTestCase
 
         $this->owner = User::factory()->create(['display_name' => 'おかあさん']);
         $this->member = User::factory()->create(['display_name' => 'たろう', 'password' => 'Password1!']);
+        [$this->mother, $this->taro] = $this->memberNames($this->owner, $this->member);
         $this->list = PackingList::factory()->for($this->owner)->create();
         $this->addMember($this->member);
     }
@@ -71,14 +82,14 @@ class EditedByTest extends ListApiTestCase
         $this->actingAsUser($this->member)
             ->postJson("/api/lists/{$this->list->id}/items", ['name' => '牛乳'])
             ->assertCreated()
-            ->assertJsonPath('data.edited_by', ['display_name' => 'たろう']);
+            ->assertJsonPath('data.edited_by', $this->taro);
         $this->addItem($this->owner, '卵');
         // この仕組みの前からある持ち物は、誰が足したか分からないので返さない
         PackingListItem::factory()->for($this->list)->create(['name' => 'パン', 'sort_order' => 9]);
 
         $expected = [
-            '牛乳' => ['display_name' => 'たろう'],
-            '卵' => ['display_name' => 'おかあさん'],
+            '牛乳' => $this->taro,
+            '卵' => $this->mother,
             'パン' => null,
         ];
         $this->assertSame($expected, $this->editors($this->owner));
@@ -95,18 +106,18 @@ class EditedByTest extends ListApiTestCase
         $this->actingAsUser($this->owner)
             ->patchJson("/api/items/{$milk->id}", ['name' => '牛乳'])
             ->assertOk()
-            ->assertJsonPath('data.edited_by', ['display_name' => 'たろう']);
+            ->assertJsonPath('data.edited_by', $this->taro);
         $this->assertSame($this->member->id, $milk->fresh()->edited_by);
 
         // メモを変えた人に替わる。応答にも返し、変えた直後から表示名を出せる
         $this->actingAsUser($this->owner)
             ->patchJson("/api/items/{$milk->id}", ['memo' => '1本'])
             ->assertOk()
-            ->assertJsonPath('data.edited_by', ['display_name' => 'おかあさん']);
+            ->assertJsonPath('data.edited_by', $this->mother);
 
         // 名前を変えた人に替わる
         $this->actingAsUser($this->member)->patchJson("/api/items/{$milk->id}", ['name' => '低脂肪乳'])->assertOk();
-        $this->assertSame(['低脂肪乳' => ['display_name' => 'たろう']], $this->editors($this->owner));
+        $this->assertSame(['低脂肪乳' => $this->taro], $this->editors($this->owner));
     }
 
     public function test_並べ替え・グループへの移動では変えない(): void
@@ -136,9 +147,9 @@ class EditedByTest extends ListApiTestCase
                 'groups' => [['name' => '洗面', 'items' => [['name' => '歯ブラシ', 'is_checked' => true]]]],
             ])
             ->assertCreated()
-            ->assertJsonPath('data.items.*.edited_by', [['display_name' => 'たろう'], ['display_name' => 'たろう']])
+            ->assertJsonPath('data.items.*.edited_by', [$this->taro, $this->taro])
             // D-130：チェック済みで足した項目は、チェックした人も返す
-            ->assertJsonPath('data.items.1.checked_by', ['display_name' => 'たろう']);
+            ->assertJsonPath('data.items.1.checked_by', $this->taro);
 
         // API-34：よく使う項目から
         $saved = SavedItem::factory()->for($this->owner)->create(['name' => '卵', 'category_id' => $this->list->category_id]);
@@ -148,7 +159,7 @@ class EditedByTest extends ListApiTestCase
                 'base_revision' => $this->list->fresh()->grouping_revision,
             ])
             ->assertCreated()
-            ->assertJsonPath('data.items.0.edited_by', ['display_name' => 'おかあさん']);
+            ->assertJsonPath('data.items.0.edited_by', $this->mother);
 
         // API-30：項目を整理で足した項目（D-183）
         $grouping = $this->actingAsUser($this->member)->getJson("/api/lists/{$this->list->id}/grouping")->assertOk()->json('data');
@@ -175,16 +186,16 @@ class EditedByTest extends ListApiTestCase
         $this->actingAsUser($this->member)
             ->postJson("/api/groups/{$bag->id}/convert-to-item")
             ->assertCreated()
-            ->assertJsonPath('data.item.edited_by', ['display_name' => 'たろう']);
+            ->assertJsonPath('data.item.edited_by', $this->taro);
 
         // 並びは問わず、名前ごとに比べる
         $this->assertEquals([
-            '牛乳' => ['display_name' => 'たろう'],
-            '歯ブラシ' => ['display_name' => 'たろう'],
-            '卵' => ['display_name' => 'おかあさん'],
-            '傘' => ['display_name' => 'たろう'],
-            'かばん' => ['display_name' => 'たろう'],
-            'タオル' => ['display_name' => 'おかあさん'],
+            '牛乳' => $this->taro,
+            '歯ブラシ' => $this->taro,
+            '卵' => $this->mother,
+            '傘' => $this->taro,
+            'かばん' => $this->taro,
+            'タオル' => $this->mother,
         ], $this->editors($this->owner));
     }
 
@@ -213,8 +224,8 @@ class EditedByTest extends ListApiTestCase
             ->assertOk();
 
         $editors = $this->editors($this->owner);
-        $this->assertSame(['display_name' => 'たろう'], $editors['卵']);
-        $this->assertSame(['display_name' => 'たろう'], $editors['パン']);
+        $this->assertSame($this->taro, $editors['卵']);
+        $this->assertSame($this->taro, $editors['パン']);
         // コピー元の項目は変えない
         $this->assertSame($this->owner->id, $copied->fresh()->edited_by);
     }

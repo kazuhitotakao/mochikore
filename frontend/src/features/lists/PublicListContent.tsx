@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type { PublicPackingListDetail } from "@/types/api";
 import { PublicBadge } from "./PublicBadge";
-import { RepeatBadge } from "./RepeatBadge";
 import { SelectMark } from "./SelectionList";
 import { tagLabel } from "./tags";
 
@@ -204,11 +203,6 @@ function PublicItems({
         const content = (
           <>
             {item.name}
-            {item.is_repeating && (
-              <span className="ml-1.5">
-                <RepeatBadge />
-              </span>
-            )}
             <ItemMemo memo={item.memo} />
           </>
         );

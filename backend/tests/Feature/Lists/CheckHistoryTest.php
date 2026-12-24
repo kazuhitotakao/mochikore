@@ -11,7 +11,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 
 /**
- * D-249：繰り返し利用の項目のチェックの履歴（API-11・37 で記録し、API-91 で新しい順に10件まで読む）。
+ * D-249・D-264：項目のチェックの履歴（API-11・37 で記録し、API-91 で新しい順に10件まで読む）。
+ * D-264 で繰り返し利用の設定をやめ、すべての項目で記録する。
  */
 class CheckHistoryTest extends ListApiTestCase
 {
@@ -19,14 +20,22 @@ class CheckHistoryTest extends ListApiTestCase
 
     private User $member;
 
+    /**
+     * D-266：応答の形（表示名と、このリストの人たちの中で決まる色の番号）
+     *
+     * @var array{display_name: string, color: int}
+     */
+    private array $mother;
+
+    /** @var array{display_name: string, color: int} */
+    private array $taro;
+
     private PackingList $list;
 
-    /** 繰り返し利用の項目 */
     private PackingListItem $milk;
 
     private PackingListItem $egg;
 
-    /** 通常の項目 */
     private PackingListItem $tissue;
 
     protected function setUp(): void
@@ -36,10 +45,11 @@ class CheckHistoryTest extends ListApiTestCase
         $this->at('2026-12-01 09:00:00');
         $this->owner = User::factory()->create(['display_name' => 'おかあさん']);
         $this->member = User::factory()->create(['display_name' => 'たろう']);
+        [$this->mother, $this->taro] = $this->memberNames($this->owner, $this->member);
         $this->list = PackingList::factory()->for($this->owner)->create(['grouping_revision' => 3]);
-        $this->milk = $this->item('牛乳', 1, true);
-        $this->egg = $this->item('卵', 2, true);
-        $this->tissue = $this->item('ティッシュ', 3, false);
+        $this->milk = $this->item('牛乳', 1);
+        $this->egg = $this->item('卵', 2);
+        $this->tissue = $this->item('ティッシュ', 3);
     }
 
     /**
@@ -52,11 +62,9 @@ class CheckHistoryTest extends ListApiTestCase
         return parent::actingAsUser($user);
     }
 
-    private function item(string $name, int $sortOrder, bool $repeating, ?PackingList $list = null): PackingListItem
+    private function item(string $name, int $sortOrder, ?PackingList $list = null): PackingListItem
     {
-        return PackingListItem::factory()->for($list ?? $this->list)->create([
-            'name' => $name, 'sort_order' => $sortOrder, 'is_repeating' => $repeating,
-        ]);
+        return PackingListItem::factory()->for($list ?? $this->list)->create(['name' => $name, 'sort_order' => $sortOrder]);
     }
 
     /**
@@ -90,7 +98,7 @@ class CheckHistoryTest extends ListApiTestCase
             ->all();
     }
 
-    public function test_繰り返し利用の項目にチェックを付けるたびに、日時と付けた人を新しい順に返す(): void
+    public function test_チェックを付けるたびに、日時と付けた人を新しい順に返す(): void
     {
         $this->check($this->milk);
         $this->at('2026-12-03 18:30:00');
@@ -107,25 +115,27 @@ class CheckHistoryTest extends ListApiTestCase
         $this->assertSame([], $this->times($this->egg));
     }
 
-    public function test_通常の項目は記録せず、まだチェックしていなければ空(): void
+    public function test_まだチェックしていなければ空で、付けたらどの項目も記録する(): void
     {
         $this->assertSame([], $this->times($this->milk));
 
+        // D-264：繰り返し利用の設定はやめたので、前に繰り返し利用にしていたかどうかに関係なく記録する
+        $this->tissue->forceFill(['is_repeating' => true])->save();
         $this->check($this->tissue);
+        $this->check($this->egg);
 
-        $this->assertSame(0, PackingListItemCheck::count());
-        // 最後のチェックは、通常の項目でも1件として返す（繰り返し利用にしたときに出す、D-242）
+        $this->assertSame(2, PackingListItemCheck::count());
         $this->assertSame(['12-01 09:00'], $this->times($this->tissue));
+        $this->assertSame(['12-01 09:00'], $this->times($this->egg));
     }
 
-    public function test_記録を始める前・繰り返し利用にする前の最後のチェックも出し、次のチェックで残す(): void
+    public function test_記録を始める前の最後のチェックも出し、次のチェックで残す(): void
     {
-        // 通常の項目のときに付けて、夜に外した
-        $this->check($this->tissue);
+        // D-264 より前に通常の項目として付けたチェック（日時だけがあり、履歴の行はない）
+        $this->tissue->forceFill(['last_checked_at' => now(), 'checked_by' => $this->owner->id])->save();
         $this->at('2026-12-01 20:00:00');
-        $this->check($this->tissue, false);
-        $this->actingAsUser($this->owner)->patchJson("/api/items/{$this->tissue->id}", ['is_repeating' => true])->assertOk();
 
+        $this->assertSame(0, PackingListItemCheck::count());
         $this->assertSame(['12-01 09:00'], $this->times($this->tissue));
 
         $this->at('2026-12-02 09:00:00');
@@ -168,7 +178,7 @@ class CheckHistoryTest extends ListApiTestCase
         $this->assertSame(['12-02 09:02', '12-01 09:00'], $this->times($this->milk));
     }
 
-    public function test_見出しからまとめて付けたときも、今回付けた繰り返し利用の項目だけを残す(): void
+    public function test_見出しからまとめて付けたときも、今回付けた項目だけを残す(): void
     {
         $this->check($this->egg);
         $this->at('2026-12-02 09:00:00');
@@ -182,7 +192,7 @@ class CheckHistoryTest extends ListApiTestCase
         $this->assertSame(['12-02 09:00'], $this->times($this->milk));
         // 卵は付いていたので、まとめて付けても記録を増やさない
         $this->assertSame(['12-01 09:00'], $this->times($this->egg));
-        $this->assertSame(0, $this->tissue->checks()->count());
+        $this->assertSame(['12-02 09:00'], $this->times($this->tissue));
         // チェックだけなので、revision も一覧の順番も変えない（D-25）
         $this->assertSame(3, $this->list->fresh()->grouping_revision);
 
@@ -220,13 +230,13 @@ class CheckHistoryTest extends ListApiTestCase
         $this->check($this->milk);
 
         $this->history($this->milk, $this->member)->assertOk()
-            ->assertJsonPath('data.*.checked_by', [['display_name' => 'おかあさん'], ['display_name' => 'たろう']]);
+            ->assertJsonPath('data.*.checked_by', [$this->mother, $this->taro]);
 
         // 抜けた人の表示名は返さない（D-130）。日時は残す。ほかのメンバーが残っているので共同編集のまま
         $this->list->members()->create(['user_id' => User::factory()->create()->id]);
         $membership->delete();
         $this->history($this->milk)->assertOk()
-            ->assertJsonPath('data.*.checked_by', [['display_name' => 'おかあさん'], null]);
+            ->assertJsonPath('data.*.checked_by', [$this->mother, null]);
 
         // 共同編集を終えたリストでは、表示名を返さない（個人用のリストと同じ）
         $this->list->members()->delete();
@@ -272,7 +282,6 @@ class CheckHistoryTest extends ListApiTestCase
 
         $copy = $this->actingAsUser($this->owner)->postJson("/api/lists/{$other->id}/duplicate", ['title' => '牛乳のコピー'])->assertCreated()->json('data.id');
         $copied = PackingListItem::where('packing_list_id', $copy)->sole();
-        $this->assertTrue($copied->is_repeating);
         $this->assertSame([], $this->times($copied));
 
         // 項目を完全に消すと一緒に消える

@@ -118,7 +118,6 @@ export function SavedGroupCandidates({
                     disabled={taken || full}
                     className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left press disabled:opacity-50"
                   >
-                    {/* D-122：繰り返し利用で覚えた候補は、名前の下に印を付ける（名前の幅を狭めない）。通常の候補には出さない */}
                     <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
                       <span className="max-w-full wrap-break-word">
                         {savedGroup.name}

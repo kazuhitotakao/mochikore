@@ -63,8 +63,8 @@ class BulkAddItemsTest extends ListApiTestCase
                 'groups' => [],
                 'items' => [
                     // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
-                    ['id' => $added[0]->id, 'name' => '卵', 'memo' => null, 'group_id' => null, 'sort_order' => 6, 'is_checked' => false, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
-                    ['id' => $added[1]->id, 'name' => '牛乳', 'memo' => null, 'group_id' => null, 'sort_order' => 7, 'is_checked' => false, 'is_repeating' => false, 'is_hidden' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
+                    ['id' => $added[0]->id, 'name' => '卵', 'memo' => null, 'group_id' => null, 'sort_order' => 6, 'is_checked' => false, 'is_hidden' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
+                    ['id' => $added[1]->id, 'name' => '牛乳', 'memo' => null, 'group_id' => null, 'sort_order' => 7, 'is_checked' => false, 'is_hidden' => false, 'last_checked_at' => null, 'checked_by' => null, 'edited_by' => null],
                 ],
             ],
         ]);

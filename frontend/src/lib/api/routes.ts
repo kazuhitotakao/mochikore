@@ -130,7 +130,7 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "DELETE", path: /^\/items\/\d+$/ },
   // API-25：削除した項目を戻す。削除した直後の通知の「元に戻す」だけで使う（D-255）
   { method: "POST", path: /^\/items\/\d+\/restore$/ },
-  // API-91：繰り返し利用の項目のチェックの履歴（D-249）。読むだけ
+  // API-91：項目のチェックの履歴（D-249・D-264）。読むだけ
   { method: "GET", path: /^\/items\/\d+\/check-history$/ },
   // API-31・32・33。API-31 の category_id はクエリで送る（Laravel が確かめる）
   { method: "GET", path: /^\/saved-items$/ },
@@ -149,6 +149,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   // API-75・76：項目をグループにする・グループを項目にする（D-166）
   { method: "POST", path: /^\/items\/\d+\/convert-to-group$/ },
   { method: "POST", path: /^\/groups\/\d+\/convert-to-item$/ },
+  // API-90：旧画面の「全項目に繰り返しを設定」。D-264 で画面からはなくしたが、開いたままの旧画面が送っても
+  // 404 にならないよう通す（Laravel は何も変えずに受け流す）
   { method: "POST", path: /^\/groups\/\d+\/repeat-items$/ },
 ];
 

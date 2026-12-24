@@ -70,7 +70,8 @@ class TransferItemsTest extends ListApiTestCase
         $this->assertSame(['タオル', '歯ブラシ'], $copied->pluck('name')->all());
         $this->assertSame([8, 9], $copied->pluck('sort_order')->all());
         $this->assertSame([false, false], $copied->pluck('is_checked')->all());
-        $this->assertSame([false, true], $copied->pluck('is_repeating')->all());
+        // D-264：前に繰り返し利用にしていた設定は写さない
+        $this->assertDatabaseMissing('packing_list_items', ['packing_list_id' => $this->target->id, 'is_repeating' => true]);
         $this->assertSame([null, null], $copied->pluck('last_checked_at')->all());
         $this->assertSame([$targetGroup->id, $targetGroup->id], $copied->pluck('group_id')->all());
         $this->assertNotContains($toothbrush->id, $copied->modelKeys());
@@ -109,7 +110,8 @@ class TransferItemsTest extends ListApiTestCase
         $this->assertSame($this->target->id, $moved->packing_list_id);
         $this->assertNull($moved->group_id);
         $this->assertTrue($moved->is_checked);
-        $this->assertTrue($moved->is_repeating);
+        // D-264：移動は同じ行を動かすので、前に繰り返し利用にしていた設定も列に残る
+        $this->assertDatabaseHas('packing_list_items', ['id' => $moved->id, 'is_repeating' => true]);
         $this->assertTrue($moved->last_checked_at->equalTo($checked->last_checked_at));
         $this->assertSame(1, $moved->sort_order);
         $this->assertSame([$other->id], $this->source->items()->pluck('id')->all());

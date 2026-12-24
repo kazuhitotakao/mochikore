@@ -103,7 +103,6 @@ import {
 } from "./SavedGroupCandidates";
 import { SelectMark } from "@/features/lists/SelectionList";
 import { ShowCheckedToggle } from "@/features/lists/ShowCheckedToggle";
-import { RepeatBadge } from "@/features/lists/RepeatBadge";
 import { listPagePath } from "@/features/combined-views/returnPath";
 import { useRemoteListSync } from "@/features/lists/useRemoteListSync";
 import type { RealtimeConfig } from "@/lib/realtime/types";
@@ -140,7 +139,6 @@ function addedItem(id: number, name: string): PackingListItem {
     group_id: null,
     sort_order: 0,
     is_checked: false,
-    is_repeating: false,
     is_hidden: false,
     last_checked_at: null,
   };
@@ -2225,7 +2223,6 @@ function ItemChip({
           </span>
         )}
         <span className="min-w-0">{item.name}</span>
-        {item.is_repeating && <RepeatBadge />}
       </button>
     </li>
   );
