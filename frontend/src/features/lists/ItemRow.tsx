@@ -21,8 +21,9 @@ import { trimLikeLaravel } from "@/features/auth/validation";
 import { RESERVED_GROUP_NAME } from "@/features/grouping/validation";
 import type { PackingListItem } from "@/types/api";
 import { ItemNameField } from "./ItemNameField";
-import { MemberInitial } from "./MemberInitial";
+import { MemberMark } from "./MemberMark";
 import { MemoField } from "./MemoField";
+import { splitLastCharacter } from "./nameSplit";
 import { SaveFailedNotice } from "./SaveFailedNotice";
 import { SwipeDeleteRow, swipeActionsOf } from "./SwipeDeleteRow";
 import {
@@ -150,16 +151,18 @@ export function ItemRow({
   // D-130：共同編集のリストで、チェックした人の表示名を出す（自分の分も出す）。
   // D-223（利用者が案から選んだ）：チェックしていない持ち物には、最後に追加した人・名前かメモを変えた人を出す（自分の分も出す）。
   // D-266（利用者が案から選んだ）：前回チェックした人は行に出さず、チェックの履歴で見る（日付は全項目に出すので、
-  // 追加・変えた人と同じ所に意味の違う名前を混ぜない）
+  // 追加・変えた人と同じ所に意味の違う名前を混ぜない）。
+  // D-268（利用者の指示）：行には頭文字の丸だけを出し、表示名と操作は丸を押した吹き出し（と読み上げ）で伝える
   const person = item.is_checked
     ? item.checked_by && {
         member: item.checked_by,
-        label: "チェックした人：",
+        label: `${item.checked_by.display_name}がチェック`,
       }
     : item.edited_by && {
         member: item.edited_by,
-        label: "追加・変えた人：",
+        label: `${item.edited_by.display_name}が追加・編集`,
       };
+  const [nameHead, nameLast] = splitLastCharacter(shown.name);
   const [draft, setDraft] = useState(shown.name);
   // D-141：名前を押したときも、メモを押したときも、名前とメモの2つの欄を出してまとめて保存する
   const [memoDraft, setMemoDraft] = useState(shown.memo ?? "");
@@ -179,6 +182,10 @@ export function ItemRow({
   const hasMemo = shown.memo !== null && !editing;
   const topAligned = editing || hasMemo;
   const firstLine = topAligned ? FIRST_LINE : "contents";
+  // D-135・D-153：小14pxと中16pxは行の高さ48pxを保つ。大20pxは行の高さ64px（D-219）。
+  // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く。
+  // 小は1行の高さが4px低いので、上の余白を2px足してチェック欄とそろえる
+  const nameLine = `cursor-grab wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 xsmall:pt-3 large:pt-3 xlarge:pt-4" : ""}`;
 
   // SC-07-8・D-141：名前かメモを押したら、2つの欄を出して押した方へカーソルを入れる。
   // スマホでキーボードを出すため、欄を描いてから（flushSync）押した操作の中でフォーカスする
@@ -486,16 +493,47 @@ export function ItemRow({
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => startEditing("name")}
-                // D-135・D-153：小14pxと中16pxは行の高さ48pxを保つ。大20pxは行の高さ64px（D-219）。
-                // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く。
-                // 小は1行の高さが4px低いので、上の余白を2px足してチェック欄とそろえる
-                className={`block w-full cursor-grab text-left wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 xsmall:pt-3 large:pt-3 xlarge:pt-4" : ""}`}
-              >
-                {shown.name}
-              </button>
+              {person ? (
+                // D-268（利用者の指示）：共同編集の行は、項目名のすぐ右に人ごとの色の頭文字の丸だけを置く（表示名の行を
+                // 足さず、個人用のリストと同じ高さにする）。丸は名前の文字の流れに置き、長い名前は折り返して最後の行の
+                // 続きに出す。名前の最後の1文字と丸の場所（空き）を折り返さないまとまりにし、丸はその空きの上に戻して
+                // 重ねるので、丸だけが次の行へ回らない。ボタンの中にボタンは置けないので、名前は押せる文字にして丸と並べ、
+                // 空きを押しても編集を始める
+                <div onClick={() => startEditing("name")} className={nameLine}>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      if (!event.repeat) startEditing("name");
+                    }}
+                    className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  >
+                    {nameHead}
+                    <span className="whitespace-nowrap">
+                      {nameLast}
+                      {/* 丸の場所：名前との間6pxと丸の幅 */}
+                      <span className="inline-block w-6 large:w-6.5" />
+                    </span>
+                  </span>
+                  <MemberMark
+                    id={personId}
+                    member={person.member}
+                    label={person.label}
+                    // 行の高さを変えないよう行の上端にそろえ（align-top）、文字の字面の真ん中まで下げる（小2px・中4px・大5px）
+                    className="top-1 -ml-4.5 size-4.5 align-top text-[0.6875rem] xsmall:top-0.5 large:top-1.25 large:-ml-5 large:size-5 large:text-xs"
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => startEditing("name")}
+                  className={`block w-full text-left ${nameLine}`}
+                >
+                  {shown.name}
+                </button>
+              )}
               {hasMemo && (
                 // D-141：名前のすぐ下に、名前と左端をそろえて小さめの薄い文字で出す。改行はそのまま、長くても全文を出す。
                 // 押すとメモの欄にカーソルを入れて編集する
@@ -503,29 +541,11 @@ export function ItemRow({
                   type="button"
                   id={memoId}
                   onClick={() => startEditing("memo")}
-                  className={`block w-full cursor-grab text-left text-sm whitespace-pre-wrap text-muted wrap-break-word xsmall:text-xs large:text-base xlarge:text-lg ${person ? "pb-1" : "pb-2.5 large:pb-3 xlarge:pb-4"}`}
+                  className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word xsmall:text-xs large:pb-3 large:text-base xlarge:pb-4 xlarge:text-lg"
                 >
                   <span className="sr-only">メモ：</span>
                   {shown.memo}
                 </button>
-              )}
-              {person && (
-                // D-266（利用者が案から選んだ）：表示名は名前（メモがあればその下）の下に小さく出す。名前の幅を狭めず、
-                // 頭文字を入れた人ごとの色の丸を添えて、メモと見分け、誰の項目かを色でも追えるようにする。
-                // 長い名前は1行で「…」と省く（全体は title で見られる）。
-                // メモがない行は今までどおり上下の中央にそろえ、1行の名前なら行の高さを変えない
-                <span
-                  id={personId}
-                  title={person.member.display_name}
-                  className={`flex min-w-0 items-center gap-1.5 text-xs text-muted large:text-sm xlarge:text-base ${hasMemo ? "pb-2.5 large:pb-3 xlarge:pb-4" : ""}`}
-                >
-                  <MemberInitial
-                    member={person.member}
-                    className="size-4.5 text-[0.6875rem] large:size-5 large:text-xs xlarge:size-5.5 xlarge:text-[0.8125rem]"
-                  />
-                  <span className="sr-only">{person.label}</span>
-                  <span className="truncate">{person.member.display_name}</span>
-                </span>
               )}
             </div>
           )}

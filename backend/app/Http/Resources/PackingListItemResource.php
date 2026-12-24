@@ -47,7 +47,8 @@ class PackingListItemResource extends JsonResource
             return collect();
         }
 
-        $people = collect([$list->user])->merge($list->members->pluck('user'));
+        // D-268：リスト名の下にもこの順で並べる（所有者が先、あとは参加した順）
+        $people = collect([$list->user])->merge($list->members->sortBy('id')->pluck('user'));
         $colors = self::memberColors($people->pluck('id'));
 
         return $people->mapWithKeys(fn (User $user) => [

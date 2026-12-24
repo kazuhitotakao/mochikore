@@ -38,6 +38,9 @@ class PackingListDetailResource extends JsonResource
             // D-119：所有者かと、共同編集のメンバーの数（所有者を除く）。招待リンクは所有者にだけ、期限内のものを返す
             'is_owner' => $isOwner,
             'member_count' => $this->members_count,
+            // D-268：リスト名の下に出す、所有者とメンバー全員の表示名と色の番号（所有者が先、あとは参加した順。自分も入る）。
+            // 項目の行は頭文字の丸だけなので、誰の色かをここで見分ける。個人用のリストでは空。利用者のIDは返さない（D-119）
+            'members' => $names->values()->all(),
             'invite_token' => $hasInvite ? $this->invite_token : null,
             'invite_expires_at' => $hasInvite ? $this->invite_expires_at : null,
             'groups' => $this->groups->map(fn (PackingListGroup $group) => [
