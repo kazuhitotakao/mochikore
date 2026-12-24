@@ -24,8 +24,7 @@ const FIELDS = ["name", "category_id"] as const;
 
 // D-172：中の項目は1つのよく使うグループに200件まで（Laravel の SavedGroup::MAX_ITEMS と同じ）
 const MAX_SAVED_GROUP_ITEMS = 200;
-const TOO_MANY_ITEMS_MESSAGE =
-  "よく使うグループに保存できる項目は200件までです。";
+const TOO_MANY_ITEMS_MESSAGE = "1つのグループに保存できる項目は200件までです。";
 
 type Props = {
   // 保存するグループ。名前の初期値に使う
@@ -39,7 +38,7 @@ type Props = {
   onSaved: (savedGroup: SavedGroup) => void;
 };
 
-// SC-07-27「よく使うグループに保存」（API-40、F-28・D-172）。項目の「よく使う項目に保存」（SC-07-17）と同じ形で、
+// SC-07-27「グループを保存」（API-40、F-28・D-172。D-270 で「よく使うグループに保存」から変えた）。項目の「お気に入りに保存」（SC-07-17）と同じ形で、
 // グループ名とカテゴリーを確かめて、中の項目と一緒に保存する。同じ名前があれば確認せずに上書きする。
 // 開くたびに作り直すので、親は開いている間だけ表示する
 export function SaveGroupDialog({
@@ -135,7 +134,7 @@ export function SaveGroupDialog({
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
         <h2 id="save-group-heading" className="text-lg font-bold">
-          よく使うグループに保存
+          グループを保存
         </h2>
 
         {formError && (

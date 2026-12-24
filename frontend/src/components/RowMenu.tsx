@@ -114,7 +114,7 @@ export function RowMenu({
         {trigger}
       </button>
       {open && (
-        // D-172：いちばん長い「よく使うグループに保存」が1行に収まる幅（一覧のカードの「…」と同じ w-64）
+        // D-172：項目の名前が1行に収まる幅（一覧のカードの「…」と同じ w-64）
         <ul
           ref={menu}
           id={menuId}

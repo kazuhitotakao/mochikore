@@ -31,7 +31,7 @@ type Props = {
   onSaved: (savedItem: SavedItem) => void;
 };
 
-// SC-07-17「よく使う項目に保存」（API-32、F-21）。本人が選んだときだけ、名前とカテゴリー1つで保存する（D-68）。
+// SC-07-17「お気に入りに保存」（API-32、F-21。D-270 で「よく使う項目に保存」から改め、SC-08 のタブの名前とそろえた）。本人が選んだときだけ、名前とカテゴリー1つで保存する（D-68）。
 // 開くたびに作り直すので、親は開いている間だけ表示する
 export function SaveItemDialog({
   item,
@@ -115,7 +115,7 @@ export function SaveItemDialog({
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
         <h2 id="save-item-heading" className="text-lg font-bold">
-          よく使う項目に保存
+          お気に入りに保存
         </h2>
 
         {formError && (

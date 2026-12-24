@@ -49,6 +49,7 @@ class RestorePackingListItemTest extends ListApiTestCase
                     'is_checked' => true,
                     'is_hidden' => false,
                     'last_checked_at' => null,
+                    'previous_checked_at' => null,
                 ],
             ]);
 

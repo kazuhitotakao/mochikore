@@ -205,6 +205,8 @@ export type PackingListItem = {
   // D-122：最後にチェックを付けた日時（UTC）。チェックしたことがなければ null。
   // D-264：行に「前回」として出す（すべての項目）
   last_checked_at: string | null;
+  // D-270：その1つ前にチェックを付けた日時（UTC）。2回目のチェックから入る（なければ null）。あれば「いつもの」（SC-08）に出す
+  previous_checked_at: string | null;
   // D-130：最後にチェックを付けた人（last_checked_at と組。外しても残る）。チェック済みの行に出す（D-266）。API-07 とチェックを変える API-11・37 だけが返し、
   // ほかの応答にはない（undefined）。メンバーがいる共同編集のリストで、今の所有者・メンバーが付けた持ち物だけ。それ以外は null
   checked_by?: MemberName | null;
@@ -290,6 +292,8 @@ export type BulkAddResult = {
   // D-172：よく使うグループから新しく作ったグループだけ。同じ名前の今あるグループに足したときは入らない
   groups: PackingListGroup[];
   items: PackingListItem[];
+  // D-270：「いつもの」でチェックを外して戻した持ち物（送った item_ids のすべて、表示順）。戻さなければ []
+  unchecked_items: PackingListItem[];
 };
 
 // API-74 貼り付けた文からまとめて追加した結果（D-161）。groups は新しく作ったグループだけ、items は足した順

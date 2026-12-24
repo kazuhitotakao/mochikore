@@ -42,7 +42,7 @@ function neededHeight(area: HTMLElement | null): number {
  * （待つと、閉じる間じゅう上下とも細く縮んだ画面が出て、閉じきった瞬間にもう一度変わる）。
  * 画面の高さと「どちらを広げるか」は同じコマで変える。高さだけ先に変えると、上下とも細く縮んだ画面が1コマ出て
  * 「パパッ」と2回変わって見える（利用者の報告）。
- * D-233：合わせている間は root に data-keyboard-fit を置き、画面の下の「よく使う項目から追加」の帯を CSS で隠す
+ * D-233：合わせている間は root に data-keyboard-fit を置き、画面の下の「選んで追加」の帯を CSS で隠す
  * （React の描き直しを待つと、帯の分だけ上下の高さがもう一度変わる）。
  */
 export function useKeyboardFit(

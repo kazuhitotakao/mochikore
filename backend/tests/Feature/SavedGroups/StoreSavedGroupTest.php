@@ -325,7 +325,7 @@ class StoreSavedGroupTest extends ListApiTestCase
         $existing = SavedGroup::sole();
         $this->save(['name' => '200件', 'category_id' => $category, 'items' => array_fill(0, 201, '項目')])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.items', ['よく使うグループに保存できる項目は200件までです。']);
+            ->assertJsonPath('errors.items', ['1つのグループに保存できる項目は200件までです。']);
         $this->save(['name' => '201件', 'category_id' => $category, 'items' => array_fill(0, 201, '項目')])
             ->assertUnprocessable();
 

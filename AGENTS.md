@@ -39,8 +39,9 @@ frontend（Next.js 16）と backend（Laravel 13 + MySQL 8.4）を1つのリポ�
 | 項目（D-159 で「持ち物」から変えた。設計書・コメントの説明文には「持ち物」と書いた所が残る） | `packing_list_items` / `PackingListItem` |
 | カテゴリー | `categories` / `Category`。リストの用途。11種類で固定（D-267） |
 | グループ | `packing_list_groups` / `PackingListGroup`。リスト内の任意の分類 |
-| よく使う項目 | `saved_items` / `SavedItem`。リストとは独立 |
-| よく使うグループ | `saved_groups` / `SavedGroup`。中の項目は `saved_group_items` / `SavedGroupItem`（名前と順番だけ、D-172）。よく使う項目（`saved_items`）とは別 |
+| お気に入り（D-270 で「よく使う項目」から変えた。コード・設計書の説明文には「よく使う項目」と書いた所が残る） | `saved_items` / `SavedItem`。リストとは独立 |
+| 保存したグループ（D-270 で「よく使うグループ」から変えた） | `saved_groups` / `SavedGroup`。中の項目は `saved_group_items` / `SavedGroupItem`（名前と順番だけ、D-172）。お気に入り（`saved_items`）とは別 |
+| いつもの | 買い物のリストの「選んで追加」（SC-08）の左端のタブ。このリストで2回以上チェックした項目（`packing_list_items.previous_checked_at` がある）を並べ、「追加」でチェックを外して戻す（API-34 の `item_ids`）。表は持たない（D-270） |
 | 通報 | `list_reports` / `ListReport` |
 | 共同編集のメンバー | `packing_list_members` / `PackingListMember`。所有者は `packing_lists.user_id` で持ち、この表には入れない（D-119） |
 | 招待リンク | `packing_lists.invite_token`。共同編集に誘うリンク。見せるだけの限定公開のリンク（`share_token`、D-114）とは別 |

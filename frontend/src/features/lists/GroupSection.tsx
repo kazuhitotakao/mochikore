@@ -56,7 +56,7 @@ type Props = {
   onTogglePrivate?: () => void;
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
-  // D-172：同じメニューの「よく使うグループに保存」。名前と中の項目を保存するダイアログ（SC-07-27）を開く
+  // D-172：同じメニューの「グループを保存」。名前と中の項目を保存するダイアログ（SC-07-27）を開く
   onSaveAsFavorite?: (backToMenu: () => void) => void;
   // D-250：同じメニュー・左スワイプの「非表示」。見出しも中の項目も一覧から外すのは親。渡さなければ出さない
   onHide?: () => void;
@@ -218,7 +218,7 @@ function SortableGroupSection({
   });
 
   // D-166・D-172：見出しの「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目と「削除」を
-  // 左スワイプのボタンに並べる。backToMenu は「よく使うグループに保存」をキャンセルしたときに「…」を開き直す（D-189）。
+  // 左スワイプのボタンに並べる。backToMenu は「グループを保存」をキャンセルしたときに「…」を開き直す（D-189）。
   // スワイプから開いたときは開き直さない
   function headingActions(backToMenu: () => void): RowMenuItem[] {
     return [
@@ -273,11 +273,11 @@ function SortableGroupSection({
           ]),
       {
         key: "save",
-        label: "よく使うグループに保存",
+        label: "グループを保存",
         icon: "save",
         swipe: {
           label: "保存",
-          ariaLabel: `${title}をよく使うグループに保存`,
+          ariaLabel: `${title}のグループを保存`,
           tone: "muted",
         },
         onSelect: () => onSaveAsFavorite(backToMenu),

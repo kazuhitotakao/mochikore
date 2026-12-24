@@ -420,12 +420,14 @@ class PackingListItemService
      * グループは、同じ名前のグループがあればその最後へ中の項目を足し、なければ名前付きグループの最後に、
      * 覚えたグループの種類で作る（貼り付けてまとめて追加 API-74 と同じ決まり、D-161）。
      * 保存元の候補は変えない（名前を複製する、D-66）。全件を確かめてから入れ、途中だけ追加しない。
+     * D-270：「いつもの」で選んだこのリストの持ち物（$itemIds）は、新しく作らずにチェックを外して戻す（uncheckForReuse）。
      *
      * @param  list<int>  $savedItemIds
      * @param  list<int>  $savedGroupIds
-     * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>}
+     * @param  list<int>  $itemIds
+     * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>, unchecked_items: Collection<int, PackingListItem>}
      */
-    public function addFromSaved(PackingList $list, User $user, array $savedItemIds, array $savedGroupIds, int $baseRevision): array
+    public function addFromSaved(PackingList $list, User $user, array $savedItemIds, array $savedGroupIds, array $itemIds, int $baseRevision): array
     {
         // V-12：本人の、今ある候補だけ。他人の候補・削除済み・存在しない候補が1つでもあれば全体を拒否する。
         // D-97 で数える件数にグループの中の項目も入るので、数える前に読む（候補を変えられるのは本人だけ）
@@ -455,18 +457,53 @@ class PackingListItemService
         ], $savedGroupIds);
 
         // D-97：足す項目の件数（グループの中も）を、足した本人の1時間の件数に数える。超えるときは1件も追加しない
-        return $this->additionLimiter->attempt($user->id, $this->countItems($items, $groups), fn () => DB::transaction(function () use ($user, $list, $items, $groups, $baseRevision) {
+        return $this->additionLimiter->attempt($user->id, $this->countItems($items, $groups), fn () => DB::transaction(function () use ($user, $list, $items, $groups, $itemIds, $baseRevision) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
+            $adding = $items !== [] || $groups !== [];
 
             // V-13：パネルを開いた後にリストが変わっていたら上書きしない。応答が届かずに同じ値で送り直されたときも、
             // 前回の追加で revision が増えているので、ここで止まって二重に追加しない
             // D-236：比べるのは、この人に返した版（みんなの版＋本人の版）
-            if ($this->privateGroups->revisionFor($locked, $user) !== $baseRevision) {
+            // D-270：チェックを外して戻すだけなら構造は変わらないので、ほかのメンバーの追加などで版が進んでいても断らない
+            if ($adding && $this->privateGroups->revisionFor($locked, $user) !== $baseRevision) {
                 throw new ApiException(ApiErrorCode::GroupingConflict, 'リストが変更されています。読み直してください。');
             }
 
-            return $this->insertWithGroups($user, $locked, $items, $groups);
+            $unchecked = $this->uncheckForReuse($locked, $user, $itemIds);
+            $result = $adding
+                ? $this->insertWithGroups($user, $locked, $items, $groups)
+                : ['grouping_revision' => $this->privateGroups->revisionFor($locked, $user), 'groups' => new Collection, 'items' => new Collection];
+
+            return [...$result, 'unchecked_items' => $unchecked];
         }));
+    }
+
+    /**
+     * D-270：「いつもの」で選んだ、このリストの持ち物を今日のリストへ戻す。新しい持ち物は作らず、チェックを外すだけなので、
+     * 名前・メモ・グループ・並び順・付けた日時と人・チェックの履歴は残り、revision・親の更新日時も変えない（D-25）。
+     * まとめて外す（API-37）と同じく外した日時は覚えず、この後のチェックは新しい購入として記録する（D-245 の付け直しにしない）。
+     * 戻した人を、最後に追加した人にする（D-223）。すでに外れている項目（ほかのメンバーが先に戻したなど）は何も変えない。
+     *
+     * @param  list<int>  $itemIds
+     * @return Collection<int, PackingListItem>
+     */
+    private function uncheckForReuse(PackingList $locked, User $user, array $itemIds): Collection
+    {
+        if ($itemIds === []) {
+            return new Collection;
+        }
+
+        // このリストの削除していない持ち物だけ。ほかのメンバーの「自分だけ」のグループの項目は、存在しないものと同じに断る（D-236）
+        if ($locked->items()->visibleTo($user)->whereKey($itemIds)->count() !== count($itemIds)) {
+            throw ValidationException::withMessages([
+                'item_ids' => [__('validation.custom.saved_item_ids.list')],
+            ]);
+        }
+
+        $locked->items()->whereKey($itemIds)->where('is_checked', true)
+            ->update(['is_checked' => false, 'unchecked_at' => null, 'edited_by' => $user->id]);
+
+        return $locked->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
     }
 
     /**

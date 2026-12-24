@@ -41,7 +41,8 @@ export function SavedGroupCandidates({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // SC-09-12：確認してから完全に削除する（API-41）。下書きの丸・ほかのリストのグループは残る
+  // SC-09-12：「保存を解除」。確認してから完全に削除する（API-41）。下書きの丸・ほかのリストのグループは残る。
+  // D-270（利用者の指示）：選んで追加（SC-08）のグループのタブと同じ言葉にする
   async function handleDelete() {
     if (!deleteTarget) return;
 
@@ -72,10 +73,10 @@ export function SavedGroupCandidates({
 
   return (
     <section
-      aria-label="よく使うグループ"
+      aria-label="保存したグループ"
       className="flex min-h-0 flex-col gap-2"
     >
-      <h3 className="text-sm font-bold">よく使うグループ</h3>
+      <h3 className="text-sm font-bold">保存したグループ</h3>
       {/* D-73（利用者の指示）：候補が届いても、名前の入力欄や追加ボタンの位置を変えない（高さは候補の数で変えない）。
           D-188：ダイアログが画面に入りきらないときだけ、この欄を縮めてボタンを画面の中に残す */}
       <div
@@ -132,14 +133,14 @@ export function SavedGroupCandidates({
                   </button>
                   <button
                     type="button"
-                    aria-label={`${savedGroup.name}を候補から削除`}
+                    aria-label={`${savedGroup.name}の保存を解除`}
                     onClick={() => {
                       setDeleteError(null);
                       setDeleteTarget(savedGroup);
                     }}
                     className="shrink-0 btn-danger-outline btn-sm tap-target"
                   >
-                    削除
+                    保存を解除
                   </button>
                 </li>
               );
@@ -150,9 +151,11 @@ export function SavedGroupCandidates({
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="候補の削除"
-        message="この候補を削除しますか？"
-        confirmLabel="削除する"
+        title="保存を解除"
+        message={
+          deleteTarget ? `「${deleteTarget.name}」の保存を解除しますか？` : ""
+        }
+        confirmLabel="保存を解除"
         cancelLabel="キャンセル"
         busy={deleting}
         destructive

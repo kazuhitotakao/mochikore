@@ -10,7 +10,11 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadingRows } from "@/components/LoadingRows";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
+import { CheckHistoryDialog } from "@/features/lists/CheckHistoryDialog";
 import { itemAdditionLimitMessage } from "@/features/lists/itemErrors";
+import { waitForItemSaves } from "@/features/lists/itemSaveQueue";
+import { lastChecked } from "@/features/lists/lastChecked";
+import { useTokyoDay } from "@/features/lists/useTokyoDay";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import {
@@ -20,6 +24,7 @@ import {
   rememberSavedGroups,
   rememberSavedItems,
 } from "./savedCandidates";
+import type { UsualSection } from "./usualShopping";
 import type {
   BulkAddResult,
   Category,
@@ -33,20 +38,45 @@ import type {
 const CONFLICT_MESSAGE = "リストが変更されています。読み直してください。";
 const CHOOSE_AGAIN_MESSAGE = "追加する項目を選び直してください。";
 
-// D-172：「項目」「グループ」のタブ。開いたときはいつも「項目」
-const TABS = [
-  { key: "items", label: "項目" },
+// D-172・D-270：「お気に入り」（よく使う項目）「グループ」のタブ。買い物のリストだけ、左端に「いつもの」を足す。
+// 開いたときはいつも左端のタブ
+const SAVED_TABS = [
+  { key: "items", label: "お気に入り" },
   { key: "groups", label: "グループ" },
 ] as const;
-type Tab = (typeof TABS)[number]["key"];
+const USUAL_TAB = { key: "usual", label: "いつもの" } as const;
+type SavedTab = (typeof SAVED_TABS)[number]["key"];
+type Tab = SavedTab | typeof USUAL_TAB.key;
+
+// D-270（利用者の指示）：候補を外す操作の言葉はタブごとにする。リストの項目を消すのではないので「削除」と呼ばない（D-172）。
+// 「いつもの」はチェックの記録から並べるこのリストの項目なので、外す操作を置かない
+// 確認のボタン（confirm）は、幅320pxでも「キャンセル」と1行に並ぶ長さにする（お気に入りは「外す」、利用者の指示）
+const REMOVE_WORDING: Record<
+  SavedTab,
+  { label: string; message: (name: string) => string; confirm: string }
+> = {
+  items: {
+    label: "お気に入りから外す",
+    message: (name) => `「${name}」をお気に入りから外しますか？`,
+    confirm: "外す",
+  },
+  groups: {
+    label: "保存を解除",
+    message: (name) => `「${name}」の保存を解除しますか？`,
+    confirm: "保存を解除",
+  },
+};
 
 type Props = {
   listId: number;
   // SC-08-3：候補のカテゴリーの初期値は、このリストのカテゴリー
   listCategoryId: number;
   categories: Category[];
+  // D-270：「いつもの」に並べる、このリストの一度チェックした項目（usualSections）。買い物のリストでなければ null（タブを出さない）
+  usual: UsualSection[] | null;
   onClose: () => void;
-  // 追加できた持ち物（選んだ順）と、よく使うグループから新しく作ったグループ。親は SC-07 に足してパネルを閉じる
+  // 追加できた持ち物（選んだ順）と、よく使うグループから新しく作ったグループ、チェックを外して戻した持ち物（D-270）。
+  // 親は SC-07 に足してパネルを閉じる
   onAdded: (result: BulkAddResult) => void;
   // 409 で読み直した、このリストの最新の持ち物
   onListReloaded: (items: PackingListItem[]) => void;
@@ -55,8 +85,8 @@ type Props = {
 // 読み込んだ結果。どの読み込みの結果かを key で区別し、古い結果を表示しない
 type Loaded<T> = { key: string; rows: T[] } | { key: string; error: string };
 type Revision = { key: number; value: number } | { key: number; error: string };
-// 登録解除を確かめている候補。よく使う項目（API-33）とよく使うグループ（API-41）で送り先が違う
-type DeleteTarget = { kind: Tab; id: number; name: string };
+// 外すのを確かめている候補。よく使う項目（API-33）とよく使うグループ（API-41）で送り先が違う
+type DeleteTarget = { kind: SavedTab; id: number; name: string };
 
 // SC-08 よく使う項目の選択（SC-07内パネル、F-22）。D-172 で、タブを切り替えてよく使うグループ（F-28）も選べる。
 // 開くたびに作り直すので、親は開いている間だけ表示する。
@@ -65,6 +95,7 @@ export function SavedItemPanel({
   listId,
   listCategoryId,
   categories,
+  usual,
   onClose,
   onAdded,
   onListReloaded,
@@ -73,11 +104,14 @@ export function SavedItemPanel({
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   const tabsId = useId();
+  const tabs = usual ? [USUAL_TAB, ...SAVED_TABS] : SAVED_TABS;
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({
+    usual: null,
     items: null,
     groups: null,
   });
-  const [tab, setTab] = useState<Tab>("items");
+  const [tab, setTab] = useState<Tab>(tabs[0].key);
+  const today = useTokyoDay();
   const [categoryId, setCategoryId] = useState(listCategoryId);
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
@@ -93,6 +127,10 @@ export function SavedItemPanel({
   // カテゴリー・タブを切り替えても残すので、違うカテゴリーの候補や項目とグループもまとめて追加できる（D-172）
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
+  // D-270：「いつもの」で選んだ、このリストの持ち物（チェックを外して戻す）
+  const [selectedUsualIds, setSelectedUsualIds] = useState<number[]>([]);
+  // D-270：「いつもの」の日付を押して開いた、チェックの履歴（SC-07-28）
+  const [historyItem, setHistoryItem] = useState<PackingListItem | null>(null);
   // 中の項目を開いているよく使うグループ。選ぶ操作とは別に持つ（D-172、利用者の指示）
   const [expandedGroupIds, setExpandedGroupIds] = useState<number[]>([]);
   const [adding, setAdding] = useState(false);
@@ -138,19 +176,25 @@ export function SavedItemPanel({
     currentRevision && "value" in currentRevision
       ? currentRevision.value
       : null;
-  const selectedCount = selectedIds.length + selectedGroupIds.length;
+  // D-270：選んだ後にほかのメンバーが先に戻した（「追加済み」になった）・消した項目は、選んだものに数えない
+  const usualRows = usual?.flatMap((section) => section.items) ?? [];
+  const usualIds = selectedUsualIds.filter((id) =>
+    usualRows.some((item) => item.id === id && item.is_checked),
+  );
+  const selectedCount =
+    selectedIds.length + selectedGroupIds.length + usualIds.length;
 
   useEffect(() => {
     openModal(ref.current);
   }, []);
 
-  // Esc・外枠を押したときは「閉じる」と同じ。登録解除の確認を開いているとき・追加の送信中・行のメニューを閉じるときは閉じない
+  // Esc・外枠を押したときは「閉じる」と同じ。外す確認を開いているとき・追加の送信中・行のメニューを閉じるときは閉じない
   function closeIfIdle() {
     if (closingMenu.current) {
       closingMenu.current = false;
       return;
     }
-    if (!deleteTarget && !adding) onClose();
+    if (!deleteTarget && !historyItem && !adding) onClose();
   }
   const backdrop = useBackdropDismiss(closeIfIdle);
 
@@ -220,7 +264,8 @@ export function SavedItemPanel({
         ? selected.filter((selectedId) => selectedId !== id)
         : [...selected, id];
     if (kind === "items") setSelectedIds(update);
-    else setSelectedGroupIds(update);
+    else if (kind === "groups") setSelectedGroupIds(update);
+    else setSelectedUsualIds(update);
   }
 
   function toggleExpanded(id: number) {
@@ -245,11 +290,13 @@ export function SavedItemPanel({
     }
   }
 
-  // D-172：左右の矢印キーでもタブを切り替え、切り替えた先のタブへカーソルを移す
+  // D-172：左右の矢印キーでもタブを切り替え（端からは反対の端へ）、切り替えた先のタブへカーソルを移す
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const next = tab === "items" ? "groups" : "items";
+    const index = tabs.findIndex(({ key }) => key === tab);
+    const step = event.key === "ArrowRight" ? 1 : -1;
+    const next = tabs[(index + step + tabs.length) % tabs.length].key;
     setTab(next);
     tabRefs.current[next]?.focus();
   }
@@ -273,6 +320,8 @@ export function SavedItemPanel({
     setAdding(true);
     setAddError(null);
     try {
+      // D-146：チェックは押した順に裏で送るので、付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）
+      if (usualIds.length > 0) await waitForItemSaves(listId);
       const result = await clientApi<BulkAddResult>(
         `/lists/${listId}/items/bulk`,
         {
@@ -280,6 +329,8 @@ export function SavedItemPanel({
           body: {
             saved_item_ids: selectedIds,
             saved_group_ids: selectedGroupIds,
+            // D-270：「いつもの」で選んだ項目は、新しく作らずにチェックを外して戻す
+            ...(usualIds.length > 0 && { item_ids: usualIds }),
             base_revision: baseRevision,
           },
         },
@@ -303,6 +354,7 @@ export function SavedItemPanel({
         setAddError(CHOOSE_AGAIN_MESSAGE);
         setSelectedIds([]);
         setSelectedGroupIds([]);
+        setSelectedUsualIds([]);
         // D-176：覚えた候補は古いので捨て、読み込みを待って最新の候補を出す
         forgetSavedCandidates();
         setReloadCount((count) => count + 1);
@@ -315,7 +367,7 @@ export function SavedItemPanel({
     }
   }
 
-  // SC-08-7：行の「…」の「登録解除」。確認してから完全に削除する（項目は API-33、グループは API-41）。
+  // SC-08-7：行の「…」の「お気に入りから外す」「保存を解除」。確認してから完全に削除する（項目は API-33、グループは API-41）。
   // 追加済みの持ち物・グループは残る（D-66・D-102）
   async function handleDelete() {
     if (!deleteTarget) return;
@@ -343,7 +395,8 @@ export function SavedItemPanel({
     }
   }
 
-  const current = tab === "items" ? currentItems : currentGroups;
+  const current =
+    tab === "items" ? currentItems : tab === "groups" ? currentGroups : null;
 
   return (
     <dialog
@@ -365,10 +418,10 @@ export function SavedItemPanel({
       {/* D-73（利用者の指示）：候補の件数や応答待ち・タブの切り替えで、パネルと下の操作が上下に動かないようにする。
           低い画面（short:、スマホの横向きなど）は候補の場所がなくなるので、高さを決めずにダイアログ全体を動かす（利用者の指示） */}
       <div className="flex h-[min(80dvh,32rem)] flex-col gap-4 px-5 py-5 short:h-auto">
-        {/* SC-08-2：閉じても追加しない */}
+        {/* SC-08-2・D-270（利用者の指示）：見出しは「選んで追加」。閉じても追加しない */}
         <div className="flex shrink-0 items-center justify-between gap-3">
           <h2 id="saved-item-panel-heading" className="text-lg font-bold">
-            よく使う項目から追加
+            選んで追加
           </h2>
           {/* 利用者の指示：見出しの横をすっきりさせるため、文字ではなく右上の ✕ にする。読み上げでは「閉じる」 */}
           <button
@@ -392,14 +445,15 @@ export function SavedItemPanel({
           </button>
         </div>
 
-        {/* D-172：「項目」「グループ」のタブ。見た目は公開リストの並び順（SC-10-9）の切り替えと同じ。
-              押せる高さは44px（D-73）。選んでいる方は色だけでなく太字でも示す */}
+        {/* D-172：「お気に入り」「グループ」のタブ。見た目は公開リストの並び順（SC-10-9）の切り替えと同じ。
+              押せる高さは44px（D-73）。選んでいる方は色だけでなく太字でも示す。
+              D-270：3つ並べても文字は折り返さない（幅320pxでは長い「お気に入り」だけ少し広くなる） */}
         <div
           role="tablist"
           aria-label="候補の種類"
           className="flex shrink-0 gap-1 rounded-xl border border-line bg-sunken p-1"
         >
-          {TABS.map(({ key, label }) => {
+          {tabs.map(({ key, label }) => {
             const selected = key === tab;
             return (
               <button
@@ -415,7 +469,7 @@ export function SavedItemPanel({
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setTab(key)}
                 onKeyDown={handleTabKeyDown}
-                className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-3 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                   selected
                     ? "bg-brand font-bold text-white"
                     : "text-muted press-soft hover:bg-brand-soft hover:text-brand-deep"
@@ -427,32 +481,43 @@ export function SavedItemPanel({
           })}
         </div>
 
-        {/* SC-08-3：候補のカテゴリーだけを切り替える。リスト自体のカテゴリーは変えない。項目とグループの両方に効く */}
-        <CategoryPicker
-          id="saved-item-category"
-          label="カテゴリー"
-          options={categories.map((category) => ({
-            value: category.id,
-            label: category.name,
-          }))}
-          value={categoryId}
-          onChange={setCategoryId}
-          onOpenChange={setCategoryPickerOpen}
-        />
+        {/* SC-08-3：候補のカテゴリーだけを切り替える。リスト自体のカテゴリーは変えない。項目とグループの両方に効く。
+            D-270：「いつもの」はこのリストの項目なので、カテゴリーの切り替えを出さない */}
+        <div className={tab === "usual" ? "hidden" : "contents"}>
+          <CategoryPicker
+            id="saved-item-category"
+            label="カテゴリー"
+            options={categories.map((category) => ({
+              value: category.id,
+              label: category.name,
+            }))}
+            value={categoryId}
+            onChange={setCategoryId}
+            onOpenChange={setCategoryPickerOpen}
+          />
+        </div>
 
         {/* カテゴリーを選んでいる間は、その一覧に場所を譲る。選んだ候補（選択件数）はそのまま残る */}
         <div
           id={`${tabsId}-panel`}
           role="tabpanel"
           aria-labelledby={`${tabsId}-${tab}`}
-          aria-busy={current === null}
+          aria-busy={tab !== "usual" && current === null}
           className={
-            categoryPickerOpen
+            categoryPickerOpen && tab !== "usual"
               ? "hidden"
               : "min-h-0 flex-1 overflow-y-auto short:flex-none short:overflow-visible"
           }
         >
-          {current === null ? (
+          {tab === "usual" ? (
+            <UsualList
+              sections={usual ?? []}
+              today={today}
+              selectedIds={selectedUsualIds}
+              onToggle={(id) => toggle("usual", id)}
+              onOpenHistory={setHistoryItem}
+            />
+          ) : current === null ? (
             <LoadingRows rows={4} withSelection />
           ) : "error" in current ? (
             <div className="flex flex-col gap-2">
@@ -472,7 +537,7 @@ export function SavedItemPanel({
             <p>このカテゴリーの候補はありません。</p>
           ) : (
             // SC-08-4：新しく保存した順（D-72・D-102）。項目は行を押すと選択・解除し、グループは左の印で選ぶ。
-            // 選ぶ印は、持ち物の完了チェック（四角）と違う丸い印で示す。登録解除は両方のタブとも行の「…」の中（D-172）
+            // 選ぶ印は、持ち物の完了チェック（四角）と違う丸い印で示す。外す操作は両方のタブとも行の「…」の中（D-172）
             <ul className="flex flex-col">
               {tab === "items"
                 ? currentItems &&
@@ -562,14 +627,27 @@ export function SavedItemPanel({
         </div>
       </div>
 
+      {historyItem && (
+        <CheckHistoryDialog
+          key={historyItem.id}
+          listId={listId}
+          itemId={historyItem.id}
+          itemName={historyItem.name}
+          onClose={() => setHistoryItem(null)}
+        />
+      )}
+
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="登録解除"
-        // D-172（利用者の指示）：リストの項目を消すのではなく、よく使う項目・グループから外すことが分かる言葉にする
+        title={deleteTarget ? REMOVE_WORDING[deleteTarget.kind].label : ""}
         message={
-          deleteTarget ? `「${deleteTarget.name}」の登録を解除しますか？` : ""
+          deleteTarget
+            ? REMOVE_WORDING[deleteTarget.kind].message(deleteTarget.name)
+            : ""
         }
-        confirmLabel="登録解除"
+        confirmLabel={
+          deleteTarget ? REMOVE_WORDING[deleteTarget.kind].confirm : ""
+        }
         cancelLabel="キャンセル"
         busy={deleting}
         destructive
@@ -596,8 +674,8 @@ function withoutRow<T extends { id: number }>(
     : loaded;
 }
 
-// 行の「…」のメニュー（SC-07 の項目・見出しと同じ RowMenu、D-168）。中は「登録解除」だけ（D-172、利用者の指示）。
-// リストの項目を消すのではなく、よく使う項目・グループから外す操作なので「削除」と呼ばない。元に戻せないので赤い文字
+// 行の「…」のメニュー（SC-07 の項目・見出しと同じ RowMenu、D-168）。中は外す操作だけ（D-172、利用者の指示）。
+// 言葉はタブごと（REMOVE_WORDING、D-270）。元に戻せないので赤い文字
 type RowMenuProps = {
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
@@ -605,11 +683,12 @@ type RowMenuProps = {
 };
 
 function UnregisterMenu({
+  kind,
   name,
   menuOpen,
   onMenuOpenChange,
   onUnregister,
-}: RowMenuProps & { name: string }) {
+}: RowMenuProps & { kind: SavedTab; name: string }) {
   return (
     <RowMenu
       label={`${name}の操作`}
@@ -618,7 +697,7 @@ function UnregisterMenu({
       items={[
         {
           key: "unregister",
-          label: "登録解除",
+          label: REMOVE_WORDING[kind].label,
           icon: "trash",
           danger: true,
           onSelect: onUnregister,
@@ -656,7 +735,7 @@ function CandidateRow({
           <span className="shrink-0 text-xs text-muted">選択中</span>
         )}
       </button>
-      <UnregisterMenu name={name} {...menu} />
+      <UnregisterMenu kind="items" name={name} {...menu} />
     </li>
   );
 }
@@ -732,10 +811,10 @@ function GroupCandidateRow({
           <div className={summaryClass}>{summary}</div>
         )}
         {/* SC-07 のグループの見出しと同じく、「…」をたたむ矢印の左に置く */}
-        <UnregisterMenu name={name} {...menu} />
+        <UnregisterMenu kind="groups" name={name} {...menu} />
         {/* SC-07 のグループの見出し（D-110）と同じ矢印：たたんでいるときは右向き、開くと下向き。
-              開けない行も同じ幅を空け、「…」の位置をそろえる */}
-        {expandable ? (
+              D-270（利用者の指示）：開けない行（中が空）は矢印の分を空けず、「…」を右端に置く */}
+        {expandable && (
           <button
             type="button"
             aria-expanded={expanded}
@@ -749,8 +828,6 @@ function GroupCandidateRow({
               className={`size-5 transition-transform duration-200 ${expanded ? "" : "-rotate-90"}`}
             />
           </button>
-        ) : (
-          <span aria-hidden="true" className="w-11 shrink-0" />
         )}
       </div>
       {expanded && (
@@ -775,6 +852,131 @@ function GroupCandidateRow({
             </li>
           ))}
         </ul>
+      )}
+    </li>
+  );
+}
+
+type UsualListProps = {
+  sections: UsualSection[];
+  // 日本時間の今日（useTokyoDay）。前回のチェックを「今日」「n日前」で出す
+  today: string;
+  selectedIds: number[];
+  onToggle: (id: number) => void;
+  onOpenHistory: (item: PackingListItem) => void;
+};
+
+// D-270（利用者が案から選んだ）：「いつもの」。このリストで2回以上チェックした項目を、リストと同じ順に
+// グループ名の小さな見出しで並べる（未分類は最後に、グループの間と同じすき間で分ける。線は引かない、利用者の指示）。
+// チェック済みの項目は行を押して選び、「追加」でチェックを外して戻す。今チェックが外れている項目は今日のリストに
+// あるので、「追加済み」として選べない形で出す（家族が先に戻したと分かるように）
+function UsualList({
+  sections,
+  today,
+  selectedIds,
+  onToggle,
+  onOpenHistory,
+}: UsualListProps) {
+  if (sections.length === 0) {
+    return <p>2回以上チェックした項目がここに並びます。</p>;
+  }
+  return sections.map((section, index) => (
+    <section
+      key={section.key}
+      aria-label={section.name ?? undefined}
+      className={section.name === null && index > 0 ? "pt-3" : undefined}
+    >
+      {section.name !== null && (
+        <h3
+          className={`pb-1 text-sm font-bold text-muted wrap-break-word ${index === 0 ? "" : "pt-3"}`}
+        >
+          {section.name}
+        </h3>
+      )}
+      <ul className="flex flex-col">
+        {section.items.map((item) => (
+          <UsualRow
+            key={item.id}
+            item={item}
+            lastChecked={lastChecked(item.last_checked_at, today)}
+            selected={selectedIds.includes(item.id)}
+            onToggle={() => onToggle(item.id)}
+            onOpenHistory={() => onOpenHistory(item)}
+          />
+        ))}
+      </ul>
+    </section>
+  ));
+}
+
+type UsualRowProps = {
+  item: PackingListItem;
+  lastChecked: string | null;
+  selected: boolean;
+  onToggle: () => void;
+  onOpenHistory: () => void;
+};
+
+// D-270：「いつもの」の1行。選ぶ印・名前（メモがあれば下に1行）と、右端に前回のチェック。
+// 前回の日付は SC-07 の行と同じく押すとチェックの履歴を開く（押せる範囲は44px四方、D-249）。選ぶ操作とは分ける
+function UsualRow({
+  item,
+  lastChecked: lastCheckedLabel,
+  selected,
+  onToggle,
+  onOpenHistory,
+}: UsualRowProps) {
+  const added = !item.is_checked;
+  const content = (
+    <>
+      {added ? (
+        // 選べないので印は出さず、名前の左端だけそろえる
+        <span aria-hidden="true" className="size-6 shrink-0" />
+      ) : (
+        <SelectMark selected={selected} />
+      )}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={`wrap-break-word ${added ? "text-muted" : ""}`}>
+          {item.name}
+        </span>
+        {item.memo !== null && (
+          <span className="line-clamp-1 text-xs text-muted">{item.memo}</span>
+        )}
+      </span>
+      {added ? (
+        <span className="shrink-0 text-xs text-muted">追加済み</span>
+      ) : (
+        selected && <span className="shrink-0 text-xs text-muted">選択中</span>
+      )}
+    </>
+  );
+  const contentClass =
+    "flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 text-left";
+
+  return (
+    <li className="flex items-center gap-1 border-b border-line-soft">
+      {added ? (
+        <div className={contentClass}>{content}</div>
+      ) : (
+        <button
+          type="button"
+          aria-pressed={selected}
+          onClick={onToggle}
+          className={contentClass}
+        >
+          {content}
+        </button>
+      )}
+      {lastCheckedLabel && (
+        <button
+          type="button"
+          aria-label={`${item.name}の前回のチェック：${lastCheckedLabel}。チェックの履歴`}
+          aria-haspopup="dialog"
+          onClick={onOpenHistory}
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-end rounded-lg px-2 text-xs whitespace-nowrap text-muted hover:text-foreground"
+        >
+          <span suppressHydrationWarning>{lastCheckedLabel}</span>
+        </button>
       )}
     </li>
   );

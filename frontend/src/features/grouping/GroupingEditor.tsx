@@ -141,6 +141,7 @@ function addedItem(id: number, name: string): PackingListItem {
     is_checked: false,
     is_hidden: false,
     last_checked_at: null,
+    previous_checked_at: null,
   };
 }
 
@@ -536,7 +537,7 @@ export function GroupingEditor({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  // SC-09-5「よく使うグループに保存」：丸の今の名前を、このリストのカテゴリーでその場で保存する（API-40）。
+  // SC-09-5「グループを保存」：丸の今の名前を、このリストのカテゴリーでその場で保存する（API-40）。
   // 画面を離れるときの下書きの保存は待たない。同じ名前がすでにあれば、既存の候補が返る（D-102）
   async function saveAsFavorite(name: string) {
     if (savingFavorite) return;
@@ -1470,7 +1471,7 @@ export function GroupingEditor({
       {footerVisible && (
         <div className="fixed bottom-0 left-1/2 w-full max-w-[640px] -translate-x-1/2 border-t border-line bg-background sm:border-x">
           <div className="flex flex-col gap-2 px-5 py-3">
-            {/* SC-09-5：よく使うグループに保存した結果 */}
+            {/* SC-09-5：「グループを保存」の結果 */}
             {notice && (
               <p role="status" className="text-sm">
                 {notice}
@@ -1822,7 +1823,7 @@ function GroupCircle({
                     className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left press disabled:opacity-50"
                   >
                     <Icon name="save" className="size-5 text-muted" />
-                    <span>よく使うグループに保存</span>
+                    <span>グループを保存</span>
                   </button>
                 </li>
                 <li>
