@@ -40,7 +40,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
-          最終更新日：<time dateTime="2026-12-23">2026年12月23日</time>
+          最終更新日：<time dateTime="2026-12-24">2026年12月24日</time>
         </p>
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
