@@ -212,6 +212,9 @@ export function TagPicker({
   async function addTyped() {
     const name = keyword;
     if (name === "" || keywordError || adding || saving) return;
+    // 5個のときは足せない。「タグは5個までです。」を出したまま、入れた文字を残す
+    // （空にすると足せたように見える。1つ外せば、そのまま Enter で足せる）
+    if (full && !isSelected(name)) return;
     let result =
       candidates && "value" in candidates ? candidates.value : undefined;
     if (result === undefined) {
