@@ -97,6 +97,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - チェック済みの表示の切り替えは `features/lists/ShowCheckedToggle` のアイコン（SC-07・SC-09・SC-20 で共有、D-139・D-231）。繰り返し利用の設定・↻ はやめ、前回のチェック（「今日」「n日前」、`lastChecked.ts`）は一度でもチェックした項目すべてに出す（D-264）。「チェック済みを削除」はなく、選ぶ表示のリスト名の右に「チェック済みを選択」を置く（D-265）。
 - 共同編集の人は `features/lists/MemberInitial`（頭文字の丸）で出す。色は API の `color` を `memberColor.ts` で globals.css の `member-1`〜`member-6` に当て、画面側で色を決めない（D-266）。SC-07・SC-20 の項目の行は丸だけの `MemberMark`（押すと吹き出しに「パパが追加・編集」「ママがチェック」）、リスト名の下は丸と表示名の `MemberLegend`（API-07 の `members`）、チェックの履歴は丸と表示名（D-268、画面の作り 8）。
 - 「…」から開いたダイアログを閉じたら、開いた元の「…」へ戻す（`reopenMenu`・`components/menuFocus.ts` の `focusReopenedMenu`、D-189、画面の作り 13）。操作を終えて「…」のボタンへカーソルを戻すときは `focusMenuButton`、一覧のカード・行を消した後に次のカードへ移すときは `focusNextAfterRemoval` を使い、`focus()` を直接呼ばない（指・マウスでは移さない。Safari では指で押しただけでも枠が出る）。
+- 買い物のリストの追加欄の候補（D-277）は `features/lists/purchaseSuggestions.ts` と `PurchaseSuggestionList` で出す。戻す・「元に戻す」は「いつもの」と同じ処理（API-34 の `item_ids`・`applyUnchecked`・`recheckReturned`）を使い、別に作らない（画面の作り 9）。
 - 別の画面へ移った後に出す結果（SC-11 の公開リストの削除、公開リストのコピー、SC-20 のまとめ表示の削除）は、移った先の画面下に出す（`features/lists/carriedNotice.ts`。SC-05・SC-07・SC-10・SC-21 が最初の値として読む、D-230・D-256、画面の作り 16）。URL に付けた一度だけの印（`?verified=1`）は、出した後に `lib/dropSearchParam.ts` で外し、使い回した画面（D-148）では同じ renderId で出し直さない（D-256）。
 
 ## 壊しやすい所
