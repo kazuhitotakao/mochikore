@@ -150,6 +150,10 @@ import { ModeratedNotice } from "./PublishConfirmDialog";
 // 02_画面配置 共通4：結果の通知は数秒で消す
 const NOTICE_DURATION_MS = 5000;
 
+// D-272：「元に戻す」より先に、ほかのメンバーがその項目を変えていたとき
+const UNDO_REUSE_REFUSED_MESSAGE =
+  "ほかのメンバーが変更したため、元に戻せませんでした。";
+
 // 自分のリストの間で使うのはコピー・移動だけ。取り込み（import）は公開画面（F-33）
 type OwnTransferMode = Exclude<TransferMode, "import">;
 
@@ -916,12 +920,11 @@ export function ListDetail({
 
   // D-270：「いつもの」から戻した（チェックを外した）持ち物を、保存できた値で一覧へ戻す。
   // 隠れるのを待っている・下へ動くのを待っている分はやめる。
-  // D-271：Laravel は外した日時を覚えるので、1件ずつ外したときと同じく、1分以内の付け直し（「元に戻す」）は前の記録のまま出す（D-245）。
+  // D-272：戻した後のチェックは、すぐでも新しい購入として記録する。外した時刻は覚えない（1分以内の付け直しにしない、D-245）。
   // ここで外れた（画面でチェック済みだった）項目を、行と同じ名前で返す。ほかの人が先に外していた分は入れない
   function applyUnchecked(saved: PackingListItem[]): PackingListItem[] {
     if (saved.length === 0) return [];
     const savedById = new Map(saved.map((item) => [item.id, item]));
-    const now = Date.now();
     const returned = items
       .filter((item) => item.is_checked && savedById.has(item.id))
       .map((item) => withUnsavedEdit(item, unsavedChanges.edits.get(item.id)));
@@ -930,7 +933,7 @@ export function ListDetail({
       cancelSink(item.id);
       groupCheckUndo.current.delete(item.group_id);
     }
-    for (const item of returned) recentUnchecks.current.set(item.id, now);
+    for (const item of saved) recentUnchecks.current.delete(item.id);
     setItems((current) =>
       current.map((existing) => {
         const latest = savedById.get(existing.id);
@@ -940,13 +943,28 @@ export function ListDetail({
     return returned;
   }
 
-  // D-271（利用者が案から選んだ）：「いつもの」から戻した項目を、チェック済みに戻す。1件ずつ押したチェックと同じく
-  // API-11 で押した順に送る。戻してから1分以内の付け直し（D-245）なので、前回のチェックと履歴は変わらない。
+  // D-271・D-272（利用者が案から選んだ）：戻した項目を、チェック済みに戻す。1件ずつ押したチェックと同じ順番で API-11 を送るが、
+  // undo_reuse を添えるので、前回のチェックと履歴は変わらない（新しい購入にしない）。画面も記録を変えずにチェックだけ付ける。
   // 戻した後にチェックした項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
   function handleRecheckUsual(ids: number[]) {
     setNotice(null);
+    setGroupCheckError(null);
     for (const item of items) {
-      if (ids.includes(item.id) && !item.is_checked) handleToggleCheck(item);
+      if (!ids.includes(item.id) || item.is_checked) continue;
+      recentUnchecks.current.delete(item.id);
+      handleChanged({ ...item, is_checked: true });
+      const pending = pendingItemChecks.current.get(item.id);
+      if (pending) {
+        pending.wanted = true;
+        pending.undoReuse = true;
+        continue;
+      }
+      pendingItemChecks.current.set(item.id, {
+        wanted: true,
+        before: item,
+        undoReuse: true,
+      });
+      enqueueItemSave(list.id, () => saveItemCheck(item.id));
     }
     if (!pointerInput.current) pendingFocusId.current = savedItemsButtonId;
   }
@@ -2009,9 +2027,13 @@ export function ListDetail({
   // D-146（利用者の指示）：チェックの保存は、押した順に1つずつ裏で送る（同じ持ち物を続けて変えても、最後の操作が残る）。
   // D-150：名前・メモの編集、1件の削除と同じ順番に並べる（itemSaveQueue）
 
-  // まだ送っていない1件のチェック。送る前に押し直したら、送る値だけを変える
+  // まだ送っていない1件のチェック。送る前に押し直したら、送る値だけを変える。
+  // undoReuse は「元に戻す」で付けたチェック（D-272）。手で押し直したら、ふつうのチェックとして送る
   const pendingItemChecks = useRef(
-    new Map<number, { wanted: boolean; before: PackingListItem }>(),
+    new Map<
+      number,
+      { wanted: boolean; before: PackingListItem; undoReuse?: boolean }
+    >(),
   );
   // D-245：1件ずつ外した時刻（項目の ID → 時刻）。1分以内の付け直しで、前回のチェックを変えずに出すために覚える。
   // まとめて付ける・外す（見出しのチェック・チェックを全部外す）と消す（その後のチェックは新しく記録される）
@@ -2026,7 +2048,10 @@ export function ListDetail({
     handleChanged(toggledLocally(item, recentUnchecks.current));
     const pending = pendingItemChecks.current.get(item.id);
     if (pending) {
+      // D-272：まだ送っていない「元に戻す」を外したら、戻したままになる。次のチェックは新しい購入として出す
+      if (pending.undoReuse) recentUnchecks.current.delete(item.id);
       pending.wanted = checked;
+      pending.undoReuse = false;
       return;
     }
     pendingItemChecks.current.set(item.id, { wanted: checked, before: item });
@@ -2041,8 +2066,28 @@ export function ListDetail({
     try {
       const saved = await clientApi<PackingListItem>(`/items/${itemId}`, {
         method: "PATCH",
-        body: { is_checked: pending.wanted },
+        body: pending.undoReuse
+          ? { is_checked: true, undo_reuse: true }
+          : { is_checked: pending.wanted },
       });
+      // D-272：「元に戻す」より先にほかのメンバーが変えていたら、Laravel はチェックを付けない（新しい購入にもしない）。
+      // その後にまた押していなければ、行を外れたままに戻して知らせる
+      if (
+        pending.undoReuse &&
+        !saved.is_checked &&
+        !pendingItemChecks.current.has(itemId)
+      ) {
+        cancelHide(itemId);
+        cancelSink(itemId);
+        recentUnchecks.current.delete(itemId);
+        setItems((current) =>
+          current.map((item) =>
+            item.id === itemId ? keepMemberNames(saved, item) : item,
+          ),
+        );
+        setGroupCheckError(UNDO_REUSE_REFUSED_MESSAGE);
+        return;
+      }
       mergeSavedCheckDetails([saved]);
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
@@ -3074,7 +3119,7 @@ export function ListDetail({
                 applyAddedWithGroups(result);
                 const returned = applyUnchecked(result.unchecked_items);
                 setPanelOpen(false);
-                // D-271：「いつもの」から戻した項目は「元に戻す」を添えて知らせる（お気に入り・グループから足した分は戻さない）。
+                // D-271：戻した項目は「元に戻す」を添えて知らせる（お気に入り・グループから足した分は戻さない）。
                 // D-250：非表示のグループに入った項目は見えないので、知らせる
                 if (returned.length > 0) {
                   setRestoreError(null);

@@ -63,6 +63,16 @@ class UsualShoppingTest extends ListApiTestCase
     /**
      * @param  array<string, mixed>  $body
      */
+    /**
+     * 1つのテストの中で所有者・メンバーを入れ替えて送るので、前の人のログインを残さない。
+     */
+    protected function actingAsUser(User $user): static
+    {
+        $this->app['auth']->forgetGuards();
+
+        return parent::actingAsUser($user);
+    }
+
     private function bulk(array $body, ?User $user = null, ?PackingList $list = null): TestResponse
     {
         $list ??= $this->list;
@@ -107,15 +117,33 @@ class UsualShoppingTest extends ListApiTestCase
         $this->assertTrue($list->updated_at->isBefore(now()->subHours(12)));
     }
 
-    public function test_戻してから1分以内にチェックし直したら、戻したのを取り消したとみなし、前回と履歴を変えない(): void
+    public function test_戻した後のチェックは、1分以内でも今の日時で購入として記録する(): void
+    {
+        $before = $this->milk->fresh();
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
+        // D-272：外した日時は覚えない（1分以内の付け直し D-245 にしない）
+        $this->assertNull($this->milk->fresh()->unchecked_at);
+
+        $this->travel(20)->seconds();
+        $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true])->assertOk();
+
+        $milk = $this->milk->fresh();
+        $this->assertTrue($milk->is_checked);
+        $this->assertTrue($milk->last_checked_at->isAfter(now()->subMinute()));
+        $this->assertTrue($milk->previous_checked_at->equalTo($before->last_checked_at));
+        $this->assertSame(2, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
+    }
+
+    public function test_「元に戻す」は、記録を変えずにチェック済みへ戻す(): void
     {
         $before = $this->milk->fresh();
         $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
 
-        // D-271：画面の「元に戻す」は、1件ずつのチェック（API-11）で送る。D-245 の付け直しとして前の記録を残す
-        $this->travel(59)->seconds();
-        $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true])
+        // D-272：画面の「元に戻す」は、API-11 に undo_reuse を付けて送る。時間は見ない
+        $this->travel(3)->minutes();
+        $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true, 'undo_reuse' => true])
             ->assertOk()
+            ->assertJsonPath('data.is_checked', true)
             ->assertJsonPath('data.last_checked_at', $before->last_checked_at->toJSON());
 
         $milk = $this->milk->fresh();
@@ -127,18 +155,142 @@ class UsualShoppingTest extends ListApiTestCase
         $this->assertSame(1, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
     }
 
-    public function test_戻してから1分たってチェックしたら、今の日時で購入として記録する(): void
+    public function test_「元に戻す」の後に1件ずつ外して付け直す1分のルールは、今までどおり(): void
     {
         $before = $this->milk->fresh();
         $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
+        $patch = fn (array $body) => $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", $body)->assertOk();
 
-        $this->travel(61)->seconds();
-        $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true])->assertOk();
+        // 戻した後に手でチェック（新しい購入）→ 1分以内に外す：押し間違いとして前の記録へ戻す（D-122）
+        $patch(['is_checked' => true]);
+        $this->travel(30)->seconds();
+        $patch(['is_checked' => false]);
+        $milk = $this->milk->fresh();
+        $this->assertTrue($milk->last_checked_at->equalTo($before->last_checked_at));
+        $this->assertSame(1, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
+
+        // 1件ずつ外して1分以内に付け直す：前の記録のまま（D-245）
+        $patch(['is_checked' => true]);
+        $this->travel(2)->minutes();
+        $patch(['is_checked' => false]);
+        $this->travel(30)->seconds();
+        $patch(['is_checked' => true]);
+        $this->assertSame(2, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
+    }
+
+    /**
+     * D-272：取り消せないときは何も変えず、新しい購入としても記録しない。
+     *
+     * @param  \Closure(self, PackingListItem, User): void  $arrange
+     */
+    #[DataProvider('undoRefusals')]
+    public function test_「元に戻す」は、戻した直後のままでなければ何も変えない(\Closure $arrange, bool $checked): void
+    {
+        $other = User::factory()->create();
+        $this->list->members()->create(['user_id' => $other->id]);
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
+        $arrange($this, $this->milk, $other);
+        $before = $this->milk->fresh();
+        $checks = PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count();
+
+        $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true, 'undo_reuse' => true])
+            ->assertOk()
+            ->assertJsonPath('data.is_checked', $checked);
 
         $milk = $this->milk->fresh();
-        $this->assertTrue($milk->is_checked);
-        $this->assertTrue($milk->last_checked_at->isAfter(now()->subMinute()));
-        $this->assertTrue($milk->previous_checked_at->equalTo($before->last_checked_at));
+        $this->assertSame($checked, $milk->is_checked);
+        $this->assertEquals($before->last_checked_at, $milk->last_checked_at);
+        $this->assertEquals($before->previous_checked_at, $milk->previous_checked_at);
+        $this->assertSame($before->checked_by, $milk->checked_by);
+        $this->assertEquals($before->unchecked_at, $milk->unchecked_at);
+        $this->assertSame($before->edited_by, $milk->edited_by);
+        $this->assertSame($checks, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
+    }
+
+    /**
+     * @return array<string, array{\Closure(self, PackingListItem, User): void, bool}>
+     */
+    public static function undoRefusals(): array
+    {
+        return [
+            'ほかのメンバーが先にチェックした（その人の購入を残す）' => [
+                fn (self $test, PackingListItem $milk, User $other) => $test->actingAsUser($other)
+                    ->patchJson("/api/items/{$milk->id}", ['is_checked' => true])->assertOk(),
+                true,
+            ],
+            'ほかのメンバーがチェックして、1分たってから外した' => [
+                function (self $test, PackingListItem $milk, User $other) {
+                    $test->actingAsUser($other)->patchJson("/api/items/{$milk->id}", ['is_checked' => true])->assertOk();
+                    $test->travel(2)->minutes();
+                    $test->actingAsUser($other)->patchJson("/api/items/{$milk->id}", ['is_checked' => false])->assertOk();
+                },
+                false,
+            ],
+            'ほかのメンバーが名前を変えた' => [
+                fn (self $test, PackingListItem $milk, User $other) => $test->actingAsUser($other)
+                    ->patchJson("/api/items/{$milk->id}", ['name' => '牛乳（特売）'])->assertOk(),
+                false,
+            ],
+            'ほかのメンバーが戻した項目' => [
+                fn (self $test, PackingListItem $milk, User $other) => $milk->forceFill(['edited_by' => $other->id])->save(),
+                false,
+            ],
+        ];
+    }
+
+    public function test_一度もチェックしていない項目に「元に戻す」を送っても、チェックを付けない(): void
+    {
+        $item = PackingListItem::factory()->for($this->list)->create(['name' => 'パン', 'sort_order' => 9]);
+        $item->forceFill(['edited_by' => $this->user->id])->save();
+
+        $this->actingAsUser($this->user)->patchJson("/api/items/{$item->id}", ['is_checked' => true, 'undo_reuse' => true])
+            ->assertOk()
+            ->assertJsonPath('data.is_checked', false);
+
+        $this->assertNull($item->fresh()->last_checked_at);
+        $this->assertSame(0, PackingListItemCheck::where('packing_list_item_id', $item->id)->count());
+    }
+
+    /**
+     * V-09・D-272：undo_reuse は JSON の true/false だけで、is_checked と一緒に送る。true は付けるときだけ。
+     *
+     * @param  array<string, mixed>  $body
+     */
+    #[DataProvider('invalidUndoBodies')]
+    public function test_「元に戻す」の印が正しくなければ422で、何も変えない(array $body): void
+    {
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
+
+        $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", $body)
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'validation_error')
+            ->assertJsonPath('errors.undo_reuse.0', 'チェック状態が正しくありません。もう一度操作してください。');
+
+        $this->assertFalse($this->milk->fresh()->is_checked);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function invalidUndoBodies(): array
+    {
+        return [
+            '文字列' => [['is_checked' => true, 'undo_reuse' => 'true']],
+            '1' => [['is_checked' => true, 'undo_reuse' => 1]],
+            'null' => [['is_checked' => true, 'undo_reuse' => null]],
+            '外すときにtrue' => [['is_checked' => false, 'undo_reuse' => true]],
+            'is_checkedなし' => [['undo_reuse' => true]],
+            'is_checkedなしでfalse' => [['undo_reuse' => false]],
+        ];
+    }
+
+    public function test_undo_reuseがfalseなら、ふつうのチェックとして記録する(): void
+    {
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
+
+        $this->actingAsUser($this->user)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true, 'undo_reuse' => false])->assertOk();
+
+        $this->assertTrue($this->milk->fresh()->last_checked_at->isAfter(now()->subMinute()));
         $this->assertSame(2, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
     }
 
