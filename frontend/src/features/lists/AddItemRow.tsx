@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type FocusEvent,
@@ -18,11 +19,14 @@ import {
   focusWithoutReveal,
   keepAboveKeyboard,
 } from "@/lib/keepAboveKeyboard";
+import { rectsFollowVisibleAreaHere } from "@/lib/screenKeyboard";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { ItemNameField } from "./ItemNameField";
 import { FIRST_LINE, ITEM_NAME_FIELD } from "./ItemRow";
 import { MemoField } from "./MemoField";
 import { hasSeveralRows } from "./pasteText";
+import { PurchaseSuggestionList } from "./PurchaseSuggestionList";
+import type { PurchaseReturn, PurchaseSuggestion } from "./purchaseSuggestions";
 import {
   addUnsavedItem,
   discardUnsavedItem,
@@ -67,7 +71,58 @@ type Props = {
   trailingInSplit?: boolean;
   // D-161：名前の欄に2行以上を貼り付けたとき。貼り付けは止め、呼び出し側が「まとめて追加」のダイアログを開く
   onPasteLines?: (text: string) => void;
+  // D-277：買い物のリストだけ。名前を打っている間、合うこのリストの項目を入力欄の上に出す。
+  // 候補を押したときだけ、その項目のチェックを外して戻す（onReturn）。Enter・欄外での確定は、今までどおり新しい項目を足す
+  purchases?: {
+    suggest: (input: string) => PurchaseSuggestion[];
+    onReturn: (itemId: number) => Promise<PurchaseReturn>;
+    // 戻せなかった理由は showInRow に渡す。追加欄が出せなければ false を返すので、呼び出し側で出す
+    onUndo: (itemId: number, showInRow: (message: string) => boolean) => void;
+  };
 };
+
+// D-277：候補から戻した結果（「リストに戻しました。」と「元に戻す」）を出しておく時間。画面下の通知と同じ（共通4）
+const RETURNED_NOTICE_MS = 5000;
+// D-277：候補の枠と、上の見出しの行・画面の端との間に空ける幅
+const SUGGESTIONS_MARGIN_PX = 8;
+// D-277：候補の枠を縮めるときの下限（1行は見せる）
+const SUGGESTIONS_MIN_HEIGHT_PX = 56;
+
+// D-277：候補を出せる範囲（getBoundingClientRect と同じ基準）。上は、見えている範囲の上端、スクロールする入れ物
+// （まとめ表示の分割表示、D-125）の上端、上に残る行（「←」の行・まとめ表示のリストの見出し）の下端のうち、いちばん下。
+// 下は、見えている範囲の下端（キーボードが出ていればその上端）と入れ物の下端のうち、上の方。
+// 見えている範囲の位置は端末で基準が違うので、screenKeyboard の決まりに合わせる（画面の作り 9）
+function suggestionsRoom(anchor: HTMLElement): {
+  above: number;
+  below: number;
+} {
+  const anchorRect = anchor.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  let top =
+    viewport && !rectsFollowVisibleAreaHere(viewport) ? viewport.offsetTop : 0;
+  let bottom = top + (viewport?.height ?? window.innerHeight);
+  for (
+    let node = anchor.parentElement;
+    node && node !== document.body;
+    node = node.parentElement
+  ) {
+    if (getComputedStyle(node).overflowY === "visible") continue;
+    const rect = node.getBoundingClientRect();
+    top = Math.max(top, rect.top);
+    bottom = Math.min(bottom, rect.bottom);
+    break;
+  }
+  for (const row of document.querySelectorAll<HTMLElement>(
+    "[data-top-row], [data-split-head]",
+  )) {
+    const rowBottom = row.getBoundingClientRect().bottom;
+    if (rowBottom <= anchorRect.top + 1) top = Math.max(top, rowBottom);
+  }
+  return {
+    above: anchorRect.top - top - SUGGESTIONS_MARGIN_PX,
+    below: bottom - anchorRect.bottom - SUGGESTIONS_MARGIN_PX,
+  };
+}
 
 // D-134：欄外を押して離したときに、指がこれ以上動いていたらタップではなくスクロールなどと見なす
 const TAP_SLOP_PX = 10;
@@ -109,6 +164,7 @@ export function AddItemRow({
   trailing,
   trailingInSplit = false,
   onPasteLines,
+  purchases,
 }: Props) {
   // D-124：まとめ表示（SC-20）では同じ画面に追加欄が複数並ぶので、ラベル・説明のIDを部品ごとに分ける
   const nameId = useId();
@@ -141,6 +197,75 @@ export function AddItemRow({
   const [memoFocused, setMemoFocused] = useState(false);
   // D-161：「まとめて追加」のダイアログを開いている間。ダイアログへカーソルが移っても、欄外へ移ったとして登録・閉じない
   const pasting = useRef(false);
+  // D-277：追加欄（名前・メモ・候補）の中にカーソルがあるか。候補は、名前の欄かその候補にカーソルがある間だけ出す
+  const [within, setWithin] = useState(false);
+  // D-277：候補から戻した結果。5秒出す（「元に戻す」を押す・次の候補を戻すと消える）
+  const [returned, setReturned] = useState<PurchaseReturn | null>(null);
+  const nameRowRef = useRef<HTMLDivElement>(null);
+  const suggestionsRef = useRef<HTMLDivElement>(null);
+  // D-277：日本語の変換中に候補を押したとき。変換中の文字は捨てるので、後から届く変換の確定で欄に戻さない
+  const discardComposition = useRef(false);
+  const suggestions =
+    purchases && within && !memoFocused ? purchases.suggest(name) : [];
+  const suggestionsShown =
+    purchases !== undefined &&
+    within &&
+    (suggestions.length > 0 || returned !== null);
+  // 候補の行・結果の表示が変わったら、置き場所を測り直す（名前の長さで行の高さが変わる）
+  const suggestionsLayoutKey = suggestionsShown
+    ? `${suggestions.map((suggestion) => suggestion.id).join(",")}:${returned === null ? "" : "r"}`
+    : null;
+
+  // D-277：候補は入力欄の上に重ねて出す（行を増やして入力欄を下へ押さない）。上に入りきらないとき
+  // （リストの最初の方で、すぐ上が見出しの行のとき）は、広い方（上か、入力欄の下）に出し、それでも入りきらなければ
+  // 枠の中を動かせるようにする（キーボードの下・見出しの行の下に隠さない）。表示する前に測って data-below を付ける
+  useLayoutEffect(() => {
+    const box = suggestionsRef.current;
+    const anchor = nameRowRef.current;
+    if (suggestionsLayoutKey === null || !box || !anchor) return;
+    box.style.maxHeight = "";
+    const room = suggestionsRoom(anchor);
+    const below = box.offsetHeight > room.above && room.below > room.above;
+    box.toggleAttribute("data-below", below);
+    box.style.maxHeight = `${Math.max(below ? room.below : room.above, SUGGESTIONS_MIN_HEIGHT_PX)}px`;
+  }, [suggestionsLayoutKey]);
+
+  useEffect(() => {
+    if (returned === null) return;
+    const timer = window.setTimeout(
+      () => setReturned(null),
+      RETURNED_NOTICE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [returned]);
+
+  // D-277：候補を押した。打っていた文字は新しい項目にせずに捨て、押した項目を今日のリストへ戻す。
+  // 続けて次を打てるよう、欄は開いたままカーソルを名前の欄に置く（キーボードを下げない）。
+  // 変換中の文字も捨てる。Enter・欄外の確定と重ならないよう、入力は送る前に空にする
+  async function returnPurchase(itemId: number) {
+    if (!purchases) return;
+    if (composing.current) discardComposition.current = true;
+    composing.current = false;
+    blurredWhileComposing.current = false;
+    draftRef.current = "";
+    memoDraftRef.current = "";
+    failedDraft.current = null;
+    setName("");
+    setMemo("");
+    setError(null);
+    setReturned(null);
+    if (document.activeElement !== inputRef.current) {
+      focusWithoutReveal(inputRef.current);
+    }
+    const result = await purchases.onReturn(itemId);
+    // ほかの人が先に戻していたとき（戻した項目も失敗もない）は、何も出さない（候補が「追加済み」に変わる）
+    setReturned(result.returned || result.error ? result : null);
+    // 戻した項目が追加欄より上に出ると、欄が1行分下がる。Enter で続けて足したときと同じく、見える所へ出す
+    requestAnimationFrame(() => {
+      if (document.activeElement !== inputRef.current) return;
+      if (!keepAboveKeyboard(groupRef.current, true)) revealOnDesktop();
+    });
+  }
 
   useEffect(() => {
     // 欄外のタップをブラウザの標準フォーカス移動だけに任せず、onBlurでの保存につなぐ（iPhone はほかを押しても
@@ -433,6 +558,7 @@ export function AddItemRow({
   // 日本語の変換中に欄の外へ移ったら、変換を確定した後で欄外の操作として扱う（2つの欄で共通）
   function handleCompositionEnd() {
     composing.current = false;
+    discardComposition.current = false;
     if (blurredWhileComposing.current) {
       blurredWhileComposing.current = false;
       queueMicrotask(() => {
@@ -501,6 +627,13 @@ export function AddItemRow({
         className="flex scroll-mb-44 flex-col gap-1 border-b border-line-soft pointer-coarse:scroll-mb-2"
         role="group"
         aria-label="項目の追加"
+        onFocus={() => setWithin(true)}
+        onBlur={(event) => {
+          if (movedWithinEditor(event)) return;
+          setWithin(false);
+          // キーボードで候補のボタンから欄の外へ移ったときも、名前・メモの欄から移ったときと同じ欄外の操作にする
+          if (suggestionsRef.current?.contains(event.target)) save("blur");
+        }}
       >
         <label htmlFor={nameId} className="sr-only">
           項目名
@@ -512,7 +645,33 @@ export function AddItemRow({
         {/* D-135・D-153：文字の大きさに合わせ、持ち物の行と同じ高さ・文字にする（小は48px・16px、中は56px・18px、
           大は64px・20px。行は「…」の高さに上下2pxずつ足す、D-219） */}
         {/* D-142：名前の欄は長い名前も折り返して縦に伸びるので、チェック欄は名前の1行目の高さにそろえる */}
-        <div className="flex items-start gap-2 pt-0.5">
+        <div
+          ref={nameRowRef}
+          className="relative flex items-start gap-2 pt-0.5"
+        >
+          {suggestionsShown && (
+            <PurchaseSuggestionList
+              ref={suggestionsRef}
+              suggestions={suggestions}
+              returned={returned}
+              onReturn={(itemId) => void returnPurchase(itemId)}
+              onUndo={(itemId) => {
+                // キーボードで押したときは、押したボタンが消えるので名前の欄へ戻す
+                if (document.activeElement !== inputRef.current) {
+                  focusWithoutReveal(inputRef.current);
+                }
+                setReturned(null);
+                purchases.onUndo(itemId, (message) => {
+                  // 入力中は画面下の知らせがキーボードに隠れるので、押した所に出す
+                  if (!groupRef.current?.contains(document.activeElement)) {
+                    return false;
+                  }
+                  setReturned({ returned: null, error: message });
+                  return true;
+                });
+              }}
+            />
+          )}
           <span className={FIRST_LINE}>
             <input
               type="checkbox"
@@ -566,10 +725,15 @@ export function AddItemRow({
             }}
             onCompositionStart={() => {
               composing.current = true;
+              discardComposition.current = false;
             }}
             onCompositionEnd={(event) => {
-              draftRef.current = event.currentTarget.value;
-              setName(event.currentTarget.value);
+              // D-277：変換中に候補を押したときは、確定した文字を欄に戻さない（捨てた入力が新しい項目にならないように）
+              const value = discardComposition.current
+                ? ""
+                : event.currentTarget.value;
+              draftRef.current = value;
+              setName(value);
               handleCompositionEnd();
             }}
             // SC-07-13（利用者の指示）：入力している間だけ、名前を直すときと同じ入力欄（白地と枠）にする。

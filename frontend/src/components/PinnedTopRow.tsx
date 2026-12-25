@@ -78,6 +78,8 @@ export function PinnedTopRow({
   return (
     <div
       ref={rowRef}
+      // D-277：追加欄の候補を、この行に重ねて出さないための印（AddItemRow の suggestionsTopLimit）
+      data-top-row
       className={`sticky top-0 ${raised ? "z-40" : "z-20"} -mx-5 flex gap-3 px-5 ${
         stuck ? "bg-background shadow-[0_1px_0_var(--color-line)]" : ""
       } ${className}`}

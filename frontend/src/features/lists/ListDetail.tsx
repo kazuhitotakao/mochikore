@@ -98,9 +98,13 @@ import {
   itemErrorMessage,
 } from "./itemErrors";
 import { keepsCheckRecord, opensRecheckWindow } from "./checkRecord";
-import { enqueueItemSave } from "./itemSaveQueue";
+import { enqueueItemSave, waitForItemSaves } from "./itemSaveQueue";
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
+import {
+  purchaseSuggestions,
+  type PurchaseReturn,
+} from "./purchaseSuggestions";
 import {
   moveItemToGroup,
   reorderVisibleGroups,
@@ -153,6 +157,10 @@ const NOTICE_DURATION_MS = 5000;
 // D-272：「元に戻す」より先に、ほかのメンバーがその項目を変えていたとき
 const UNDO_REUSE_REFUSED_MESSAGE =
   "ほかのメンバーが変更したため、元に戻せませんでした。";
+
+// D-277：候補を押したときに、ほかの画面でその項目が削除されていたとき（API-34 の item_ids の422）。一括削除の文にそろえる
+const RETURN_PURCHASE_GONE_MESSAGE =
+  "戻す項目の情報が正しくありません。リストを読み直してください。";
 
 // 自分のリストの間で使うのはコピー・移動だけ。取り込み（import）は公開画面（F-33）
 type OwnTransferMode = Exclude<TransferMode, "import">;
@@ -543,6 +551,10 @@ export function ListDetail({
   const pendingFocusId = useRef<string | null>(null);
   // 最後の操作が指・マウスか。カーソルを移すときに画面をスクロールさせるかを決める（D-94）
   const pointerInput = useRef(false);
+  // D-277：追加欄の候補から戻している途中の項目
+  const [returningIds, setReturningIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
   const publishBlocked =
     reordering || groupChecking !== undefined || bulkDeleting || selecting;
   const publication = usePublishList({
@@ -948,6 +960,13 @@ export function ListDetail({
   // 戻した後にチェックした項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
   function handleRecheckUsual(ids: number[]) {
     setNotice(null);
+    recheckReturned(ids);
+    if (!pointerInput.current) pendingFocusId.current = savedItemsButtonId;
+  }
+
+  // 「いつもの」・「最近買ったもの」の通知と、追加欄の候補（D-277）の「元に戻す」で共通
+  // report は、戻せなかったときの知らせ方。渡さなければ画面下に出す
+  function recheckReturned(ids: number[], report?: (message: string) => void) {
     setGroupCheckError(null);
     for (const item of items) {
       if (!ids.includes(item.id) || item.is_checked) continue;
@@ -957,17 +976,90 @@ export function ListDetail({
       if (pending) {
         pending.wanted = true;
         pending.undoReuse = true;
+        pending.report = report;
         continue;
       }
       pendingItemChecks.current.set(item.id, {
         wanted: true,
         before: item,
         undoReuse: true,
+        report,
       });
       enqueueItemSave(list.id, () => saveItemCheck(item.id));
     }
-    if (!pointerInput.current) pendingFocusId.current = savedItemsButtonId;
   }
+
+  // D-277（利用者が案から選んだ）：追加欄の候補を押した。新しい項目を作らずに、その項目のチェックを外して戻す
+  // （「いつもの」と同じ API-34 の item_ids。戻すだけなら版は比べないので、base_revision は形だけ送る）。
+  // 結果は追加欄の上に出すので、画面下の通知は出さない（入力中はキーボードに隠れる）。
+  // D-146：付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）
+  async function handleReturnPurchase(itemId: number): Promise<PurchaseReturn> {
+    setReturningIds((current) => new Set(current).add(itemId));
+    try {
+      await waitForItemSaves(list.id);
+      const result = await clientApi<BulkAddResult>(
+        `/lists/${list.id}/items/bulk`,
+        {
+          method: "POST",
+          body: { saved_item_ids: [], item_ids: [itemId], base_revision: 0 },
+        },
+      );
+      const [returned] = applyUnchecked(result.unchecked_items);
+      return {
+        returned: returned ? { id: returned.id, name: returned.name } : null,
+        error: null,
+      };
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return { returned: null, error: null };
+      if (isNotFound(failure)) {
+        router.refresh();
+        return { returned: null, error: null };
+      }
+      return {
+        returned: null,
+        error:
+          failure instanceof ApiError && failure.code === "validation_error"
+            ? RETURN_PURCHASE_GONE_MESSAGE
+            : itemErrorMessage(failure),
+      };
+    } finally {
+      setReturningIds((current) => {
+        const next = new Set(current);
+        next.delete(itemId);
+        return next;
+      });
+    }
+  }
+
+  // D-277：買い物のリストだけ、追加欄に候補を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で比べる。
+  // 戻している途中の項目は出さない（2回押して送らない）
+  const purchases =
+    meta.category.name === SHOPPING_CATEGORY_NAME
+      ? {
+          suggest: (input: string) =>
+            purchaseSuggestions(
+              groups,
+              items
+                .filter((item) => !returningIds.has(item.id))
+                .map((item) =>
+                  withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
+                ),
+              input,
+            ).map(({ item, groupName, added }) => ({
+              id: item.id,
+              name: item.name,
+              groupName,
+              lastChecked: lastChecked(item.last_checked_at, today),
+              added,
+            })),
+          onReturn: handleReturnPurchase,
+          // 戻せなかったときは、追加欄が出せれば押した所（入力欄の上）に、閉じていれば画面下に出す
+          onUndo: (itemId: number, showInRow: (message: string) => boolean) =>
+            recheckReturned([itemId], (message) => {
+              if (!showInRow(message)) setGroupCheckError(message);
+            }),
+        }
+      : undefined;
 
   // API-74・D-161：貼り付けた文からまとめて追加できた。
   function handlePasted(result: PasteItemsResult) {
@@ -1701,6 +1793,7 @@ export function ListDetail({
           ref={inlineEditor}
           listId={list.id}
           pinned={false}
+          purchases={purchases}
           // D-247（利用者が案から選んだ）：グループの中の追加欄でも、2行以上を貼り付けたら「まとめて追加」を開き、
           // このグループに入れる。API-74 は入れ先を名前で探すので、見えているグループに同じ名前が2つあるとき
           // （みんなで共有と自分だけ、D-236）は開かず、今までどおり1行で貼る（別のグループに入れないため）
@@ -2032,7 +2125,13 @@ export function ListDetail({
   const pendingItemChecks = useRef(
     new Map<
       number,
-      { wanted: boolean; before: PackingListItem; undoReuse?: boolean }
+      {
+        wanted: boolean;
+        before: PackingListItem;
+        undoReuse?: boolean;
+        // D-277：追加欄の候補の「元に戻す」が保存できなかったときの知らせ方。なければ画面下に出す
+        report?: (message: string) => void;
+      }
     >(),
   );
   // D-245：1件ずつ外した時刻（項目の ID → 時刻）。1分以内の付け直しで、前回のチェックを変えずに出すために覚える。
@@ -2052,6 +2151,7 @@ export function ListDetail({
       if (pending.undoReuse) recentUnchecks.current.delete(item.id);
       pending.wanted = checked;
       pending.undoReuse = false;
+      pending.report = undefined;
       return;
     }
     pendingItemChecks.current.set(item.id, { wanted: checked, before: item });
@@ -2085,7 +2185,7 @@ export function ListDetail({
             item.id === itemId ? keepMemberNames(saved, item) : item,
           ),
         );
-        setGroupCheckError(UNDO_REUSE_REFUSED_MESSAGE);
+        (pending.report ?? setGroupCheckError)(UNDO_REUSE_REFUSED_MESSAGE);
         return;
       }
       mergeSavedCheckDetails([saved]);
@@ -2113,7 +2213,7 @@ export function ListDetail({
           ),
         );
       }
-      setGroupCheckError(itemErrorMessage(failure));
+      (pending.report ?? setGroupCheckError)(itemErrorMessage(failure));
     }
   }
 
@@ -2484,6 +2584,7 @@ export function ListDetail({
             listId={list.id}
             pendingRows={pendingAdds.filter((row) => !row.insertion)}
             pinned={visibleItems.length === 0}
+            purchases={purchases}
             onPasteLines={(text) => setPasted({ text, groupId: null })}
             // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く。
             // D-252：「非表示」は「よく使う項目」の左。分割表示では「よく使う項目」だけ画面の下の帯へ移す（D-233）
