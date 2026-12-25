@@ -41,7 +41,7 @@ Codex用のルートの `AGENTS.md` も同じ内容。片方を直したら、�
 | グループ | `packing_list_groups` / `PackingListGroup`。リスト内の任意の分類 |
 | お気に入り（D-270 で「よく使う項目」から変えた。コード・設計書の説明文には「よく使う項目」と書いた所が残る） | `saved_items` / `SavedItem`。リストとは独立 |
 | 保存したグループ（D-270 で「よく使うグループ」から変えた） | `saved_groups` / `SavedGroup`。中の項目は `saved_group_items` / `SavedGroupItem`（名前と順番だけ、D-172）。お気に入り（`saved_items`）とは別 |
-| いつもの | 買い物のリストの「選んで追加」（SC-08）の左端のタブ。このリストで2回以上チェックした項目（`packing_list_items.previous_checked_at` がある）を並べ、「追加」でチェックを外して戻す（API-34 の `item_ids`）。表は持たない（D-270） |
+| いつもの | 買い物のリストの「選んで追加」（SC-08）の左端のタブ。このリストで2回以上チェックした項目（`packing_list_items.previous_checked_at` がある）を並べ、「追加」でチェックを外して戻す（API-34 の `item_ids`）。その下の「最近買ったもの」に、1回だけチェックした項目を新しい順に20件まで出す（D-273）。表は持たない（D-270） |
 | 通報 | `list_reports` / `ListReport` |
 | 共同編集のメンバー | `packing_list_members` / `PackingListMember`。所有者は `packing_lists.user_id` で持ち、この表には入れない（D-119） |
 | 招待リンク | `packing_lists.invite_token`。共同編集に誘うリンク。見せるだけの限定公開のリンク（`share_token`、D-114）とは別 |
