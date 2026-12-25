@@ -429,8 +429,11 @@ export function SavedItemPanel({
       className="mx-auto mt-auto mb-0 max-h-[calc(100dvh-2rem)] w-full max-w-[640px] rounded-t-3xl bg-background p-0 text-foreground backdrop:bg-overlay/50 sm:my-auto sm:max-w-lg sm:rounded-2xl short:overflow-y-auto short:overscroll-contain"
     >
       {/* D-73（利用者の指示）：候補の件数や応答待ち・タブの切り替えで、パネルと下の操作が上下に動かないようにする。
+          D-276（利用者の指示）：高さは画面に合わせて広げ、一度に見える候補を増やす（512pxまでの固定をやめた）。
+          画面の下から出すスマホ幅は画面の高さの85%、中央に出す640px以上は85%で720pxまで。
+          見出し・タブ・下の「追加」は動かさず、一覧だけを動かす。
           低い画面（short:、スマホの横向きなど）は候補の場所がなくなるので、高さを決めずにダイアログ全体を動かす（利用者の指示） */}
-      <div className="flex h-[min(80dvh,32rem)] flex-col gap-4 px-5 py-5 short:h-auto">
+      <div className="flex h-[85dvh] flex-col gap-4 px-5 py-5 sm:h-[min(85dvh,45rem)] short:h-auto">
         {/* SC-08-2・D-270（利用者の指示）：見出しは「選んで追加」。閉じても追加しない */}
         <div className="flex shrink-0 items-center justify-between gap-3">
           <h2 id="saved-item-panel-heading" className="text-lg font-bold">
