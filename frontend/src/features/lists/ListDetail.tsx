@@ -530,9 +530,9 @@ export function ListDetail({
     swipeProps,
     swipeOpen: swipeRowOpen,
   } = useSwipeOpenRow();
-  // D-105：見出しを左スワイプして削除しようとしているグループ。確認してから中の持ち物ごと消す
+  // D-105・D-275：見出しの左スワイプ・「…」の「削除」で消そうとしているグループ。確認してから中の持ち物ごと消す
   // D-257：下の帯の「非表示」の一覧から消すとき（hidden）は、中の非表示の項目も一緒に消す。
-  // reopenMenu は、その一覧の行の「…」から選んだときに、確認の「キャンセル」で「…」を開き直すもの（D-189）
+  // reopenMenu は、見出し・その一覧の行の「…」から選んだときに、確認の「キャンセル」で「…」を開き直すもの（D-189）
   const [swipeDeleteGroup, setSwipeDeleteGroup] = useState<{
     id: number;
     name: string;
@@ -2344,7 +2344,12 @@ export function ListDetail({
   async function handleSwipeGroupDelete() {
     if (!swipeDeleteGroup) return;
     // D-257：「非表示」の一覧から消すときは、消した行の代わりのカーソルの移し先を先に決める（キーボードのときだけ、D-189）
-    const focusAfter = swipeDeleteGroup.hidden ? hiddenRemovalFocusId() : null;
+    // D-275：見出しの「…」から消すときは、押した「…」が見出しごと消えるので、下の帯の「選んで追加」へ移す（同じくキーボードのときだけ）
+    const focusAfter = swipeDeleteGroup.hidden
+      ? hiddenRemovalFocusId()
+      : swipeDeleteGroup.reopenMenu && !pointerInput.current
+        ? savedItemsButtonId
+        : null;
     if (await deleteItemsAndGroups(swipeDeleteItemIds, [swipeDeleteGroup.id])) {
       setSwipeDeleteGroup(null);
       if (focusAfter) pendingFocusId.current = focusAfter;
@@ -2418,10 +2423,11 @@ export function ListDetail({
         // D-105：名前付きグループの見出しだけ。未分類には見出しがないので使わない
         {...swipeProps(`group-${groupId}`)}
         swipeDisabled={bulkDeleting || groupChecking !== undefined}
-        onSwipeDelete={() => {
+        // D-275：「…」の「削除」から開いたときは、確認の「キャンセル」でその「…」を開き直す（D-189）
+        onDelete={(reopenMenu) => {
           if (groupId === null) return;
           setBulkDeleteError(null);
-          setSwipeDeleteGroup({ id: groupId, name: title });
+          setSwipeDeleteGroup({ id: groupId, name: title, reopenMenu });
         }}
         // D-109：名前を変えたら、保存できた名前で見出しを書き換える。同名の確認には隠したグループも含める。
         // D-236：同名はみんなで共有どうし・自分だけどうしで確かめる
@@ -3367,7 +3373,7 @@ export function ListDetail({
         onCancel={() => setConfirmingDelete(false)}
       />
 
-      {/* D-105：見出しを左スワイプしたグループの削除の確認。中の持ち物も消え、元に戻せないことを伝える */}
+      {/* D-105・D-275：見出しの左スワイプ・「…」の「削除」からのグループの削除の確認。中の持ち物も消え、元に戻せないことを伝える */}
       <ConfirmDialog
         open={swipeDeleteGroup !== null}
         title="グループの削除"
@@ -3382,7 +3388,7 @@ export function ListDetail({
         onCancel={() => {
           setSwipeDeleteGroup(null);
           setBulkDeleteError(null);
-          // D-257：「非表示」の一覧の「…」から開いたときは、その「…」を開き直す（D-189）
+          // D-257・D-275：見出し・「非表示」の一覧の「…」から開いたときは、その「…」を開き直す（D-189）
           swipeDeleteGroup?.reopenMenu?.();
         }}
       />

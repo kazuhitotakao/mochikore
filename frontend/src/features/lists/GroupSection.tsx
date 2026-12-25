@@ -41,11 +41,12 @@ type Props = {
   checkDisabled: boolean;
   onToggleCheck: () => void;
   // D-105：名前付きグループの見出しを左スワイプで削除する。開けるのは1行だけなので、開閉は親が持つ。
-  // 削除は確認してから、中の持ち物ごと消す（親が確認を出す）。D-190：指の端末では「…」の操作も同じスワイプに並べる
+  // 削除は確認してから、中の持ち物ごと消す（親が確認を出す）。D-190：指の端末では「…」の操作も同じスワイプに並べる。
+  // D-275：パソコンでは「…」の最後の「削除」から同じ確認を出す。backToMenu は確認の「キャンセル」で「…」を開き直す（D-189）
   swipeOpen?: boolean;
   onSwipeOpenChange?: (open: boolean) => void;
   swipeDisabled?: boolean;
-  onSwipeDelete?: () => void;
+  onDelete?: (backToMenu: () => void) => void;
   // D-109：見出しの名前を押して変える。同じリストのほかのグループ名は、同名の確認（V-14）に使う
   otherGroupNames?: readonly string[];
   onRenamed?: (group: PackingListGroup) => void;
@@ -94,7 +95,7 @@ function SortableGroupSection({
   swipeOpen = false,
   onSwipeOpenChange = () => {},
   swipeDisabled = false,
-  onSwipeDelete = () => {},
+  onDelete = () => {},
   otherGroupNames = [],
   onRenamed = () => {},
   isPrivate = false,
@@ -217,8 +218,8 @@ function SortableGroupSection({
     attributes: { role: "heading", roleDescription: "並べ替えできるグループ" },
   });
 
-  // D-166・D-172：見出しの「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目と「削除」を
-  // 左スワイプのボタンに並べる。backToMenu は「グループを保存」をキャンセルしたときに「…」を開き直す（D-189）。
+  // D-166・D-172：見出しの「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目を
+  // 左スワイプのボタンに並べる。backToMenu は「グループを保存」・「削除」の確認をキャンセルしたときに「…」を開き直す（D-189）。
   // スワイプから開いたときは開き直さない
   function headingActions(backToMenu: () => void): RowMenuItem[] {
     return [
@@ -298,6 +299,21 @@ function SortableGroupSection({
             } satisfies RowMenuItem,
           ]
         : []),
+      // D-275（利用者の指示）：パソコンでも見出しから消せるよう、「…」の最後にも置く（項目の行の「…」と同じ位置）。
+      // 左スワイプと同じく、確認してから中の項目ごと消す（D-105）。並べ替えの保存中・まとめての操作の送信中は押せない
+      {
+        key: "delete",
+        label: "削除",
+        icon: "trash",
+        danger: true,
+        swipe: {
+          label: "削除",
+          ariaLabel: `${title}と中の項目を削除`,
+          tone: "danger",
+        },
+        disabled: sortDisabled || swipeDisabled,
+        onSelect: () => onDelete(backToMenu),
+      },
     ];
   }
 
@@ -324,18 +340,8 @@ function SortableGroupSection({
           menuOpen ||
           active !== null
         }
-        actions={[
-          ...swipeActionsOf(headingActions(() => {})),
-          // 見出しの削除はスワイプだけ（パソコンは項目を整理 SC-09 から）。長く引いて離したときも、確認してから消す
-          {
-            key: "delete",
-            label: "削除",
-            ariaLabel: `${title}と中の項目を削除`,
-            icon: "trash",
-            tone: "danger",
-            onSelect: onSwipeDelete,
-          },
-        ]}
+        // 右端は「削除」。長く引いて離したときも、確認してから消す
+        actions={swipeActionsOf(headingActions(() => {}))}
         className="-mx-2 touch-pan-y touch-pinch-zoom rounded-lg"
         contentClassName="flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-2 large:min-h-13 xlarge:min-h-15"
       >
