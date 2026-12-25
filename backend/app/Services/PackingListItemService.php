@@ -81,8 +81,9 @@ class PackingListItemService
 
     /**
      * API-11 項目の名前・メモ・チェック・非表示の変更。
+     * D-272：undo_reuse が true のチェックは、「戻す」（API-34 の item_ids）の取り消し。記録を変えずにチェック済みへ戻す。
      *
-     * @param  array{name?: string, memo?: string|null, is_checked?: bool, is_hidden?: bool}  $attributes
+     * @param  array{name?: string, memo?: string|null, is_checked?: bool, is_hidden?: bool, undo_reuse?: bool}  $attributes
      */
     public function update(User $user, PackingListItem $item, array $attributes): PackingListItem
     {
@@ -94,7 +95,15 @@ class PackingListItemService
             $item->setRelation('packingList', $list);
 
             $lastCheckedAt = $item->last_checked_at;
-            if (array_key_exists('is_checked', $attributes)) {
+            $undoReuse = ($attributes['undo_reuse'] ?? false) === true;
+            unset($attributes['undo_reuse']);
+            if ($undoReuse) {
+                // D-272：取り消せないときは、チェックを付けない（新しい購入として記録しない）。
+                // 取り消せるときは、日時・付けた人・履歴を変えずにチェックだけ戻す
+                if (! $this->canUndoReuse($user, $item)) {
+                    unset($attributes['is_checked']);
+                }
+            } elseif (array_key_exists('is_checked', $attributes)) {
                 $this->recordCheck($user, $item, $attributes['is_checked']);
             }
             $item->fill($attributes);
@@ -165,6 +174,20 @@ class PackingListItemService
         } else {
             $item->unchecked_at = now();
         }
+    }
+
+    /**
+     * D-272（利用者が案から選んだ）：「戻す」（uncheckForReuse）を取り消せるか。戻した直後のままの項目だけを、
+     * 記録を変えずにチェック済みへ戻す。戻した本人が、まだ外れたままの項目を取り消すときだけ。
+     * ほかのメンバーが先に戻した・名前を変えた（edited_by が別の人）、1件ずつ外し直した（unchecked_at がある）、
+     * すでにチェックされた、一度もチェックしていない項目は、何も変えない（ほかの人の操作を上書きしない）。
+     */
+    private function canUndoReuse(User $user, PackingListItem $item): bool
+    {
+        return ! $item->is_checked
+            && $item->last_checked_at !== null
+            && $item->unchecked_at === null
+            && $item->edited_by === $user->id;
     }
 
     /**
@@ -481,9 +504,10 @@ class PackingListItemService
     /**
      * D-270：「いつもの」で選んだ、このリストの持ち物を今日のリストへ戻す。新しい持ち物は作らず、チェックを外すだけなので、
      * 名前・メモ・グループ・並び順・付けた日時と人・チェックの履歴は残り、revision・親の更新日時も変えない（D-25）。
-     * D-271（利用者が案から選んだ）：1件ずつ外したときと同じく外した日時を覚え、1分以内の付け直し（画面の「元に戻す」）は
-     * 戻したのを取り消したとみなして前の記録を残す（D-245）。1分たった後のチェックは新しい購入として記録する。
-     * 戻した人を、最後に追加した人にする（D-223）。すでに外れている項目（ほかのメンバーが先に戻したなど）は何も変えない。
+     * D-272（利用者が案から選んだ。D-271 を変更）：外した日時は覚えない。戻した後のチェックは、時間に関係なく新しい購入として
+     * 記録する（1分以内の付け直しにしない、D-245）。画面の「元に戻す」だけは、API-11 の undo_reuse で記録を変えずにチェック済みへ戻す。
+     * 戻した人を、最後に追加した人にする（D-223。取り消せるのは戻した本人だけ、canUndoReuse）。
+     * すでに外れている項目（ほかのメンバーが先に戻したなど）は何も変えない。
      *
      * @param  list<int>  $itemIds
      * @return Collection<int, PackingListItem>
@@ -502,7 +526,7 @@ class PackingListItemService
         }
 
         $locked->items()->whereKey($itemIds)->where('is_checked', true)
-            ->update(['is_checked' => false, 'unchecked_at' => now(), 'edited_by' => $user->id]);
+            ->update(['is_checked' => false, 'unchecked_at' => null, 'edited_by' => $user->id]);
 
         return $locked->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
     }

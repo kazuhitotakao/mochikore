@@ -38,6 +38,14 @@ class UpdatePackingListItemRequest extends FormRequest
             'is_repeating' => ['bail', 'sometimes', 'required', 'boolean:strict'],
             // V-44・D-250：非表示。JSON の true/false だけ
             'is_hidden' => ['bail', 'sometimes', 'required', 'boolean:strict'],
+            // V-09・D-272：「戻す」の取り消し（画面の「元に戻す」）。JSON の true/false だけで、is_checked と一緒に送る。
+            // true はチェックを付けるとき（is_checked が true）だけ
+            'undo_reuse' => ['bail', 'sometimes', 'required', 'boolean:strict', function (string $attribute, mixed $value, \Closure $fail) {
+                $checked = $this->input('is_checked');
+                if (! is_bool($checked) || ($value === true && ! $checked)) {
+                    $fail(__('validation.custom.undo_reuse.boolean'));
+                }
+            }],
         ];
     }
 
@@ -48,6 +56,6 @@ class UpdatePackingListItemRequest extends FormRequest
      */
     protected function editableFields(): array
     {
-        return ['name', 'memo', 'is_checked', 'is_repeating', 'is_hidden'];
+        return ['name', 'memo', 'is_checked', 'is_repeating', 'is_hidden', 'undo_reuse'];
     }
 }
