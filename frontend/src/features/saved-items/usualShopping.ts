@@ -4,12 +4,39 @@ import type { PackingListGroup, PackingListItem } from "@/types/api";
 // id は登録の順で決まり環境ごとに同じとは限らないので、名前で見分ける
 export const SHOPPING_CATEGORY_NAME = "買い物";
 
+// D-273：「最近買ったもの」に出す件数と、「もっと見る（n件）」を押す前に出す件数
+export const RECENT_PURCHASES_MAX = 20;
+export const RECENT_PURCHASES_INITIAL = 5;
+
 export type UsualSection = {
   key: string;
   // 未分類は見出しを出さない（SC-07-6 と同じ）
   name: string | null;
   items: PackingListItem[];
 };
+
+// 「いつもの」のタブに出すもの。定番（2回以上チェックした項目）と、その下の「最近買ったもの」（1回だけチェックした項目）
+export type UsualShopping = {
+  sections: UsualSection[];
+  recent: PackingListItem[];
+};
+
+/**
+ * D-273（利用者が案から選んだ）：「最近買ったもの」に並べる、1回だけチェックした項目（1つ前のチェックの日時がない）。
+ * 前回のチェックが新しい順に20件まで。同じ日時ならリストの順のまま。2回目のチェックで1つ前の日時が入ると、
+ * ここから外れて定番（usualSections）へ移る。渡す項目は usualSections と同じ（非表示を除く、D-250）
+ */
+export function recentPurchases(items: PackingListItem[]): PackingListItem[] {
+  return items
+    .flatMap((item) =>
+      item.last_checked_at !== null && item.previous_checked_at === null
+        ? [{ item, at: Date.parse(item.last_checked_at) }]
+        : [],
+    )
+    .sort((a, b) => b.at - a.at)
+    .slice(0, RECENT_PURCHASES_MAX)
+    .map(({ item }) => item);
+}
 
 /**
  * D-270（利用者の指示）：「いつもの」に並べる、2回以上チェックした項目（1つ前のチェックの日時がある＝チェックの履歴が2件以上）。
@@ -39,4 +66,15 @@ export function usualSections(
     ),
   });
   return sections.filter((section) => section.items.length > 0);
+}
+
+/** D-270・D-273：「いつもの」のタブに出す、定番と「最近買ったもの」 */
+export function usualShopping(
+  groups: PackingListGroup[],
+  items: PackingListItem[],
+): UsualShopping {
+  return {
+    sections: usualSections(groups, items),
+    recent: recentPurchases(items),
+  };
 }

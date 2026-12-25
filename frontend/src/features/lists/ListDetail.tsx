@@ -44,7 +44,7 @@ import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
 import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
 import {
   SHOPPING_CATEGORY_NAME,
-  usualSections,
+  usualShopping,
 } from "@/features/saved-items/usualShopping";
 import type {
   BulkAddResult,
@@ -3096,10 +3096,10 @@ export function ListDetail({
               listId={list.id}
               listCategoryId={meta.category.id}
               categories={categories}
-              // D-270：買い物のリストだけ「いつもの」を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で出す
+              // D-270・D-273：買い物のリストだけ「いつもの」を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で出す
               usual={
                 meta.category.name === SHOPPING_CATEGORY_NAME
-                  ? usualSections(
+                  ? usualShopping(
                       groups,
                       items.map((item) =>
                         withUnsavedEdit(
