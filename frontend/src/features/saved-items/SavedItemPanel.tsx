@@ -430,10 +430,11 @@ export function SavedItemPanel({
     >
       {/* D-73（利用者の指示）：候補の件数や応答待ち・タブの切り替えで、パネルと下の操作が上下に動かないようにする。
           D-276（利用者の指示）：高さは画面に合わせて広げ、一度に見える候補を増やす（512pxまでの固定をやめた）。
-          画面の下から出すスマホ幅は画面の高さの85%、中央に出す640px以上は85%で720pxまで。
+          画面の下から出すスマホ幅は、上を16px空けて画面の高さいっぱい（「タグを選択」と同じ。利用者の指示）、
+          中央に出す640px以上は85%で720pxまで。
           見出し・タブ・下の「追加」は動かさず、一覧だけを動かす。
           低い画面（short:、スマホの横向きなど）は候補の場所がなくなるので、高さを決めずにダイアログ全体を動かす（利用者の指示） */}
-      <div className="flex h-[85dvh] flex-col gap-4 px-5 py-5 sm:h-[min(85dvh,45rem)] short:h-auto">
+      <div className="flex h-[calc(100dvh-2rem)] flex-col gap-4 px-5 py-5 sm:h-[min(85dvh,45rem)] short:h-auto">
         {/* SC-08-2・D-270（利用者の指示）：見出しは「選んで追加」。閉じても追加しない */}
         <div className="flex shrink-0 items-center justify-between gap-3">
           <h2 id="saved-item-panel-heading" className="text-lg font-bold">
@@ -513,7 +514,8 @@ export function SavedItemPanel({
           />
         </div>
 
-        {/* カテゴリーを選んでいる間は、その一覧に場所を譲る。選んだ候補（選択件数）はそのまま残る */}
+        {/* カテゴリーを選んでいる間は、その一覧に場所を譲る。選んだ候補（選択件数）はそのまま残る。
+            利用者の指示：スクロールの線が右端の日付・「…」に重ならないよう、一覧の枠だけを右へ16px広げる（中の幅は変えない） */}
         <div
           id={`${tabsId}-panel`}
           role="tabpanel"
@@ -522,7 +524,7 @@ export function SavedItemPanel({
           className={
             categoryPickerOpen && tab !== "usual"
               ? "hidden"
-              : "min-h-0 flex-1 overflow-y-auto short:flex-none short:overflow-visible"
+              : "-mr-4 min-h-0 flex-1 overflow-y-auto pr-4 short:flex-none short:overflow-visible"
           }
         >
           {tab === "usual" ? (
