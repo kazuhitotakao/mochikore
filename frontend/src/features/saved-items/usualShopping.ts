@@ -4,7 +4,7 @@ import type { PackingListGroup, PackingListItem } from "@/types/api";
 // id は登録の順で決まり環境ごとに同じとは限らないので、名前で見分ける
 export const SHOPPING_CATEGORY_NAME = "買い物";
 
-// D-273：「最近買ったもの」に出す件数と、「もっと見る」を押す前に出す件数
+// D-273：「最近買ったもの」に出す件数と、「もっと見る（n件）」を押す前に出す件数
 export const RECENT_PURCHASES_MAX = 20;
 export const RECENT_PURCHASES_INITIAL = 5;
 

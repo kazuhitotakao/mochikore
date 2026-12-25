@@ -138,7 +138,7 @@ export function SavedItemPanel({
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
   // D-270：「いつもの」で選んだ、このリストの持ち物（チェックを外して戻す）
   const [selectedUsualIds, setSelectedUsualIds] = useState<number[]>([]);
-  // D-273：「最近買ったもの」の「もっと見る」を押したか。タブを切り替えても、開いている間は残す
+  // D-273：「最近買ったもの」の「もっと見る（n件）」を押したか。タブを切り替えても、開いている間は残す
   const [recentExpanded, setRecentExpanded] = useState(false);
   // D-270：「いつもの」の日付を押して開いた、チェックの履歴（SC-07-28）
   const [historyItem, setHistoryItem] = useState<PackingListItem | null>(null);
@@ -875,7 +875,7 @@ function GroupCandidateRow({
 
 type UsualListProps = {
   sections: UsualSection[];
-  // D-273：1回だけチェックした項目（新しい順、20件まで）。「もっと見る」を押すまでは5件
+  // D-273：1回だけチェックした項目（新しい順、20件まで）。「もっと見る（n件）」を押すまでは5件
   recent: PackingListItem[];
   recentExpanded: boolean;
   onExpandRecent: () => void;
@@ -891,7 +891,7 @@ type UsualListProps = {
 // チェック済みの項目は行を押して選び、「追加」でチェックを外して戻す。今チェックが外れている項目は今日のリストに
 // あるので、「追加済み」として選べない形で出す（家族が先に戻したと分かるように）。
 // D-273（利用者が案から選んだ）：その下に「最近買ったもの」。1回だけチェックした項目を、前回のチェックが新しい順に並べる。
-// はじめは5件で、「もっと見る」で残り（20件まで）を出す（たたむ操作は置かない）。項目がなければ見出しも出さない
+// はじめは5件で、一覧の下の「もっと見る（n件）」で残り（20件まで）を出す（たたむ操作は置かない）。項目がなければ見出しも出さない
 function UsualList({
   sections,
   recent,
@@ -905,7 +905,7 @@ function UsualList({
   useInputModality();
   const recentHeadingId = useId();
   const recentList = useRef<HTMLUListElement>(null);
-  // キーボードで「もっと見る」を押したときは、押したボタンが消えるので、出てきた最初の行へカーソルを移す
+  // キーボードで「もっと見る（n件）」を押したときは、押したボタンが消えるので、出てきた最初の行へカーソルを移す
   const focusRevealed = useRef(false);
   useEffect(() => {
     if (!recentExpanded || !focusRevealed.current) return;
@@ -962,6 +962,7 @@ function UsualList({
           <ul ref={recentList} className="flex flex-col">
             {shownRecent.map(row)}
           </ul>
+          {/* 利用者が案から選んだ：枠のボタンにせず、行と同じ高さ・横いっぱいの中央に「もっと見る（残りの件数）」と矢印を置き、一覧が続いていると分かる形にする */}
           {shownRecent.length < recent.length && (
             <button
               type="button"
@@ -969,9 +970,10 @@ function UsualList({
                 focusRevealed.current = true;
                 onExpandRecent();
               }}
-              className="mt-3 mb-1 btn-outline btn-sm tap-target"
+              className="flex min-h-11 w-full items-center justify-center gap-0.5 rounded-lg text-sm text-muted press hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
             >
-              もっと見る
+              <span>もっと見る（{recent.length - shownRecent.length}件）</span>
+              <Icon name="chevron" className="size-4" />
             </button>
           )}
         </section>
