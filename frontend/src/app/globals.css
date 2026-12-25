@@ -238,6 +238,26 @@
 }
 
 /*
+  D-274（利用者の指示）：項目・グループの見出しのチェック欄は、見た目（20・24・28px）を変えずに、押せる範囲を44px四方にする（D-73）。
+  右は名前まで8pxしかないので、名前を押す編集と重ならないよう右へ8px、残りを左へ広げる（16px）。上下は行の高さの中に収まる。
+  input の ::after は input の一部なので、押すとチェックが切り替わる。左スワイプは今までどおり始められ、
+  ドラッグはチェック欄と同じく始めない（dragSensors の startsOnControl）。位置は枠線（1.5px）の内側から測る
+*/
+@utility check-tap {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: calc(-0.5rem - 1.5px);
+    left: calc(-1rem - 1.5px);
+    height: max(100% + 3px, 44px);
+    transform: translateY(-50%);
+  }
+}
+
+/*
   D-73：ボタン・入力欄・リンク・枠・ラベルの形は、ここでそろえる（画面の絵と同じ形）。
   Tailwind v4 は指定の多いものを先に並べるので、px-3 などを足せばその画面だけ変えられる。
   D-151：マウスを重ねたときの色は、マウスのある端末（hover: hover）だけにする（Tailwind の hover: と同じ。

@@ -418,8 +418,9 @@ export function ItemRow({
                 .join(" ")}
               // D-146：押した瞬間に表示を変え、保存は裏で送る（ListDetail）
               onChange={() => onToggleCheck(item)}
-              // D-135・D-153：文字の大きさが「中」「大」のときは、チェック欄も大きくする（20・24・28px）
-              className="size-5 shrink-0 large:size-6 xlarge:size-7"
+              // D-135・D-153：文字の大きさが「中」「大」のときは、チェック欄も大きくする（20・24・28px）。
+              // D-274：押せる範囲は check-tap で44px四方に広げる（見た目は変えない）
+              className="check-tap size-5 shrink-0 large:size-6 xlarge:size-7"
             />
           </span>
           {editing ? (
