@@ -478,8 +478,9 @@ function GroupCheckbox({
       disabled={disabled}
       aria-label={`${title}の項目をまとめてチェック`}
       onChange={onToggle}
-      // D-135・D-153：文字の大きさが「中」「大」のときは、持ち物の行と同じくチェック欄も大きくする
-      className="size-5 shrink-0 large:size-6 xlarge:size-7"
+      // D-135・D-153：文字の大きさが「中」「大」のときは、持ち物の行と同じくチェック欄も大きくする。
+      // D-274：押せる範囲は check-tap で44px四方に広げる（見た目は変えない）
+      className="check-tap size-5 shrink-0 large:size-6 xlarge:size-7"
     />
   );
 }

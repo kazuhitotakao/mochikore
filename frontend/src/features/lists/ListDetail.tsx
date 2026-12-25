@@ -2672,7 +2672,8 @@ export function ListDetail({
             </span>
           )}
         </div>
-        <div className="-mr-2 flex shrink-0 items-center">
+        {/* D-274：右端の矢印は、下に並ぶグループの見出しの矢印と同じ列にそろえる（右へはみ出させない） */}
+        <div className="flex shrink-0 items-center">
           {/* D-139：たたんでいる間は中身を出さないので置かない。見出しの字面（行の真ん中より少し下）に合わせて1px下げる */}
           {!frame.collapsed &&
             renderShowCheckedToggle("shrink-0 translate-y-px")}
