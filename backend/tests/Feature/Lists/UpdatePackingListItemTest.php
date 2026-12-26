@@ -46,6 +46,8 @@ class UpdatePackingListItemTest extends ListApiTestCase
                     'is_hidden' => false,
                     'last_checked_at' => null,
                     'previous_checked_at' => null,
+                    // D-278：買い物のリストで、購入日が3日以上ある項目だけ入る
+                    'purchase_interval_days' => null,
                     // D-130・D-223：個人用のリストでは、チェックした人・変えた人を返さない
                     'checked_by' => null,
                     'edited_by' => null,

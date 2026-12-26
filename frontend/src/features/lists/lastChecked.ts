@@ -34,6 +34,25 @@ export function msUntilNextTokyoDay(now: Date): number {
 }
 
 /**
+ * 最後のチェックから今日までの日数（日本時間の日付で数える）。今日なら0。
+ * 端末の時計がずれていて先の日付になったときも、今日（0）にする
+ */
+export function daysSinceChecked(
+  lastCheckedAt: string,
+  // 日本時間の今日（tokyoDayKey の形）
+  todayKey: string,
+): number {
+  const checked = tokyoDay(new Date(lastCheckedAt));
+  const [year, month, day] = todayKey.split("-").map(Number);
+  const days = Math.round(
+    (Date.UTC(year, month - 1, day) -
+      Date.UTC(checked.year, checked.month - 1, checked.day)) /
+      86_400_000,
+  );
+  return Math.max(days, 0);
+}
+
+/**
  * 「今日」か「2日前」。D-244（利用者の指示）：日付そのものは出さない。チェックしたことがなければ null。
  */
 export function lastChecked(
@@ -43,15 +62,8 @@ export function lastChecked(
 ): string | null {
   if (lastCheckedAt === null) return null;
 
-  const checked = tokyoDay(new Date(lastCheckedAt));
-  const [year, month, day] = todayKey.split("-").map(Number);
-  const days = Math.round(
-    (Date.UTC(year, month - 1, day) -
-      Date.UTC(checked.year, checked.month - 1, checked.day)) /
-      86_400_000,
-  );
-  // 端末の時計がずれていて先の日付になったときも、今日として出す
-  return days <= 0 ? "今日" : `${days}日前`;
+  const days = daysSinceChecked(lastCheckedAt, todayKey);
+  return days === 0 ? "今日" : `${days}日前`;
 }
 
 /**

@@ -12,6 +12,7 @@ use App\Models\SavedGroupItem;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -448,9 +449,10 @@ class PackingListItemService
      * @param  list<int>  $savedItemIds
      * @param  list<int>  $savedGroupIds
      * @param  list<int>  $itemIds
+     * @param  list<string|null>  $seenCheckedAts  D-280：画面が見ていた、$itemIds の前回のチェックの日時（同じ順）。送らなければ []
      * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>, unchecked_items: Collection<int, PackingListItem>}
      */
-    public function addFromSaved(PackingList $list, User $user, array $savedItemIds, array $savedGroupIds, array $itemIds, int $baseRevision): array
+    public function addFromSaved(PackingList $list, User $user, array $savedItemIds, array $savedGroupIds, array $itemIds, int $baseRevision, array $seenCheckedAts = []): array
     {
         // V-12：本人の、今ある候補だけ。他人の候補・削除済み・存在しない候補が1つでもあれば全体を拒否する。
         // D-97 で数える件数にグループの中の項目も入るので、数える前に読む（候補を変えられるのは本人だけ）
@@ -480,7 +482,7 @@ class PackingListItemService
         ], $savedGroupIds);
 
         // D-97：足す項目の件数（グループの中も）を、足した本人の1時間の件数に数える。超えるときは1件も追加しない
-        return $this->additionLimiter->attempt($user->id, $this->countItems($items, $groups), fn () => DB::transaction(function () use ($user, $list, $items, $groups, $itemIds, $baseRevision) {
+        return $this->additionLimiter->attempt($user->id, $this->countItems($items, $groups), fn () => DB::transaction(function () use ($user, $list, $items, $groups, $itemIds, $baseRevision, $seenCheckedAts) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
             $adding = $items !== [] || $groups !== [];
 
@@ -492,7 +494,7 @@ class PackingListItemService
                 throw new ApiException(ApiErrorCode::GroupingConflict, 'リストが変更されています。読み直してください。');
             }
 
-            $unchecked = $this->uncheckForReuse($locked, $user, $itemIds);
+            $unchecked = $this->uncheckForReuse($locked, $user, $itemIds, $seenCheckedAts);
             $result = $adding
                 ? $this->insertWithGroups($user, $locked, $items, $groups)
                 : ['grouping_revision' => $this->privateGroups->revisionFor($locked, $user), 'groups' => new Collection, 'items' => new Collection];
@@ -508,24 +510,39 @@ class PackingListItemService
      * 記録する（1分以内の付け直しにしない、D-245）。画面の「元に戻す」だけは、API-11 の undo_reuse で記録を変えずにチェック済みへ戻す。
      * 戻した人を、最後に追加した人にする（D-223。取り消せるのは戻した本人だけ、canUndoReuse）。
      * すでに外れている項目（ほかのメンバーが先に戻したなど）は何も変えない。
+     * D-280（利用者の指示）：画面が見ていた前回のチェック（$seenCheckedAts）より後に買われていた項目も、何も変えない
+     * （ほかのメンバーが買った直後に、まだ知らない画面から戻して、買った物が未購入に戻るのを防ぐ）。
+     * ほかの項目はそのまま戻す（1件のために全体を断らない）。見ていた日時を送らない旧画面は、今までどおり比べない。
+     * 比べるのは API が返した日時どうしなので、幅を持たせずにそのまま比べる（幅があると、その間の購入を戻してしまう）。
+     * 画面は、自分のチェックの保存が終わってから、保存できた日時を送る（端末の時刻は送らない）。
      *
      * @param  list<int>  $itemIds
+     * @param  list<string|null>  $seenCheckedAts  $itemIds と同じ順。送らなければ []
      * @return Collection<int, PackingListItem>
      */
-    private function uncheckForReuse(PackingList $locked, User $user, array $itemIds): Collection
+    private function uncheckForReuse(PackingList $locked, User $user, array $itemIds, array $seenCheckedAts): Collection
     {
         if ($itemIds === []) {
             return new Collection;
         }
 
         // このリストの削除していない持ち物だけ。ほかのメンバーの「自分だけ」のグループの項目は、存在しないものと同じに断る（D-236）
-        if ($locked->items()->visibleTo($user)->whereKey($itemIds)->count() !== count($itemIds)) {
+        $current = $locked->items()->visibleTo($user)->whereKey($itemIds)->get(['id', 'last_checked_at'])->keyBy('id');
+        if ($current->count() !== count($itemIds)) {
             throw ValidationException::withMessages([
                 'item_ids' => [__('validation.custom.saved_item_ids.list')],
             ]);
         }
 
-        $locked->items()->whereKey($itemIds)->where('is_checked', true)
+        $boughtSince = [];
+        foreach ($seenCheckedAts as $index => $seen) {
+            $last = $current[$itemIds[$index]]->last_checked_at;
+            if ($seen !== null && $last?->gt(Carbon::parse($seen))) {
+                $boughtSince[] = $itemIds[$index];
+            }
+        }
+
+        $locked->items()->whereKey(array_diff($itemIds, $boughtSince))->where('is_checked', true)
             ->update(['is_checked' => false, 'unchecked_at' => null, 'edited_by' => $user->id]);
 
         return $locked->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();

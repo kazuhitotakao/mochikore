@@ -11,6 +11,7 @@ use App\Http\Resources\PackingListSummaryResource;
 use App\Models\PackingList;
 use App\Services\PackingListService;
 use App\Services\PrivateGroupService;
+use App\Services\PurchaseIntervalService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -75,7 +76,7 @@ class PackingListController extends Controller
     /**
      * API-07 自分のリスト・参加しているリストの内容。削除済みの持ち物は返さない。
      */
-    public function show(Request $request, PackingList $list, PrivateGroupService $privateGroups): PackingListDetailResource
+    public function show(Request $request, PackingList $list, PrivateGroupService $privateGroups, PurchaseIntervalService $purchaseIntervals): PackingListDetailResource
     {
         Gate::authorize('view', $list);
         $user = $request->user();
@@ -92,7 +93,7 @@ class PackingListController extends Controller
         // D-236：返す版は、みんなの版と本人の版を足した値（保存はしない）
         $list->grouping_revision = $privateGroups->revisionFor($list, $user);
 
-        return new PackingListDetailResource($list);
+        return new PackingListDetailResource($list, $purchaseIntervals->forItems($list, $list->items));
     }
 
     /**

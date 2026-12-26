@@ -11,6 +11,7 @@ import { waitForItemSaves } from "./itemSaveQueue";
 import { checkHistoryDateLabel } from "./lastChecked";
 import { PreviewError, PreviewLoading } from "./ListPreviewDialog";
 import { MemberInitial } from "./MemberInitial";
+import { purchaseIntervalLabel } from "./restock";
 
 // 読み終わるまでダイアログを見せずに待つ長さ。本番の読み込み（約0.2〜0.3秒）が収まり、待たせすぎない長さ
 const HIDDEN_WAIT_MS = 500;
@@ -20,18 +21,22 @@ type Props = {
   itemId: number;
   // 行に出している名前（保存中・失敗した編集を含む、D-150）
   itemName: string;
+  // D-278：普段の購入間隔（日数）。買い物のリストで計算できた項目だけ。なければ何も出さない
+  intervalDays?: number | null;
   onClose: () => void;
 };
 
 /**
  * SC-07-28・D-249（利用者が案から選んだ）・D-264：項目のチェックの履歴。新しい順に10件まで、日付と曜日だけを出す。
- * 共同編集のリストでは、チェックした人の表示名も出す（D-130）。見るだけで、ここからは直さない。
+ * 共同編集のリストでは、チェックした人の表示名も出す（D-130）。買い物のリストでは、普段の購入間隔も出す（D-278）。
+ * 見るだけで、ここからは直さない。
  * Esc・外枠・「閉じる」で閉じる（02_画面配置 共通5）。開いたときだけ置き、閉じたら親が外す
  */
 export function CheckHistoryDialog({
   listId,
   itemId,
   itemName,
+  intervalDays = null,
   onClose,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -93,6 +98,11 @@ export function CheckHistoryDialog({
             チェックの履歴
           </h2>
           <p className="text-sm text-muted wrap-break-word">{itemName}</p>
+          {intervalDays !== null && (
+            <p className="text-sm text-muted">
+              普段は{purchaseIntervalLabel(intervalDays)}
+            </p>
+          )}
         </div>
 
         {error ? (

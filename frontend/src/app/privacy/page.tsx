@@ -40,7 +40,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
-          最終更新日：<time dateTime="2026-12-24">2026年12月24日</time>
+          最終更新日：<time dateTime="2026-12-25">2026年12月25日</time>
         </p>
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
@@ -118,7 +118,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           <div className="flex flex-col gap-2">
             <dt className="font-bold">リストと保存した項目</dt>
             <dd>
-              リスト名・説明・カテゴリー、項目名・チェック状態・チェックした日時・並び順・グループ、お気に入り・保存したグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。チェックした日時は項目ごとに最近の10回分を残し、前回からの日数とチェックの履歴の表示に使います。
+              リスト名・説明・カテゴリー、項目名・チェック状態・チェックした日時・並び順・グループ、お気に入り・保存したグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。チェックした日時は項目ごとに最近の10回分を残し、前回からの日数、チェックの履歴、買い物のリストの普段の購入間隔と買い足し候補の表示に使います。
             </dd>
           </div>
           <div className="flex flex-col gap-2">

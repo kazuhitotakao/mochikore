@@ -23,6 +23,13 @@ class PackingListItemResource extends JsonResource
     private ?Collection $memberNames = null;
 
     /**
+     * D-278：項目のID → 普段の購入間隔。null なら purchase_interval_days を返さない。
+     *
+     * @var Collection<int, float>|null
+     */
+    private ?Collection $purchaseIntervals = null;
+
+    /**
      * D-130・D-223：チェックを変える応答（API-11・37）と、項目を足す・名前やメモを変える応答（API-10・11・34・74・76）だけ、
      * checked_by・edited_by も返す。リストは loadMemberNames() で読み込んでおく。
      * ほかの応答はどちらも変えないので返さず、画面が前の値を残す。
@@ -30,6 +37,20 @@ class PackingListItemResource extends JsonResource
     public function withMemberNames(PackingList $list): static
     {
         $this->memberNames = self::memberNames($list);
+
+        return $this;
+    }
+
+    /**
+     * D-278：チェックを変える応答（API-11・37）だけ、普段の購入間隔（PurchaseIntervalService::forItems）も返す。
+     * チェックで履歴が増減すると間隔も変わるので、画面が読み直さずに新しい値へ替えられるようにする。
+     * ほかの応答は履歴を変えないので返さず、画面が前の値を残す（withMemberNames と同じ）。
+     *
+     * @param  Collection<int, float>  $intervals
+     */
+    public function withPurchaseIntervals(Collection $intervals): static
+    {
+        $this->purchaseIntervals = $intervals;
 
         return $this;
     }
@@ -137,6 +158,10 @@ class PackingListItemResource extends JsonResource
             'last_checked_at' => $this->last_checked_at,
             // D-270：その1つ前にチェックを付けた日時（なければ null）。あれば2回以上チェックしているので、「いつもの」（SC-08）に出す
             'previous_checked_at' => $this->previous_checked_at,
+            'purchase_interval_days' => $this->when(
+                $this->purchaseIntervals !== null,
+                fn () => $this->purchaseIntervals->get($this->id),
+            ),
             'checked_by' => $this->when(
                 $this->memberNames !== null,
                 fn () => self::checkedBy($this->resource, $this->memberNames),
