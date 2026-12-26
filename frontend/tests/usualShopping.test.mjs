@@ -200,27 +200,27 @@ test("戻した結果を、戻した項目と、買われていて戻さなか�
   assert.equal(returned[0], screen[0]);
 });
 
-test("戻した結果の知らせは、買われていた項目があるときに短い文で続ける（D-271・D-280）", () => {
+test("戻した結果の知らせは「追加しました」と書き、買われていた項目があるときに短い文で続ける（D-271・D-280・D-281）", () => {
   const milk = { name: "牛乳" };
   const egg = { name: "卵" };
   const rice = { name: "米" };
   assert.equal(reuseNotice([], []), "");
-  // 買われていた項目がなければ、今までどおり
-  assert.equal(reuseNotice([egg], []), "「卵」をリストに戻しました。");
-  assert.equal(reuseNotice([egg, rice], []), "2件をリストに戻しました。");
+  // 買われていた項目がなければ、戻した項目だけ
+  assert.equal(reuseNotice([egg], []), "「卵」を追加しました。");
+  assert.equal(reuseNotice([egg, rice], []), "2件を追加しました。");
   // 一部が購入済み
   assert.equal(
     reuseNotice([egg, rice], [milk]),
-    "2件を戻しました。牛乳は購入済みです。",
+    "2件を追加しました。牛乳は購入済みです。",
   );
   assert.equal(
     reuseNotice([egg], [milk]),
-    "1件を戻しました。牛乳は購入済みです。",
+    "1件を追加しました。牛乳は購入済みです。",
   );
   // 複数が購入済み
   assert.equal(
     reuseNotice([egg, rice], [milk, milk, milk]),
-    "2件を戻しました。ほか3件は購入済みです。",
+    "2件を追加しました。ほか3件は購入済みです。",
   );
   // すべて購入済み
   assert.equal(

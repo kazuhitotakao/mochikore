@@ -109,10 +109,7 @@ import {
 } from "./savedChecks";
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
-import {
-  purchaseSuggestions,
-  type PurchaseReturn,
-} from "./purchaseSuggestions";
+import { purchaseSuggestions } from "./purchaseSuggestions";
 import {
   moveItemToGroup,
   reorderVisibleGroups,
@@ -168,7 +165,7 @@ const UNDO_REUSE_REFUSED_MESSAGE =
 
 // D-277：候補を押したときに、ほかの画面でその項目が削除されていたとき（API-34 の item_ids の422）。一括削除の文にそろえる
 const RETURN_PURCHASE_GONE_MESSAGE =
-  "戻す項目の情報が正しくありません。リストを読み直してください。";
+  "追加する項目の情報が正しくありません。リストを読み直してください。";
 
 // 自分のリストの間で使うのはコピー・移動だけ。取り込み（import）は公開画面（F-33）
 type OwnTransferMode = Exclude<TransferMode, "import">;
@@ -985,13 +982,7 @@ export function ListDetail({
   // 戻した後にチェックした項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
   function handleRecheckUsual(ids: number[]) {
     setNotice(null);
-    recheckReturned(ids);
     if (!pointerInput.current) pendingFocusId.current = savedItemsButtonId;
-  }
-
-  // 「いつもの」・「最近買ったもの」の通知と、追加欄の候補（D-277）の「元に戻す」で共通
-  // report は、戻せなかったときの知らせ方。渡さなければ画面下に出す
-  function recheckReturned(ids: number[], report?: (message: string) => void) {
     setGroupCheckError(null);
     for (const item of items) {
       if (!ids.includes(item.id) || item.is_checked) continue;
@@ -1002,7 +993,6 @@ export function ListDetail({
         pending.wanted = true;
         pending.shownCheckedAt = item.last_checked_at;
         pending.undoReuse = true;
-        pending.report = report;
         continue;
       }
       pendingItemChecks.current.set(item.id, {
@@ -1010,7 +1000,6 @@ export function ListDetail({
         before: item,
         shownCheckedAt: item.last_checked_at,
         undoReuse: true,
-        report,
       });
       enqueueItemSave(list.id, () => saveItemCheck(item.id));
     }
@@ -1018,19 +1007,18 @@ export function ListDetail({
 
   // D-277（利用者が案から選んだ）：追加欄の候補を押した。新しい項目を作らずに、その項目のチェックを外して戻す
   // （「いつもの」と同じ API-34 の item_ids。戻すだけなら版は比べないので、base_revision は形だけ送る）。
-  // 結果は追加欄の上に出すので、画面下の通知は出さない（入力中はキーボードに隠れる）。
+  // D-281（利用者の指示）：足せたときは何も出さない（続けて打つ邪魔をしない）。足せなかった理由だけを返し、
+  // 追加欄の上に出す（入力中は画面下の通知がキーボードに隠れる）。
   // D-146：付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）
-  async function handleReturnPurchase(itemId: number): Promise<PurchaseReturn> {
+  async function handleReturnPurchase(itemId: number): Promise<string | null> {
     const shownCheckedAt =
       items.find((item) => item.id === itemId)?.last_checked_at ?? null;
     setReturningIds((current) => new Set(current).add(itemId));
     try {
       await waitForItemSaves(list.id);
       // 付けたばかりのチェックが保存できなかったときは、画面でも外れた（理由は画面下に出ている）。
-      // Laravel にもチェックがないので、戻す通信は送らず、「戻しました」とも出さない
-      if (isFailedCheck(itemId, shownCheckedAt)) {
-        return { returned: null, error: null };
-      }
+      // Laravel にもチェックがないので、戻す通信は送らない
+      if (isFailedCheck(itemId, shownCheckedAt)) return null;
       const result = await clientApi<BulkAddResult>(
         `/lists/${list.id}/items/bulk`,
         {
@@ -1045,28 +1033,18 @@ export function ListDetail({
           },
         },
       );
-      const {
-        returned: [returned],
-        bought,
-      } = applyUnchecked(result.unchecked_items);
-      return {
-        returned: returned ? { id: returned.id, name: returned.name } : null,
-        // 戻さなかった理由は、失敗の理由と同じ場所（入力欄の上）に出す
-        error: reuseNotice([], bought) || null,
-      };
+      const { bought } = applyUnchecked(result.unchecked_items);
+      // 戻さなかった理由（見た後に買われていた、D-280）は、失敗の理由と同じ場所に出す
+      return reuseNotice([], bought) || null;
     } catch (failure) {
-      if (redirectIfAuthError(failure)) return { returned: null, error: null };
+      if (redirectIfAuthError(failure)) return null;
       if (isNotFound(failure)) {
         router.refresh();
-        return { returned: null, error: null };
+        return null;
       }
-      return {
-        returned: null,
-        error:
-          failure instanceof ApiError && failure.code === "validation_error"
-            ? RETURN_PURCHASE_GONE_MESSAGE
-            : itemErrorMessage(failure),
-      };
+      return failure instanceof ApiError && failure.code === "validation_error"
+        ? RETURN_PURCHASE_GONE_MESSAGE
+        : itemErrorMessage(failure);
     } finally {
       setReturningIds((current) => {
         const next = new Set(current);
@@ -1098,11 +1076,6 @@ export function ListDetail({
               added,
             })),
           onReturn: handleReturnPurchase,
-          // 戻せなかったときは、追加欄が出せれば押した所（入力欄の上）に、閉じていれば画面下に出す
-          onUndo: (itemId: number, showInRow: (message: string) => boolean) =>
-            recheckReturned([itemId], (message) => {
-              if (!showInRow(message)) setGroupCheckError(message);
-            }),
         }
       : undefined;
 
@@ -2193,8 +2166,6 @@ export function ListDetail({
         // 保存の間に画面へ出している前回のチェックの日時（付けたばかりなら端末の時刻）。保存できた日時との組を覚える（D-280）
         shownCheckedAt: string | null;
         undoReuse?: boolean;
-        // D-277：追加欄の候補の「元に戻す」が保存できなかったときの知らせ方。なければ画面下に出す
-        report?: (message: string) => void;
       }
     >(),
   );
@@ -2217,7 +2188,6 @@ export function ListDetail({
       pending.wanted = checked;
       pending.shownCheckedAt = shown.last_checked_at;
       pending.undoReuse = false;
-      pending.report = undefined;
       return;
     }
     pendingItemChecks.current.set(item.id, {
@@ -2255,7 +2225,7 @@ export function ListDetail({
             item.id === itemId ? keepOmittedFields(saved, item) : item,
           ),
         );
-        (pending.report ?? setGroupCheckError)(UNDO_REUSE_REFUSED_MESSAGE);
+        setGroupCheckError(UNDO_REUSE_REFUSED_MESSAGE);
         return;
       }
       if (saved.is_checked) {
@@ -2298,7 +2268,7 @@ export function ListDetail({
           ),
         );
       }
-      (pending.report ?? setGroupCheckError)(itemErrorMessage(failure));
+      setGroupCheckError(itemErrorMessage(failure));
     }
   }
 
