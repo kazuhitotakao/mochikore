@@ -86,9 +86,3 @@ export type PurchaseSuggestion = {
   lastChecked: string | null;
   added: boolean;
 };
-
-// 候補を押して戻した結果。戻せた項目（ほかの人が先に戻していたら null）と、失敗した・戻さなかった（見た後に買われていた、D-280）ときの理由
-export type PurchaseReturn = {
-  returned: { id: number; name: string } | null;
-  error: string | null;
-};

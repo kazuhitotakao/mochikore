@@ -2,31 +2,30 @@
 
 import type { Ref } from "react";
 import { Icon } from "@/components/Icon";
-import type { PurchaseReturn, PurchaseSuggestion } from "./purchaseSuggestions";
+import type { PurchaseSuggestion } from "./purchaseSuggestions";
 
 type Props = {
   ref?: Ref<HTMLDivElement>;
   suggestions: PurchaseSuggestion[];
-  // 候補から戻した結果。「リストに戻しました。」と「元に戻す」か、失敗の理由
-  returned: PurchaseReturn | null;
+  // 候補から足せなかった理由（通信の失敗・見た後に買われていた、D-280）。足せたときは何も出さない（D-281）
+  error: string | null;
   onReturn: (itemId: number) => void;
-  onUndo: (itemId: number) => void;
 };
 
 /**
  * D-277（利用者が案から選んだ）：買い物のリストの追加欄で、打っている名前に合うこのリストの項目を、入力欄の上に重ねて出す。
  * 押すと新しい項目を作らずに、その項目のチェックを外して今日のリストへ戻す。チェックが外れている項目は「追加済み」で押せない。
  * 同じ名前の項目は、グループの名前と前回のチェックで見分ける。
- * 戻した結果もここに出す。入力中は画面下の通知がキーボードに隠れる（指の端末では下の帯も出さない）ので、
- * 「いつもの」と同じ文と「元に戻す」を、見ている入力欄のすぐ上に出す（スマホとパソコンで同じ場所）。
+ * 足せたときは何も出さない（D-281、利用者の指示。続けて打つ邪魔をしない。手で打って足したときと同じ）。
+ * 足せなかった理由だけ、ここに出す。入力中は画面下の通知がキーボードに隠れる（指の端末では下の帯も出さない）ので、
+ * 見ている入力欄のすぐ上に出す（スマホとパソコンで同じ場所）。
  * 置き場所（上か下か）は AddItemRow が測って data-below を付ける
  */
 export function PurchaseSuggestionList({
   ref,
   suggestions,
-  returned,
+  error,
   onReturn,
-  onUndo,
 }: Props) {
   return (
     <div
@@ -35,32 +34,15 @@ export function PurchaseSuggestionList({
       onMouseDown={(event) => event.preventDefault()}
       className="absolute right-0 bottom-full left-7 z-30 mb-1 menu overflow-y-auto overscroll-contain py-1 data-below:top-full data-below:bottom-auto data-below:mt-1 data-below:mb-0 large:left-8 xlarge:left-9"
     >
-      {returned?.error && (
+      {error && (
         <p role="alert" className="px-3 py-2 text-sm text-danger">
-          {returned.error}
+          {error}
         </p>
-      )}
-      {returned?.returned && (
-        <div
-          role="status"
-          className="flex min-h-11 items-center justify-between gap-3 px-3 py-1 text-sm"
-        >
-          <span className="min-w-0 wrap-break-word">
-            「{returned.returned.name}」をリストに戻しました。
-          </span>
-          <button
-            type="button"
-            onClick={() => returned.returned && onUndo(returned.returned.id)}
-            className="btn-outline btn-sm tap-target shrink-0"
-          >
-            元に戻す
-          </button>
-        </div>
       )}
       {suggestions.length > 0 && (
         <ul
           aria-label="このリストの項目"
-          className={returned ? "border-t border-line-soft" : undefined}
+          className={error ? "border-t border-line-soft" : undefined}
         >
           {suggestions.map((suggestion) => {
             const content = (
@@ -101,7 +83,7 @@ export function PurchaseSuggestionList({
                     className={`${rowClass} rounded-lg press focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand`}
                   >
                     {content}
-                    <span className="sr-only">（リストに戻す）</span>
+                    <span className="sr-only">（リストに追加）</span>
                   </button>
                 )}
               </li>

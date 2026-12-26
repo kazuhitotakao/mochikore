@@ -197,7 +197,8 @@ export function splitReturned<Item extends PackingListItem>(
 
 /**
  * D-271・D-280：「戻す」の結果の知らせ。戻した項目と、見た後に買われていて戻さなかった項目を続けて書く。なければ空。
- * 買われていた項目があるときの文は利用者が決めた（通知の5秒で読めるよう短くする）。
+ * 文は利用者が決めた（通知の5秒で読めるよう短くする）。画面では「戻す」と言わず「追加しました」と書く（D-281。
+ * 「戻しました」に「元に戻す」が並ぶと分かりにくいため）。件数は「元に戻す」が効く項目（戻した項目）だけを数える。
  * added は、一緒に足したお気に入り・保存したグループの項目の数（すべて購入済みとは言えないので、件数で書く）
  */
 export function reuseNotice(
@@ -211,16 +212,16 @@ export function reuseNotice(
       returned.length === 1
         ? `「${returned[0].name}」`
         : `${returned.length}件`;
-    return `${what}をリストに戻しました。`;
+    return `${what}を追加しました。`;
   }
   if (bought.length === 1) {
     const only = `${bought[0].name}は購入済みです。`;
     return returned.length === 0
       ? only
-      : `${returned.length}件を戻しました。${only}`;
+      : `${returned.length}件を追加しました。${only}`;
   }
   if (returned.length > 0) {
-    return `${returned.length}件を戻しました。ほか${bought.length}件は購入済みです。`;
+    return `${returned.length}件を追加しました。ほか${bought.length}件は購入済みです。`;
   }
   return added > 0
     ? `${bought.length}件は購入済みです。`

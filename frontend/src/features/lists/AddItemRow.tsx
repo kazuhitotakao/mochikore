@@ -26,7 +26,7 @@ import { FIRST_LINE, ITEM_NAME_FIELD } from "./ItemRow";
 import { MemoField } from "./MemoField";
 import { hasSeveralRows } from "./pasteText";
 import { PurchaseSuggestionList } from "./PurchaseSuggestionList";
-import type { PurchaseReturn, PurchaseSuggestion } from "./purchaseSuggestions";
+import type { PurchaseSuggestion } from "./purchaseSuggestions";
 import {
   addUnsavedItem,
   discardUnsavedItem,
@@ -75,14 +75,13 @@ type Props = {
   // 候補を押したときだけ、その項目のチェックを外して戻す（onReturn）。Enter・欄外での確定は、今までどおり新しい項目を足す
   purchases?: {
     suggest: (input: string) => PurchaseSuggestion[];
-    onReturn: (itemId: number) => Promise<PurchaseReturn>;
-    // 戻せなかった理由は showInRow に渡す。追加欄が出せなければ false を返すので、呼び出し側で出す
-    onUndo: (itemId: number, showInRow: (message: string) => boolean) => void;
+    // 足せなかったときだけ、その理由を返す。足せたら null（D-281：足せたときは何も出さない）
+    onReturn: (itemId: number) => Promise<string | null>;
   };
 };
 
-// D-277：候補から戻した結果（「リストに戻しました。」と「元に戻す」）を出しておく時間。画面下の通知と同じ（共通4）
-const RETURNED_NOTICE_MS = 5000;
+// D-277：候補から足せなかった理由を出しておく時間。画面下の通知と同じ（共通4）
+const RETURN_ERROR_MS = 5000;
 // D-277：候補の枠と、上の見出しの行・画面の端との間に空ける幅
 const SUGGESTIONS_MARGIN_PX = 8;
 // D-277：候補の枠を縮めるときの下限（1行は見せる）
@@ -199,8 +198,8 @@ export function AddItemRow({
   const pasting = useRef(false);
   // D-277：追加欄（名前・メモ・候補）の中にカーソルがあるか。候補は、名前の欄かその候補にカーソルがある間だけ出す
   const [within, setWithin] = useState(false);
-  // D-277：候補から戻した結果。5秒出す（「元に戻す」を押す・次の候補を戻すと消える）
-  const [returned, setReturned] = useState<PurchaseReturn | null>(null);
+  // D-277・D-281：候補から足せなかった理由。5秒出す（次の候補を押すと消える）。足せたときは何も出さない
+  const [returnError, setReturnError] = useState<string | null>(null);
   const nameRowRef = useRef<HTMLDivElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
   // D-277：日本語の変換中に候補を押したとき。変換中の文字は捨てるので、後から届く変換の確定で欄に戻さない
@@ -210,10 +209,10 @@ export function AddItemRow({
   const suggestionsShown =
     purchases !== undefined &&
     within &&
-    (suggestions.length > 0 || returned !== null);
-  // 候補の行・結果の表示が変わったら、置き場所を測り直す（名前の長さで行の高さが変わる）
+    (suggestions.length > 0 || returnError !== null);
+  // 候補の行・理由の表示が変わったら、置き場所を測り直す（名前の長さで行の高さが変わる）
   const suggestionsLayoutKey = suggestionsShown
-    ? `${suggestions.map((suggestion) => suggestion.id).join(",")}:${returned === null ? "" : "r"}`
+    ? `${suggestions.map((suggestion) => suggestion.id).join(",")}:${returnError === null ? "" : "r"}`
     : null;
 
   // D-277：候補は入力欄の上に重ねて出す（行を増やして入力欄を下へ押さない）。上に入りきらないとき
@@ -231,13 +230,13 @@ export function AddItemRow({
   }, [suggestionsLayoutKey]);
 
   useEffect(() => {
-    if (returned === null) return;
+    if (returnError === null) return;
     const timer = window.setTimeout(
-      () => setReturned(null),
-      RETURNED_NOTICE_MS,
+      () => setReturnError(null),
+      RETURN_ERROR_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [returned]);
+  }, [returnError]);
 
   // D-277：候補を押した。打っていた文字は新しい項目にせずに捨て、押した項目を今日のリストへ戻す。
   // 続けて次を打てるよう、欄は開いたままカーソルを名前の欄に置く（キーボードを下げない）。
@@ -253,13 +252,12 @@ export function AddItemRow({
     setName("");
     setMemo("");
     setError(null);
-    setReturned(null);
+    setReturnError(null);
     if (document.activeElement !== inputRef.current) {
       focusWithoutReveal(inputRef.current);
     }
-    const result = await purchases.onReturn(itemId);
-    // ほかの人が先に戻していたとき（戻した項目も失敗もない）は、何も出さない（候補が「追加済み」に変わる）
-    setReturned(result.returned || result.error ? result : null);
+    // D-281：足せたときは何も出さない。待つ間に打った次の名前は、そのまま残す（ここで欄を触らない）
+    setReturnError(await purchases.onReturn(itemId));
     // 戻した項目が追加欄より上に出ると、欄が1行分下がる。Enter で続けて足したときと同じく、見える所へ出す
     requestAnimationFrame(() => {
       if (document.activeElement !== inputRef.current) return;
@@ -653,23 +651,8 @@ export function AddItemRow({
             <PurchaseSuggestionList
               ref={suggestionsRef}
               suggestions={suggestions}
-              returned={returned}
+              error={returnError}
               onReturn={(itemId) => void returnPurchase(itemId)}
-              onUndo={(itemId) => {
-                // キーボードで押したときは、押したボタンが消えるので名前の欄へ戻す
-                if (document.activeElement !== inputRef.current) {
-                  focusWithoutReveal(inputRef.current);
-                }
-                setReturned(null);
-                purchases.onUndo(itemId, (message) => {
-                  // 入力中は画面下の知らせがキーボードに隠れるので、押した所に出す
-                  if (!groupRef.current?.contains(document.activeElement)) {
-                    return false;
-                  }
-                  setReturned({ returned: null, error: message });
-                  return true;
-                });
-              }}
             />
           )}
           <span className={FIRST_LINE}>
