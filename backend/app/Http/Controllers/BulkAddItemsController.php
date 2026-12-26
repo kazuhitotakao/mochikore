@@ -16,6 +16,7 @@ class BulkAddItemsController extends Controller
     /**
      * API-34 よく使う項目・よく使うグループから一括追加（F-22・F-28、D-172）。
      * D-270：「いつもの」で選んだこのリストの持ち物は、チェックを外して戻す（F-49）。
+     * D-280：画面が見た後に買われていた持ち物は戻さず、チェック済みのまま返す。
      * 新しく作ったグループと、追加した持ち物と、戻した持ち物と、grouping_revision を返す。
      */
     public function __invoke(StoreBulkItemsRequest $request, PackingList $list, PackingListItemService $service): JsonResponse
@@ -30,6 +31,7 @@ class BulkAddItemsController extends Controller
             $request->validated('saved_group_ids') ?? [],
             $request->validated('item_ids') ?? [],
             $request->validated('base_revision'),
+            $request->validated('item_last_checked_ats') ?? [],
         );
 
         // D-223：足した人も返し、足した直後から表示名を出せるようにする
@@ -43,7 +45,8 @@ class BulkAddItemsController extends Controller
                 'items' => PackingListItemResource::collection(
                     $result['items']->map(fn (PackingListItem $item) => (new PackingListItemResource($item))->withMemberNames($list)),
                 )->resolve($request),
-                // D-270：チェックを外して戻した持ち物（送った ID のすべて。表示順）。戻さなければ []
+                // D-270：戻す持ち物として送った ID のすべて（表示順）。送らなければ []。
+                // D-280：見た後に買われていて戻さなかった持ち物は、チェック済みのまま入る（画面が新しい記録に替える）
                 'unchecked_items' => PackingListItemResource::collection(
                     $result['unchecked_items']->map(fn (PackingListItem $item) => (new PackingListItemResource($item))->withMemberNames($list)),
                 )->resolve($request),

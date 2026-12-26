@@ -410,6 +410,126 @@ class UsualShoppingTest extends ListApiTestCase
         $this->assertFalse($mine->fresh()->is_checked);
     }
 
+    public function test_画面が見た後にほかのメンバーが買っていた持ち物は戻さず、ほかの持ち物は戻す(): void
+    {
+        $saved = SavedItem::factory()->for($this->user)->create(['name' => '豆腐', 'category_id' => $this->categoryId('買い物')]);
+        $family = User::factory()->create();
+        $this->list->members()->create(['user_id' => $family->id]);
+        // 自分の画面が見ている記録（牛乳は6日前、卵は1日前）
+        $seenMilk = $this->milk->fresh()->last_checked_at->toJSON();
+        $seenEgg = $this->egg->fresh()->last_checked_at->toJSON();
+
+        // その後、家族が牛乳をリストへ戻して買った（自分の画面にはまだ届いていない）
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3], $family)->assertCreated();
+        $this->actingAsUser($family)->patchJson("/api/items/{$this->milk->id}", ['is_checked' => true])->assertOk();
+        $bought = $this->milk->fresh();
+
+        $response = $this->bulk([
+            'saved_item_ids' => [$saved->id],
+            'item_ids' => [$this->egg->id, $this->milk->id],
+            'item_last_checked_ats' => [$seenEgg, $seenMilk],
+            'base_revision' => 3,
+        ]);
+
+        // 牛乳だけを戻さず、卵と、一緒に選んだお気に入りはそのまま追加する（全体を断らない）
+        $response->assertCreated()
+            ->assertJsonPath('data.items.0.name', '豆腐')
+            ->assertJsonPath('data.unchecked_items.*.name', ['牛乳', '卵'])
+            ->assertJsonPath('data.unchecked_items.*.is_checked', [true, false])
+            // 画面が新しい記録へ替えられるよう、買われた後の日時を返す
+            ->assertJsonPath('data.unchecked_items.0.last_checked_at', $bought->last_checked_at->toJSON());
+
+        $milk = $this->milk->fresh();
+        $this->assertTrue($milk->is_checked);
+        $this->assertTrue($milk->last_checked_at->equalTo($bought->last_checked_at));
+        $this->assertSame($family->id, $milk->checked_by);
+        // 戻していないので、最後に追加した人（「元に戻す」ができる人）も家族のまま
+        $this->assertSame($family->id, $milk->edited_by);
+        $this->assertSame(2, PackingListItemCheck::where('packing_list_item_id', $this->milk->id)->count());
+        $this->assertFalse($this->egg->fresh()->is_checked);
+        $this->assertSame($this->user->id, $this->egg->fresh()->edited_by);
+    }
+
+    public function test_買われた後の記録を見てから送り直せば、戻せる(): void
+    {
+        $seen = $this->milk->fresh()->last_checked_at->toJSON();
+        $this->milk->forceFill(['previous_checked_at' => $this->milk->last_checked_at, 'last_checked_at' => now()])->save();
+
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'item_last_checked_ats' => [$seen], 'base_revision' => 3])
+            ->assertCreated()->assertJsonPath('data.unchecked_items.0.is_checked', true);
+        $this->assertTrue($this->milk->fresh()->is_checked);
+
+        // 画面が新しい記録（今日）を出した後に選び直したとき
+        $latest = $this->milk->fresh()->last_checked_at->toJSON();
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'item_last_checked_ats' => [$latest], 'base_revision' => 3])
+            ->assertCreated()->assertJsonPath('data.unchecked_items.0.is_checked', false);
+        $this->assertFalse($this->milk->fresh()->is_checked);
+    }
+
+    /**
+     * @return array<string, array{int, string, bool}>
+     */
+    public static function seenTimes(): array
+    {
+        return [
+            '同じ日時（API が返した形）' => [0, 'Y-m-d\TH:i:s.u\Z', true],
+            '同じ日時（ミリ秒までの書き方）' => [0, 'Y-m-d\TH:i:s.v\Z', true],
+            '同じ日時（秒までの書き方）' => [0, 'Y-m-d\TH:i:s\Z', true],
+            // 幅を持たせない：1秒でも後の購入は戻さない（戻してすぐ買い直したときも）
+            '今の記録が1秒だけ新しい' => [1, 'Y-m-d\TH:i:s.u\Z', false],
+            '今の記録が30秒新しい' => [30, 'Y-m-d\TH:i:s.u\Z', false],
+            // 押し間違いの取り消し（D-122）で、記録が見ていた日時より前に戻っている
+            '見ていた日時のほうが新しい' => [-30, 'Y-m-d\TH:i:s.u\Z', true],
+        ];
+    }
+
+    #[DataProvider('seenTimes')]
+    public function test_見ていた日時より今の記録が新しいときだけ、幅を持たせずに戻さない(int $secondsBefore, string $format, bool $returned): void
+    {
+        $this->freezeSecond();
+        $this->milk->forceFill(['last_checked_at' => now()])->save();
+        $seen = now()->subSeconds($secondsBefore)->utc()->format($format);
+
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'item_last_checked_ats' => [$seen], 'base_revision' => 3])
+            ->assertCreated();
+
+        $this->assertSame(! $returned, $this->milk->fresh()->is_checked);
+    }
+
+    public function test_見ていた日時を送らない・nullの持ち物は、今までどおり比べずに戻す(): void
+    {
+        $this->milk->forceFill(['last_checked_at' => now()])->save();
+        $this->egg->forceFill(['last_checked_at' => now()])->save();
+        $old = now()->subDays(6)->toJSON();
+
+        // 開いたままの旧画面は、見ていた日時を送らない
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'base_revision' => 3])->assertCreated();
+        $this->assertFalse($this->milk->fresh()->is_checked);
+
+        $this->milk->forceFill(['is_checked' => true])->save();
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id, $this->egg->id], 'item_last_checked_ats' => [null, $old], 'base_revision' => 3])
+            ->assertCreated();
+        $this->assertFalse($this->milk->fresh()->is_checked);
+        $this->assertTrue($this->egg->fresh()->is_checked);
+
+        $this->milk->forceFill(['is_checked' => true])->save();
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'item_last_checked_ats' => null, 'base_revision' => 3])->assertCreated();
+        $this->assertFalse($this->milk->fresh()->is_checked);
+    }
+
+    public function test_見た後に買われてから、また戻されていた持ち物は何も変えない(): void
+    {
+        $family = User::factory()->create();
+        $this->list->members()->create(['user_id' => $family->id]);
+        $seen = $this->milk->fresh()->last_checked_at->toJSON();
+        $this->milk->forceFill(['is_checked' => false, 'last_checked_at' => now(), 'edited_by' => $family->id])->save();
+
+        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$this->milk->id], 'item_last_checked_ats' => [$seen], 'base_revision' => 3])
+            ->assertCreated()->assertJsonPath('data.unchecked_items.0.is_checked', false);
+
+        $this->assertSame($family->id, $this->milk->fresh()->edited_by);
+    }
+
     /**
      * @return array<string, array{\Closure(self): array<string, mixed>, string}>
      */
@@ -427,6 +547,16 @@ class UsualShoppingTest extends ListApiTestCase
             '戻す項目が0' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [0], 'base_revision' => 3], $choose],
             '戻す項目が2001個' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => range(1, 2001), 'base_revision' => 3], $choose],
             'saved_item_idsのキーなし' => [fn (self $t) => ['item_ids' => [$t->milk->id], 'base_revision' => 3], $choose],
+            // D-280：見ていた前回のチェックの日時（item_last_checked_ats）
+            '見ていた日時が配列でない' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [$t->milk->id], 'item_last_checked_ats' => '2026-12-25T01:02:03.000000Z', 'base_revision' => 3], $choose],
+            '見ていた日時がキー付き' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [$t->milk->id], 'item_last_checked_ats' => [$t->milk->id => '2026-12-25T01:02:03.000000Z'], 'base_revision' => 3], $choose],
+            '見ていた日時の数が少ない' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [$t->milk->id, $t->egg->id], 'item_last_checked_ats' => ['2026-12-25T01:02:03.000000Z'], 'base_revision' => 3], $choose],
+            '見ていた日時の数が多い' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [$t->milk->id], 'item_last_checked_ats' => [null, null], 'base_revision' => 3], $choose],
+            '戻す項目なしで見ていた日時だけ' => [fn (self $t) => ['saved_item_ids' => [SavedItem::factory()->for($t->user)->create()->id], 'item_last_checked_ats' => [null], 'base_revision' => 3], $choose],
+            '見ていた日時が数字' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [$t->milk->id], 'item_last_checked_ats' => [1766624523], 'base_revision' => 3], $choose],
+            '見ていた日時が日本時間の書き方' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [$t->milk->id], 'item_last_checked_ats' => ['2026-12-25 10:02:03'], 'base_revision' => 3], $choose],
+            '見ていた日時が日付でない' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [$t->milk->id], 'item_last_checked_ats' => ['tomorrow'], 'base_revision' => 3], $choose],
+            '見ていた日時がない日付' => [fn (self $t) => ['saved_item_ids' => [], 'item_ids' => [$t->milk->id], 'item_last_checked_ats' => ['2026-02-30T01:02:03.000000Z'], 'base_revision' => 3], $choose],
         ];
     }
 

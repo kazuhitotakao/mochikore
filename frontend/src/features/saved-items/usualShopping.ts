@@ -1,3 +1,5 @@
+import { restockCandidates } from "@/features/lists/restock";
+import { isFailedCheck, savedCheckedAt } from "@/features/lists/savedChecks";
 import type { PackingListGroup, PackingListItem } from "@/types/api";
 
 // D-270：「いつもの」のタブを出すカテゴリー。カテゴリーは11種類で固定（D-267）で、
@@ -15,8 +17,10 @@ export type UsualSection = {
   items: PackingListItem[];
 };
 
-// 「いつもの」のタブに出すもの。定番（2回以上チェックした項目）と、その下の「最近買ったもの」（1回だけチェックした項目）
+// 「いつもの」のタブに出すもの。上から、買い足し候補（そろそろ買う時期の項目、D-278）、定番（2回以上チェックした項目）、
+// 「最近買ったもの」（1回だけチェックした項目）
 export type UsualShopping = {
+  restock: PackingListItem[];
   sections: UsualSection[];
   recent: PackingListItem[];
 };
@@ -68,13 +72,163 @@ export function usualSections(
   return sections.filter((section) => section.items.length > 0);
 }
 
-/** D-270・D-273：「いつもの」のタブに出す、定番と「最近買ったもの」 */
+/**
+ * D-270・D-273・D-278：「いつもの」のタブに出す、買い足し候補・定番・「最近買ったもの」。
+ * 買い足し候補に出した項目は、同じものが2か所に並ばないよう、下の定番・「最近買ったもの」から除く。
+ * 出す件数の上限（20件）を超えた候補は、今までどおり定番に残る
+ */
 export function usualShopping(
   groups: PackingListGroup[],
   items: PackingListItem[],
+  // 日本時間の今日（tokyoDayKey の形）
+  todayKey: string,
 ): UsualShopping {
+  const groupIds = new Set(groups.map((group) => group.id));
+  const inListOrder = [
+    ...groups.flatMap((group) =>
+      items.filter((item) => item.group_id === group.id),
+    ),
+    ...items.filter(
+      (item) => item.group_id === null || !groupIds.has(item.group_id),
+    ),
+  ];
+  const restock = restockCandidates(inListOrder, todayKey);
+  const restockIds = new Set(restock.map((item) => item.id));
+  const rest = items.filter((item) => !restockIds.has(item.id));
   return {
-    sections: usualSections(groups, items),
-    recent: recentPurchases(items),
+    restock,
+    sections: usualSections(groups, rest),
+    recent: recentPurchases(rest),
   };
+}
+
+// 「いつもの」で選んだ項目。選んだ後に変わったかを比べるため、選んだときの状態も覚える
+export type UsualSelection = {
+  id: number;
+  lastCheckedAt: string | null;
+  // 買い足し候補として選んだか
+  restock: boolean;
+};
+
+/**
+ * D-270・D-278：選んだ項目のうち、今も追加してよいもののID（選んだ順）。開いている間にほかのメンバーが先に
+ * リストへ戻した（「追加済み」）・買った（前回のチェックが新しくなった）・消した項目は外し、二重に買わないようにする。
+ * 買い足し候補として選んだ項目は、候補でなくなったとき（同じ名前の項目が足された・買われた）も外す。
+ * 自分のチェックの保存で、端末の時刻が保存できた日時に替わっただけなら同じチェック（savedCheckedAt）。
+ * 時間の幅では比べない（D-280。幅があると、その間のほかの人の購入を見落とす）
+ */
+export function selectedUsualIds(
+  usual: UsualShopping,
+  selections: UsualSelection[],
+): number[] {
+  const restockIds = new Set(usual.restock.map((item) => item.id));
+  const rows = new Map(usualRows(usual).map((item) => [item.id, item]));
+  return selections.flatMap(({ id, lastCheckedAt, restock }) => {
+    const item = rows.get(id);
+    if (!item?.is_checked || (restock && !restockIds.has(id))) return [];
+    return isSameCheck(
+      savedCheckedAt(id, item.last_checked_at),
+      savedCheckedAt(id, lastCheckedAt),
+    )
+      ? [id]
+      : [];
+  });
+}
+
+/** 「いつもの」のタブに出すすべての項目 */
+export function usualRows(usual: UsualShopping): PackingListItem[] {
+  return [
+    ...usual.restock,
+    ...usual.sections.flatMap((section) => section.items),
+    ...usual.recent,
+  ];
+}
+
+/**
+ * D-280：選んだ項目のIDから、保存できなかったチェック（付けたばかりで、送る前に選んだ項目）を除く。
+ * そのチェックは Laravel にないので、戻す対象にしない。チェックの保存を待ってから呼ぶ（waitForItemSaves）
+ */
+export function withoutFailedChecks(
+  selections: UsualSelection[],
+  ids: number[],
+): number[] {
+  const seen = new Map(
+    selections.map(({ id, lastCheckedAt }) => [id, lastCheckedAt]),
+  );
+  return ids.filter((id) => !isFailedCheck(id, seen.get(id) ?? null));
+}
+
+/**
+ * D-280：選んだ項目（ids と同じ順）の、選んだときに見ていた前回のチェックの日時。API-34 に添えて送り、
+ * その後にほかのメンバーが買っていた項目を、Laravel が戻さないようにする（画面に届く前の分は、画面では外せない）。
+ * 自分のチェックの保存の前に選んだ項目は、保存できた日時を送る。チェックの保存を待ってから呼ぶ（waitForItemSaves）
+ */
+export function seenCheckedAts(
+  selections: UsualSelection[],
+  ids: number[],
+): (string | null)[] {
+  const seen = new Map(
+    selections.map(({ id, lastCheckedAt }) => [id, lastCheckedAt]),
+  );
+  return ids.map((id) => savedCheckedAt(id, seen.get(id) ?? null));
+}
+
+/**
+ * D-270・D-280：「戻す」（API-34 の item_ids）の結果を、画面の今の項目（before）と比べて分ける。
+ * returned：戻した（画面ではチェック済みで、チェックが外れた）項目。「元に戻す」の対象。
+ * bought：見た後に買われていて、Laravel が戻さなかった（チェック済みのまま返した）項目。
+ * ほかのメンバーが先に戻していた（画面でも外れている）項目は、どちらにも入れない
+ */
+export function splitReturned<Item extends PackingListItem>(
+  before: Item[],
+  saved: PackingListItem[],
+): { returned: Item[]; bought: Item[] } {
+  const savedById = new Map(saved.map((item) => [item.id, item]));
+  const returned: Item[] = [];
+  const bought: Item[] = [];
+  for (const item of before) {
+    const latest = savedById.get(item.id);
+    if (!latest) continue;
+    if (latest.is_checked) bought.push(item);
+    else if (item.is_checked) returned.push(item);
+  }
+  return { returned, bought };
+}
+
+/**
+ * D-271・D-280：「戻す」の結果の知らせ。戻した項目と、見た後に買われていて戻さなかった項目を続けて書く。なければ空。
+ * 買われていた項目があるときの文は利用者が決めた（通知の5秒で読めるよう短くする）。
+ * added は、一緒に足したお気に入り・保存したグループの項目の数（すべて購入済みとは言えないので、件数で書く）
+ */
+export function reuseNotice(
+  returned: { name: string }[],
+  bought: { name: string }[],
+  added = 0,
+): string {
+  if (bought.length === 0) {
+    if (returned.length === 0) return "";
+    const what =
+      returned.length === 1
+        ? `「${returned[0].name}」`
+        : `${returned.length}件`;
+    return `${what}をリストに戻しました。`;
+  }
+  if (bought.length === 1) {
+    const only = `${bought[0].name}は購入済みです。`;
+    return returned.length === 0
+      ? only
+      : `${returned.length}件を戻しました。${only}`;
+  }
+  if (returned.length > 0) {
+    return `${returned.length}件を戻しました。ほか${bought.length}件は購入済みです。`;
+  }
+  return added > 0
+    ? `${bought.length}件は購入済みです。`
+    : "選んだ商品はすべて購入済みです。";
+}
+
+// どちらも API が返した日時（savedCheckedAt を通した後）。同じ時刻かを、幅を持たせずに比べる
+function isSameCheck(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return a === b;
+  return Date.parse(a) === Date.parse(b);
 }

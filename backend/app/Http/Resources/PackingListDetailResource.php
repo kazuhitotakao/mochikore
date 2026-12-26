@@ -2,10 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Collection;
 
 /**
  * API-07 自分のリストの内容。リスト本体に grouping_revision・groups・items を加える（D-67）。
@@ -13,6 +15,14 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class PackingListDetailResource extends JsonResource
 {
+    /**
+     * @param  Collection<int, float>  $purchaseIntervals  項目のID → 普段の購入間隔（PurchaseIntervalService::forItems、D-278）
+     */
+    public function __construct(PackingList $resource, private Collection $purchaseIntervals)
+    {
+        parent::__construct($resource);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -68,6 +78,8 @@ class PackingListDetailResource extends JsonResource
                 'last_checked_at' => $item->last_checked_at,
                 // D-270：その1つ前にチェックを付けた日時（なければ null）。あれば2回以上チェックしているので、「いつもの」（SC-08）に出す
                 'previous_checked_at' => $item->previous_checked_at,
+                // D-278：普段の購入間隔（日数、0.5日刻み）。買い物のリストで計算できた項目だけ。それ以外は null
+                'purchase_interval_days' => $this->purchaseIntervals->get($item->id),
                 // D-130：最後にチェックを付けた人。自分の分も返し、外しても残す（チェック済みの行・チェックの履歴に出す、D-266）
                 'checked_by' => PackingListItemResource::checkedBy($item, $names),
                 // D-223：最後に追加した人・名前かメモを変えた人。チェックしていない持ち物の行に出す（自分の分も返す）

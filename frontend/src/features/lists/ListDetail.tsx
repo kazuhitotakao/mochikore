@@ -43,7 +43,9 @@ import { SaveGroupDialog } from "@/features/saved-items/SaveGroupDialog";
 import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
 import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
 import {
+  reuseNotice,
   SHOPPING_CATEGORY_NAME,
+  splitReturned,
   usualShopping,
 } from "@/features/saved-items/usualShopping";
 import type {
@@ -99,6 +101,12 @@ import {
 } from "./itemErrors";
 import { keepsCheckRecord, opensRecheckWindow } from "./checkRecord";
 import { enqueueItemSave, waitForItemSaves } from "./itemSaveQueue";
+import {
+  isFailedCheck,
+  rememberFailedCheck,
+  rememberSavedCheck,
+  savedCheckedAt,
+} from "./savedChecks";
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
 import {
@@ -198,16 +206,18 @@ function byListOrder(a: PackingListItem, b: PackingListItem): number {
 }
 
 // D-146：画面だけで変えたチェック（保存の前）。付けたときは前回の日付を今にし（D-122）、それまでの前回を1つ前にする（D-270）。
-// チェックした人は保存できてから出す（前にチェックした人の名前を出さないよう、空にしておく、D-130）
+// チェックした人は保存できてから出す（前にチェックした人の名前を出さないよう、空にしておく、D-130）。
+// 付けた日時は、保存できるまで端末の時刻（at）で持つ。保存できたら Laravel の日時に替え、その組を覚える（savedChecks、D-280）
 function checkedLocally(
   item: PackingListItem,
   checked: boolean,
+  at = new Date().toISOString(),
 ): PackingListItem {
   if (item.is_checked === checked) return item;
   return {
     ...item,
     is_checked: checked,
-    last_checked_at: checked ? new Date().toISOString() : item.last_checked_at,
+    last_checked_at: checked ? at : item.last_checked_at,
     previous_checked_at: checked
       ? item.last_checked_at
       : item.previous_checked_at,
@@ -250,8 +260,9 @@ function restoreCheck(
 }
 
 // D-130・D-223：チェックした人・追加・変えた人は、API-07 と、チェック・名前・メモを変える応答や項目を足す応答だけが返す。
-// 返さない応答（API-25 など）はどちらも変えないので、持ち物を置き換えるときに前の値を残す
-function keepMemberNames(
+// D-278：普段の購入間隔は、API-07 とチェックを変える応答（API-11・37）だけが返す。
+// 返さない応答（API-25 など）はどれも変えないので、持ち物を置き換えるときに前の値を残す
+function keepOmittedFields(
   saved: PackingListItem,
   before: PackingListItem | undefined,
 ): PackingListItem {
@@ -265,6 +276,10 @@ function keepMemberNames(
       saved.edited_by !== undefined
         ? saved.edited_by
         : (before?.edited_by ?? null),
+    purchase_interval_days:
+      saved.purchase_interval_days !== undefined
+        ? saved.purchase_interval_days
+        : (before?.purchase_interval_days ?? null),
   };
 }
 
@@ -797,7 +812,9 @@ export function ListDetail({
       !sectionItems.some(
         (existing) => existing.id !== itemId && isWaitingToHide(existing.id),
       );
-    const area = hidesHeadingNow ? section : row;
+    // 未分類には隠れる見出しがなく、入れ物の中に追加欄もあるので、いつも行だけを見る
+    // （最後の項目をチェックしてすぐ追加欄で入力していると、1秒後にカーソルを奪って追加欄を閉じていた）
+    const area = hidesHeadingNow && item.group_id !== null ? section : row;
 
     // その行（隠れるグループ）にカーソルがあるとき、またはどこにもないときだけ移す。
     // 待っている間に追加欄など別の所へ移っていたら、そのままにする
@@ -933,26 +950,34 @@ export function ListDetail({
   // D-270：「いつもの」から戻した（チェックを外した）持ち物を、保存できた値で一覧へ戻す。
   // 隠れるのを待っている・下へ動くのを待っている分はやめる。
   // D-272：戻した後のチェックは、すぐでも新しい購入として記録する。外した時刻は覚えない（1分以内の付け直しにしない、D-245）。
-  // ここで外れた（画面でチェック済みだった）項目を、行と同じ名前で返す。ほかの人が先に外していた分は入れない
-  function applyUnchecked(saved: PackingListItem[]): PackingListItem[] {
-    if (saved.length === 0) return [];
+  // ここで外れた（画面でチェック済みだった）項目（returned）を、行と同じ名前で返す。ほかの人が先に外していた分は入れない。
+  // D-280：見た後に買われていて Laravel が戻さなかった項目（bought）は、チェック済みのまま新しい記録に替え、別に返す
+  function applyUnchecked(saved: PackingListItem[]): {
+    returned: PackingListItem[];
+    bought: PackingListItem[];
+  } {
+    if (saved.length === 0) return { returned: [], bought: [] };
     const savedById = new Map(saved.map((item) => [item.id, item]));
-    const returned = items
-      .filter((item) => item.is_checked && savedById.has(item.id))
-      .map((item) => withUnsavedEdit(item, unsavedChanges.edits.get(item.id)));
+    const result = splitReturned(
+      items.map((item) =>
+        withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
+      ),
+      saved,
+    );
     for (const item of saved) {
+      if (item.is_checked) continue;
       cancelHide(item.id);
       cancelSink(item.id);
       groupCheckUndo.current.delete(item.group_id);
+      recentUnchecks.current.delete(item.id);
     }
-    for (const item of saved) recentUnchecks.current.delete(item.id);
     setItems((current) =>
       current.map((existing) => {
         const latest = savedById.get(existing.id);
-        return latest ? keepMemberNames(latest, existing) : existing;
+        return latest ? keepOmittedFields(latest, existing) : existing;
       }),
     );
-    return returned;
+    return result;
   }
 
   // D-271・D-272（利用者が案から選んだ）：戻した項目を、チェック済みに戻す。1件ずつ押したチェックと同じ順番で API-11 を送るが、
@@ -975,6 +1000,7 @@ export function ListDetail({
       const pending = pendingItemChecks.current.get(item.id);
       if (pending) {
         pending.wanted = true;
+        pending.shownCheckedAt = item.last_checked_at;
         pending.undoReuse = true;
         pending.report = report;
         continue;
@@ -982,6 +1008,7 @@ export function ListDetail({
       pendingItemChecks.current.set(item.id, {
         wanted: true,
         before: item,
+        shownCheckedAt: item.last_checked_at,
         undoReuse: true,
         report,
       });
@@ -994,20 +1021,38 @@ export function ListDetail({
   // 結果は追加欄の上に出すので、画面下の通知は出さない（入力中はキーボードに隠れる）。
   // D-146：付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）
   async function handleReturnPurchase(itemId: number): Promise<PurchaseReturn> {
+    const shownCheckedAt =
+      items.find((item) => item.id === itemId)?.last_checked_at ?? null;
     setReturningIds((current) => new Set(current).add(itemId));
     try {
       await waitForItemSaves(list.id);
+      // 付けたばかりのチェックが保存できなかったときは、画面でも外れた（理由は画面下に出ている）。
+      // Laravel にもチェックがないので、戻す通信は送らず、「戻しました」とも出さない
+      if (isFailedCheck(itemId, shownCheckedAt)) {
+        return { returned: null, error: null };
+      }
       const result = await clientApi<BulkAddResult>(
         `/lists/${list.id}/items/bulk`,
         {
           method: "POST",
-          body: { saved_item_ids: [], item_ids: [itemId], base_revision: 0 },
+          body: {
+            saved_item_ids: [],
+            item_ids: [itemId],
+            // D-280：候補に出していた前回のチェックも送る（その後に買われていたら、Laravel が戻さない）。
+            // 付けたばかりで保存の前だった項目は、上で保存を待ったので、保存できた日時を送る
+            item_last_checked_ats: [savedCheckedAt(itemId, shownCheckedAt)],
+            base_revision: 0,
+          },
         },
       );
-      const [returned] = applyUnchecked(result.unchecked_items);
+      const {
+        returned: [returned],
+        bought,
+      } = applyUnchecked(result.unchecked_items);
       return {
         returned: returned ? { id: returned.id, name: returned.name } : null,
-        error: null,
+        // 戻さなかった理由は、失敗の理由と同じ場所（入力欄の上）に出す
+        error: reuseNotice([], bought) || null,
       };
     } catch (failure) {
       if (redirectIfAuthError(failure)) return { returned: null, error: null };
@@ -1111,7 +1156,7 @@ export function ListDetail({
 
     setItems((current) =>
       current.map((existing) =>
-        existing.id === item.id ? keepMemberNames(item, existing) : existing,
+        existing.id === item.id ? keepOmittedFields(item, existing) : existing,
       ),
     );
   }
@@ -1363,7 +1408,7 @@ export function ListDetail({
               name: saved.name,
               memo: saved.memo,
               // D-223：変えた人も、保存できてから自分の表示名に替える
-              edited_by: keepMemberNames(saved, item).edited_by,
+              edited_by: keepOmittedFields(saved, item).edited_by,
             }
           : item,
       ),
@@ -1681,7 +1726,7 @@ export function ListDetail({
                 ? { ...item, group_id: null, sort_order: saved.sort_order }
                 : item;
             }),
-            keepMemberNames(result.item, undefined),
+            keepOmittedFields(result.item, undefined),
           ].sort(byListOrder),
         );
         setNotice(`「${result.item.name}」を項目にしました。`);
@@ -2067,9 +2112,12 @@ export function ListDetail({
       else cancelSink(item.id);
     }
     for (const id of targetIds) recentUnchecks.current.delete(id);
+    const shownCheckedAt = new Date().toISOString();
     setItems((current) =>
       current.map((item) =>
-        targetIds.has(item.id) ? checkedLocally(item, checked) : item,
+        targetIds.has(item.id)
+          ? checkedLocally(item, checked, shownCheckedAt)
+          : item,
       ),
     );
 
@@ -2084,6 +2132,15 @@ export function ListDetail({
             body: { item_ids: [...targetIds], is_checked: checked },
           },
         );
+        if (checked) {
+          for (const item of changedItems) {
+            rememberSavedCheck(
+              item.id,
+              shownCheckedAt,
+              saved.find(({ id }) => id === item.id)?.last_checked_at ?? null,
+            );
+          }
+        }
         mergeSavedCheckDetails(saved);
       } catch (failure) {
         if (redirectIfAuthError(failure)) return;
@@ -2092,6 +2149,11 @@ export function ListDetail({
           return;
         }
         // 失敗したら、押す前の状態に戻す（通信は自動では送り直さない）
+        if (checked) {
+          for (const item of changedItems) {
+            rememberFailedCheck(item.id, shownCheckedAt);
+          }
+        }
         const before = new Map(changedItems.map((item) => [item.id, item]));
         setItems((current) =>
           current.map((item) => {
@@ -2128,6 +2190,8 @@ export function ListDetail({
       {
         wanted: boolean;
         before: PackingListItem;
+        // 保存の間に画面へ出している前回のチェックの日時（付けたばかりなら端末の時刻）。保存できた日時との組を覚える（D-280）
+        shownCheckedAt: string | null;
         undoReuse?: boolean;
         // D-277：追加欄の候補の「元に戻す」が保存できなかったときの知らせ方。なければ画面下に出す
         report?: (message: string) => void;
@@ -2144,17 +2208,23 @@ export function ListDetail({
   function handleToggleCheck(item: PackingListItem) {
     const checked = !item.is_checked;
     setGroupCheckError(null);
-    handleChanged(toggledLocally(item, recentUnchecks.current));
+    const shown = toggledLocally(item, recentUnchecks.current);
+    handleChanged(shown);
     const pending = pendingItemChecks.current.get(item.id);
     if (pending) {
       // D-272：まだ送っていない「元に戻す」を外したら、戻したままになる。次のチェックは新しい購入として出す
       if (pending.undoReuse) recentUnchecks.current.delete(item.id);
       pending.wanted = checked;
+      pending.shownCheckedAt = shown.last_checked_at;
       pending.undoReuse = false;
       pending.report = undefined;
       return;
     }
-    pendingItemChecks.current.set(item.id, { wanted: checked, before: item });
+    pendingItemChecks.current.set(item.id, {
+      wanted: checked,
+      before: item,
+      shownCheckedAt: shown.last_checked_at,
+    });
     enqueueItemSave(list.id, () => saveItemCheck(item.id));
   }
 
@@ -2182,11 +2252,18 @@ export function ListDetail({
         recentUnchecks.current.delete(itemId);
         setItems((current) =>
           current.map((item) =>
-            item.id === itemId ? keepMemberNames(saved, item) : item,
+            item.id === itemId ? keepOmittedFields(saved, item) : item,
           ),
         );
         (pending.report ?? setGroupCheckError)(UNDO_REUSE_REFUSED_MESSAGE);
         return;
+      }
+      if (saved.is_checked) {
+        rememberSavedCheck(
+          itemId,
+          pending.shownCheckedAt,
+          saved.last_checked_at,
+        );
       }
       mergeSavedCheckDetails([saved]);
     } catch (failure) {
@@ -2194,6 +2271,14 @@ export function ListDetail({
       if (isNotFound(failure)) {
         router.refresh();
         return;
+      }
+      // 新しく付けたチェック（端末の時刻を出していた）が保存できなかったことを覚える（D-280）。
+      // 記録を変えずに付け直したチェック（前回の日時のまま）は、Laravel にある日時なので覚えない
+      if (
+        pending.wanted &&
+        pending.shownCheckedAt !== pending.before.last_checked_at
+      ) {
+        rememberFailedCheck(itemId, pending.shownCheckedAt);
       }
       // その後にまた押していれば、その操作の保存に任せる
       if (!pendingItemChecks.current.has(itemId)) {
@@ -2217,18 +2302,23 @@ export function ListDetail({
     }
   }
 
-  // 保存できた前回の日付・チェックした人（D-122・D-130）を取り込む。チェックは、その後にまた押したかもしれないので画面のまま
+  // 保存できた前回の日付・チェックした人・普段の購入間隔（D-122・D-130・D-278）を取り込む。チェックは、その後にまた押したかもしれないので画面のまま
   function mergeSavedCheckDetails(saved: PackingListItem[]) {
     const savedById = new Map(saved.map((item) => [item.id, item]));
     setItems((current) =>
       current.map((item) => {
         const latest = savedById.get(item.id);
         if (!latest || latest.is_checked !== item.is_checked) return item;
+        const { checked_by, purchase_interval_days } = keepOmittedFields(
+          latest,
+          item,
+        );
         return {
           ...item,
           last_checked_at: latest.last_checked_at,
           previous_checked_at: latest.previous_checked_at,
-          checked_by: keepMemberNames(latest, item).checked_by,
+          checked_by,
+          purchase_interval_days,
         };
       }),
     );
@@ -3204,7 +3294,7 @@ export function ListDetail({
               listId={list.id}
               listCategoryId={meta.category.id}
               categories={categories}
-              // D-270・D-273：買い物のリストだけ「いつもの」を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で出す
+              // D-270・D-273・D-278：買い物のリストだけ「いつもの」を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で出す
               usual={
                 meta.category.name === SHOPPING_CATEGORY_NAME
                   ? usualShopping(
@@ -3215,6 +3305,7 @@ export function ListDetail({
                           unsavedChanges.edits.get(item.id),
                         ),
                       ),
+                      today,
                     )
                   : null
               }
@@ -3225,23 +3316,45 @@ export function ListDetail({
                 const intoHiddenGroup =
                   result.items.filter(inHiddenGroup).length;
                 applyAddedWithGroups(result);
-                const returned = applyUnchecked(result.unchecked_items);
+                const { returned, bought } = applyUnchecked(
+                  result.unchecked_items,
+                );
                 setPanelOpen(false);
                 // D-271：戻した項目は「元に戻す」を添えて知らせる（お気に入り・グループから足した分は戻さない）。
+                // D-280：見た後に買われていて戻さなかった項目も知らせる。
                 // D-250：非表示のグループに入った項目は見えないので、知らせる
+                const text = `${reuseNotice(returned, bought, result.items.length)}${hiddenGroupNotice(intoHiddenGroup)}`;
                 if (returned.length > 0) {
                   setRestoreError(null);
                   setNotice({
-                    text: `${returned.length === 1 ? `「${returned[0].name}」` : `${returned.length}件`}をリストに戻しました。${hiddenGroupNotice(intoHiddenGroup)}`,
+                    text,
                     recheck: returned.map((item) => item.id),
                   });
-                } else if (intoHiddenGroup > 0) {
-                  setNotice(hiddenGroupNotice(intoHiddenGroup));
+                } else if (text !== "") {
+                  setNotice(text);
                 }
               }}
               onListReloaded={(latest) => {
-                // SC-08-6：409 で読み直した最新の持ち物を表示する。表示切替は残す
-                setItems(latest);
+                // SC-08-6：409 で読み直した最新の持ち物を表示する。表示切替は残す。
+                // API-29 が返さない値（チェックした人・普段の購入間隔など）は前のまま。
+                // 前回のチェックが変わっていた項目は、チェックした人・間隔も変わっているので引き継がない
+                // （ほかの人の丸を残さない。次の API-07 の読み直しで入る）
+                setItems((current) => {
+                  const before = new Map(
+                    current.map((item) => [item.id, item]),
+                  );
+                  return latest.map((item) => {
+                    const old = before.get(item.id);
+                    const kept = keepOmittedFields(item, old);
+                    return old?.last_checked_at === item.last_checked_at
+                      ? kept
+                      : {
+                          ...kept,
+                          checked_by: null,
+                          purchase_interval_days: null,
+                        };
+                  });
+                });
               }}
             />
           )}
@@ -3275,6 +3388,11 @@ export function ListDetail({
               listId={list.id}
               itemId={historyItem.id}
               itemName={historyItem.name}
+              // 開いた後にチェックの保存が終わっても、履歴と合う値を出す
+              intervalDays={
+                allItems.find((item) => item.id === historyItem.id)
+                  ?.purchase_interval_days
+              }
               onClose={() => cancelRowMenuDialog(() => setHistoryItem(null))}
             />
           )}

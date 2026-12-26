@@ -9,6 +9,7 @@ use App\Http\Resources\PackingListItemResource;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
 use App\Services\PackingListItemService;
+use App\Services\PurchaseIntervalService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
@@ -39,7 +40,7 @@ class PackingListItemController extends Controller
      * API-11 項目の名前・メモ・チェック・非表示（D-250）の変更。送られた項目だけを変える（C-03）。
      * D-264：繰り返し利用の設定はやめた。開いたままの旧画面が送る is_repeating は、エラーにせず受け取って使わない。
      */
-    public function update(UpdatePackingListItemRequest $request, PackingListItem $item, PackingListItemService $service): PackingListItemResource
+    public function update(UpdatePackingListItemRequest $request, PackingListItem $item, PackingListItemService $service, PurchaseIntervalService $purchaseIntervals): PackingListItemResource
     {
         // D-43・D-119：持ち物が入っているリストの所有者・メンバーでなければ、存在しない持ち物と同じ404
         Gate::authorize('editContents', $item);
@@ -52,7 +53,8 @@ class PackingListItemController extends Controller
 
         // D-130・D-223：チェックした人・変えた人も返し、自分が付けた・変えた直後から表示名を出せるようにする
         return (new PackingListItemResource($item))
-            ->withMemberNames($item->packingList->loadMemberNames());
+            ->withMemberNames($item->packingList->loadMemberNames())
+            ->withPurchaseIntervals($purchaseIntervals->forItems($item->packingList, [$item]));
     }
 
     /**

@@ -207,6 +207,9 @@ export type PackingListItem = {
   last_checked_at: string | null;
   // D-270：その1つ前にチェックを付けた日時（UTC）。2回目のチェックから入る（なければ null）。あれば「いつもの」（SC-08）に出す
   previous_checked_at: string | null;
+  // D-278：普段の購入間隔（何日ごとか。0.5日刻み）。買い物のリストで、購入日が3日以上あり規則的な項目だけ。それ以外は null。
+  // API-07 とチェックを変える API-11・37 だけが返し、ほかの応答にはない（undefined）
+  purchase_interval_days?: number | null;
   // D-130：最後にチェックを付けた人（last_checked_at と組。外しても残る）。チェック済みの行に出す（D-266）。API-07 とチェックを変える API-11・37 だけが返し、
   // ほかの応答にはない（undefined）。メンバーがいる共同編集のリストで、今の所有者・メンバーが付けた持ち物だけ。それ以外は null
   checked_by?: MemberName | null;
@@ -245,6 +248,7 @@ export type PublicPackingListDetail = PublicPackingListSummary &
       | "is_checked"
       | "is_hidden"
       | "last_checked_at"
+      | "purchase_interval_days"
       | "checked_by"
       | "edited_by"
     >[];
@@ -292,7 +296,8 @@ export type BulkAddResult = {
   // D-172：よく使うグループから新しく作ったグループだけ。同じ名前の今あるグループに足したときは入らない
   groups: PackingListGroup[];
   items: PackingListItem[];
-  // D-270：「いつもの」でチェックを外して戻した持ち物（送った item_ids のすべて、表示順）。戻さなければ []
+  // D-270：「いつもの」で戻す持ち物として送った item_ids のすべて（表示順）。送らなければ []。
+  // チェックを外して戻した持ち物は is_checked が false。D-280：見た後に買われていて戻さなかった持ち物は true のまま
   unchecked_items: PackingListItem[];
 };
 

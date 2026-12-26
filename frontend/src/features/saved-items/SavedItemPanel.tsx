@@ -1,7 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { Icon } from "@/components/Icon";
 import { openModal } from "@/components/openModal";
@@ -18,6 +25,10 @@ import { CheckHistoryDialog } from "@/features/lists/CheckHistoryDialog";
 import { itemAdditionLimitMessage } from "@/features/lists/itemErrors";
 import { waitForItemSaves } from "@/features/lists/itemSaveQueue";
 import { lastChecked } from "@/features/lists/lastChecked";
+import {
+  purchaseIntervalLabel,
+  RESTOCK_INITIAL,
+} from "@/features/lists/restock";
 import { useTokyoDay } from "@/features/lists/useTokyoDay";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
@@ -30,7 +41,11 @@ import {
 } from "./savedCandidates";
 import {
   RECENT_PURCHASES_INITIAL,
-  type UsualSection,
+  seenCheckedAts,
+  withoutFailedChecks,
+  selectedUsualIds,
+  usualRows,
+  type UsualSelection,
   type UsualShopping,
 } from "./usualShopping";
 import type {
@@ -80,7 +95,7 @@ type Props = {
   // SC-08-3：候補のカテゴリーの初期値は、このリストのカテゴリー
   listCategoryId: number;
   categories: Category[];
-  // D-270・D-273：「いつもの」に並べる、このリストの一度チェックした項目（2回以上は usualSections、1回だけは recentPurchases）。
+  // D-270・D-273・D-278：「いつもの」に並べる、このリストの一度チェックした項目（usualShopping。買い足し候補・定番・最近買ったもの）。
   // 買い物のリストでなければ null（タブを出さない）
   usual: UsualShopping | null;
   onClose: () => void;
@@ -137,9 +152,10 @@ export function SavedItemPanel({
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
   // D-270：「いつもの」で選んだ、このリストの持ち物（チェックを外して戻す）
-  const [selectedUsualIds, setSelectedUsualIds] = useState<number[]>([]);
-  // D-273：「最近買ったもの」の「もっと見る（n件）」を押したか。タブを切り替えても、開いている間は残す
+  const [usualSelections, setUsualSelections] = useState<UsualSelection[]>([]);
+  // D-273・D-278：「最近買ったもの」・買い足し候補の「もっと見る（n件）」を押したか。タブを切り替えても、開いている間は残す
   const [recentExpanded, setRecentExpanded] = useState(false);
+  const [restockExpanded, setRestockExpanded] = useState(false);
   // D-270：「いつもの」の日付を押して開いた、チェックの履歴（SC-07-28）
   const [historyItem, setHistoryItem] = useState<PackingListItem | null>(null);
   // 中の項目を開いているよく使うグループ。選ぶ操作とは別に持つ（D-172、利用者の指示）
@@ -187,13 +203,8 @@ export function SavedItemPanel({
     currentRevision && "value" in currentRevision
       ? currentRevision.value
       : null;
-  // D-270：選んだ後にほかのメンバーが先に戻した（「追加済み」になった）・消した項目は、選んだものに数えない
-  const usualRows = usual
-    ? [...usual.sections.flatMap((section) => section.items), ...usual.recent]
-    : [];
-  const usualIds = selectedUsualIds.filter((id) =>
-    usualRows.some((item) => item.id === id && item.is_checked),
-  );
+  // D-270・D-278：選んだ後にほかのメンバーが先に戻した・買った・消した項目は、選んだものに数えない
+  const usualIds = usual ? selectedUsualIds(usual, usualSelections) : [];
   const selectedCount =
     selectedIds.length + selectedGroupIds.length + usualIds.length;
 
@@ -270,15 +281,31 @@ export function SavedItemPanel({
     };
   }, [listId, revisionLoadCount, redirectIfAuthError, router]);
 
-  function toggle(kind: Tab, id: number) {
+  function toggle(kind: SavedTab, id: number) {
     setAddError(null);
     const update = (selected: number[]) =>
       selected.includes(id)
         ? selected.filter((selectedId) => selectedId !== id)
         : [...selected, id];
     if (kind === "items") setSelectedIds(update);
-    else if (kind === "groups") setSelectedGroupIds(update);
-    else setSelectedUsualIds(update);
+    else setSelectedGroupIds(update);
+  }
+
+  function toggleUsual(item: PackingListItem) {
+    setAddError(null);
+    const others = usualSelections.filter(({ id }) => id !== item.id);
+    setUsualSelections(
+      usualIds.includes(item.id)
+        ? others
+        : [
+            ...others,
+            {
+              id: item.id,
+              lastCheckedAt: item.last_checked_at,
+              restock: usual?.restock.includes(item) ?? false,
+            },
+          ],
+    );
   }
 
   function toggleExpanded(id: number) {
@@ -335,6 +362,16 @@ export function SavedItemPanel({
     try {
       // D-146：チェックは押した順に裏で送るので、付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）
       if (usualIds.length > 0) await waitForItemSaves(listId);
+      // D-280：付けたばかりのチェックが保存できなかった項目は、画面でも外れた（「追加済み」になる）ので送らない。
+      // ほかに送るものがなければ、パネルを開いたままにする（理由は SC-07 の画面下に出ている）
+      const itemIds = withoutFailedChecks(usualSelections, usualIds);
+      if (
+        itemIds.length === 0 &&
+        selectedIds.length === 0 &&
+        selectedGroupIds.length === 0
+      ) {
+        return;
+      }
       const result = await clientApi<BulkAddResult>(
         `/lists/${listId}/items/bulk`,
         {
@@ -343,7 +380,11 @@ export function SavedItemPanel({
             saved_item_ids: selectedIds,
             saved_group_ids: selectedGroupIds,
             // D-270：「いつもの」で選んだ項目は、新しく作らずにチェックを外して戻す
-            ...(usualIds.length > 0 && { item_ids: usualIds }),
+            // D-280：選んだときに見ていた前回のチェックも送る（その後に買われていた項目は、Laravel が戻さない）
+            ...(itemIds.length > 0 && {
+              item_ids: itemIds,
+              item_last_checked_ats: seenCheckedAts(usualSelections, itemIds),
+            }),
             base_revision: baseRevision,
           },
         },
@@ -367,7 +408,7 @@ export function SavedItemPanel({
         setAddError(CHOOSE_AGAIN_MESSAGE);
         setSelectedIds([]);
         setSelectedGroupIds([]);
-        setSelectedUsualIds([]);
+        setUsualSelections([]);
         // D-176：覚えた候補は古いので捨て、読み込みを待って最新の候補を出す
         forgetSavedCandidates();
         setReloadCount((count) => count + 1);
@@ -527,15 +568,16 @@ export function SavedItemPanel({
               : "-mr-4 min-h-0 flex-1 overflow-y-auto pr-4 short:flex-none short:overflow-visible"
           }
         >
-          {tab === "usual" ? (
+          {usual && tab === "usual" ? (
             <UsualList
-              sections={usual?.sections ?? []}
-              recent={usual?.recent ?? []}
+              usual={usual}
+              restockExpanded={restockExpanded}
+              onExpandRestock={() => setRestockExpanded(true)}
               recentExpanded={recentExpanded}
               onExpandRecent={() => setRecentExpanded(true)}
               today={today}
-              selectedIds={selectedUsualIds}
-              onToggle={(id) => toggle("usual", id)}
+              selectedIds={usualIds}
+              onToggle={toggleUsual}
               onOpenHistory={setHistoryItem}
             />
           ) : current === null ? (
@@ -654,6 +696,11 @@ export function SavedItemPanel({
           listId={listId}
           itemId={historyItem.id}
           itemName={historyItem.name}
+          intervalDays={
+            (usual ? usualRows(usual) : []).find(
+              (item) => item.id === historyItem.id,
+            )?.purchase_interval_days
+          }
           onClose={() => setHistoryItem(null)}
         />
       )}
@@ -879,15 +926,15 @@ function GroupCandidateRow({
 }
 
 type UsualListProps = {
-  sections: UsualSection[];
-  // D-273：1回だけチェックした項目（新しい順、20件まで）。「もっと見る（n件）」を押すまでは5件
-  recent: PackingListItem[];
+  usual: UsualShopping;
+  restockExpanded: boolean;
+  onExpandRestock: () => void;
   recentExpanded: boolean;
   onExpandRecent: () => void;
   // 日本時間の今日（useTokyoDay）。前回のチェックを「今日」「n日前」で出す
   today: string;
   selectedIds: number[];
-  onToggle: (id: number) => void;
+  onToggle: (item: PackingListItem) => void;
   onOpenHistory: (item: PackingListItem) => void;
 };
 
@@ -895,11 +942,13 @@ type UsualListProps = {
 // グループ名の小さな見出しで並べる（未分類は最後に、グループの間と同じすき間で分ける。線は引かない、利用者の指示）。
 // チェック済みの項目は行を押して選び、「追加」でチェックを外して戻す。今チェックが外れている項目は今日のリストに
 // あるので、「追加済み」として選べない形で出す（家族が先に戻したと分かるように）。
-// D-273（利用者が案から選んだ）：その下に「最近買ったもの」。1回だけチェックした項目を、前回のチェックが新しい順に並べる。
-// はじめは5件で、一覧の下の「もっと見る（n件）」で残り（20件まで）を出す（たたむ操作は置かない）。項目がなければ見出しも出さない
+// D-278（利用者の指示）：その上に「買い足し候補」。そろそろ買う時期の項目を、前回と普段の間隔を添えて出す。自動では選ばない。
+// D-273（利用者が案から選んだ）：下に「最近買ったもの」。1回だけチェックした項目を、前回のチェックが新しい順に並べる。
+// どちらも、はじめは5件で「もっと見る（n件）」で残り（20件まで）を出す。項目がなければ見出しも出さない
 function UsualList({
-  sections,
-  recent,
+  usual: { restock, sections, recent },
+  restockExpanded,
+  onExpandRestock,
   recentExpanded,
   onExpandRecent,
   today,
@@ -907,89 +956,139 @@ function UsualList({
   onToggle,
   onOpenHistory,
 }: UsualListProps) {
-  useInputModality();
-  const recentHeadingId = useId();
-  const recentList = useRef<HTMLUListElement>(null);
-  // キーボードで「もっと見る（n件）」を押したときは、押したボタンが消えるので、出てきた最初の行へカーソルを移す
-  const focusRevealed = useRef(false);
-  useEffect(() => {
-    if (!recentExpanded || !focusRevealed.current) return;
-    focusRevealed.current = false;
-    focusNextAfterRemoval(
-      recentList.current?.children[RECENT_PURCHASES_INITIAL]?.querySelector(
-        "button",
-      ),
-    );
-  }, [recentExpanded]);
-
-  if (sections.length === 0 && recent.length === 0) {
+  if (restock.length === 0 && sections.length === 0 && recent.length === 0) {
     return <p>チェックした項目がここに並びます。</p>;
   }
-  const row = (item: PackingListItem) => (
+  const row = (item: PackingListItem, intervalDays: number | null = null) => (
     <UsualRow
       key={item.id}
       item={item}
       lastChecked={lastChecked(item.last_checked_at, today)}
+      intervalDays={intervalDays}
       selected={selectedIds.includes(item.id)}
-      onToggle={() => onToggle(item.id)}
+      onToggle={() => onToggle(item)}
       onOpenHistory={() => onOpenHistory(item)}
     />
   );
-  const shownRecent = recentExpanded
-    ? recent
-    : recent.slice(0, RECENT_PURCHASES_INITIAL);
   return (
     <>
-      {sections.map((section, index) => (
-        <section
-          key={section.key}
-          aria-label={section.name ?? undefined}
-          className={section.name === null && index > 0 ? "pt-3" : undefined}
-        >
-          {section.name !== null && (
-            <h3
-              className={`pb-1 text-sm font-bold text-muted wrap-break-word ${index === 0 ? "" : "pt-3"}`}
+      {restock.length > 0 && (
+        <LimitedSection
+          heading="買い足し候補"
+          items={restock}
+          initial={RESTOCK_INITIAL}
+          expanded={restockExpanded}
+          onExpand={onExpandRestock}
+          renderRow={(item) => row(item, item.purchase_interval_days)}
+        />
+      )}
+      {sections.length > 0 && (
+        <div className={restock.length > 0 ? "pt-6" : undefined}>
+          {sections.map((section, index) => (
+            <section
+              key={section.key}
+              aria-label={section.name ?? undefined}
+              className={
+                section.name === null && index > 0 ? "pt-3" : undefined
+              }
             >
-              {section.name}
-            </h3>
-          )}
-          <ul className="flex flex-col">{section.items.map(row)}</ul>
-        </section>
-      ))}
+              {section.name !== null && (
+                <h3
+                  className={`pb-1 text-sm font-bold text-muted wrap-break-word ${index === 0 ? "" : "pt-3"}`}
+                >
+                  {section.name}
+                </h3>
+              )}
+              <ul className="flex flex-col">
+                {section.items.map((item) => row(item))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
       {recent.length > 0 && (
-        <section
-          aria-labelledby={recentHeadingId}
-          className={sections.length > 0 ? "pt-6" : undefined}
-        >
-          <h3 id={recentHeadingId} className="pb-1 font-bold">
-            最近買ったもの
-          </h3>
-          <ul ref={recentList} className="flex flex-col">
-            {shownRecent.map(row)}
-          </ul>
-          {/* 利用者が案から選んだ：枠のボタンにせず、行と同じ高さ・横いっぱいの中央に「もっと見る（残りの件数）」と矢印を置き、一覧が続いていると分かる形にする */}
-          {shownRecent.length < recent.length && (
-            <button
-              type="button"
-              onClick={() => {
-                focusRevealed.current = true;
-                onExpandRecent();
-              }}
-              className="flex min-h-11 w-full items-center justify-center gap-0.5 rounded-lg text-sm text-muted press hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
-            >
-              <span>もっと見る（{recent.length - shownRecent.length}件）</span>
-              <Icon name="chevron" className="size-4" />
-            </button>
-          )}
-        </section>
+        <LimitedSection
+          heading="最近買ったもの"
+          items={recent}
+          initial={RECENT_PURCHASES_INITIAL}
+          expanded={recentExpanded}
+          onExpand={onExpandRecent}
+          renderRow={(item) => row(item)}
+          className={
+            restock.length > 0 || sections.length > 0 ? "pt-6" : undefined
+          }
+        />
       )}
     </>
+  );
+}
+
+type LimitedSectionProps = {
+  heading: string;
+  items: PackingListItem[];
+  // 「もっと見る（n件）」を押すまでに出す件数
+  initial: number;
+  expanded: boolean;
+  onExpand: () => void;
+  renderRow: (item: PackingListItem) => ReactNode;
+  className?: string;
+};
+
+// D-273・D-278：「いつもの」の中の、見出しと「もっと見る（n件）」のある一覧（買い足し候補・最近買ったもの）。たたむ操作は置かない
+function LimitedSection({
+  heading,
+  items,
+  initial,
+  expanded,
+  onExpand,
+  renderRow,
+  className,
+}: LimitedSectionProps) {
+  useInputModality();
+  const headingId = useId();
+  const list = useRef<HTMLUListElement>(null);
+  // キーボードで「もっと見る（n件）」を押したときは、押したボタンが消えるので、出てきた最初の行へカーソルを移す
+  const focusRevealed = useRef(false);
+  useEffect(() => {
+    if (!expanded || !focusRevealed.current) return;
+    focusRevealed.current = false;
+    focusNextAfterRemoval(
+      list.current?.children[initial]?.querySelector("button"),
+    );
+  }, [expanded, initial]);
+
+  const shown = expanded ? items : items.slice(0, initial);
+  return (
+    <section aria-labelledby={headingId} className={className}>
+      <h3 id={headingId} className="pb-1 font-bold">
+        {heading}
+      </h3>
+      <ul ref={list} className="flex flex-col">
+        {shown.map(renderRow)}
+      </ul>
+      {/* 利用者が案から選んだ：枠のボタンにせず、行と同じ高さ・横いっぱいの中央に「もっと見る（残りの件数）」と矢印を置き、一覧が続いていると分かる形にする */}
+      {shown.length < items.length && (
+        <button
+          type="button"
+          onClick={() => {
+            focusRevealed.current = true;
+            onExpand();
+          }}
+          className="flex min-h-11 w-full items-center justify-center gap-0.5 rounded-lg text-sm text-muted press hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+        >
+          <span>もっと見る（{items.length - shown.length}件）</span>
+          <Icon name="chevron" className="size-4" />
+        </button>
+      )}
+    </section>
   );
 }
 
 type UsualRowProps = {
   item: PackingListItem;
   lastChecked: string | null;
+  // D-278：買い足し候補の行だけ、前回の下に「約4日ごと」を出す
+  intervalDays: number | null;
   selected: boolean;
   onToggle: () => void;
   onOpenHistory: () => void;
@@ -1000,11 +1099,14 @@ type UsualRowProps = {
 function UsualRow({
   item,
   lastChecked: lastCheckedLabel,
+  intervalDays,
   selected,
   onToggle,
   onOpenHistory,
 }: UsualRowProps) {
   const added = !item.is_checked;
+  const intervalLabel =
+    intervalDays === null ? null : purchaseIntervalLabel(intervalDays);
   const content = (
     <>
       {added ? (
@@ -1048,12 +1150,13 @@ function UsualRow({
       {lastCheckedLabel && (
         <button
           type="button"
-          aria-label={`${item.name}の前回のチェック：${lastCheckedLabel}。チェックの履歴`}
+          aria-label={`${item.name}の前回のチェック：${lastCheckedLabel}。${intervalLabel ? `${intervalLabel}。` : ""}チェックの履歴`}
           aria-haspopup="dialog"
           onClick={onOpenHistory}
-          className="flex min-h-11 min-w-11 shrink-0 items-center justify-end rounded-lg px-2 text-xs whitespace-nowrap text-muted hover:text-foreground"
+          className="flex min-h-11 min-w-11 shrink-0 flex-col items-end justify-center rounded-lg px-2 text-xs whitespace-nowrap text-muted hover:text-foreground"
         >
           <span suppressHydrationWarning>{lastCheckedLabel}</span>
+          {intervalLabel && <span>{intervalLabel}</span>}
         </button>
       )}
     </li>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   checkHistoryDateLabel,
+  daysSinceChecked,
   lastChecked,
 } from "../src/features/lists/lastChecked.ts";
 
@@ -54,4 +55,11 @@ test("チェックの履歴の日付と曜日も日本時間で決める（D-89�
     checkHistoryDateLabel("2025-12-31T15:00:00Z"),
     "2026/01/01（木）",
   );
+});
+
+test("前回からの日数は日本時間の日付で数え、先の日付でも0にする（D-278）", () => {
+  assert.equal(daysSinceChecked("2026-12-17T15:30:00Z", "2026-12-18"), 0);
+  assert.equal(daysSinceChecked("2026-12-17T14:59:00Z", "2026-12-18"), 1);
+  assert.equal(daysSinceChecked("2026-11-30T03:00:00Z", "2027-01-01"), 32);
+  assert.equal(daysSinceChecked("2026-12-20T03:00:00Z", "2026-12-18"), 0);
 });
