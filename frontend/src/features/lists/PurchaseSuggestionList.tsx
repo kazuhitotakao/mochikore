@@ -15,7 +15,7 @@ type Props = {
 /**
  * D-277（利用者が案から選んだ）：買い物のリストの追加欄で、打っている名前に合うこのリストの項目を、入力欄の上に重ねて出す。
  * 押すと新しい項目を作らずに、その項目のチェックを外して今日のリストへ戻す。チェックが外れている項目は「追加済み」で押せない。
- * 同じ名前の項目は、グループの名前と前回のチェックで見分ける。
+ * 同じ名前の項目は、メモ（D-284）・グループの名前・前回のチェックで見分ける。
  * 足せたときは何も出さない（D-281、利用者の指示。続けて打つ邪魔をしない。手で打って足したときと同じ）。
  * 足せなかった理由だけ、ここに出す。入力中は画面下の通知がキーボードに隠れる（指の端末では下の帯も出さない）ので、
  * 見ている入力欄のすぐ上に出す（スマホとパソコンで同じ場所）。
@@ -59,6 +59,11 @@ export function PurchaseSuggestionList({
                   >
                     {suggestion.name}
                   </span>
+                  {suggestion.memo !== null && (
+                    <span className="line-clamp-1 text-xs text-muted">
+                      {suggestion.memo}
+                    </span>
+                  )}
                   {suggestion.groupName !== null && (
                     <span className="line-clamp-1 text-xs text-muted">
                       {suggestion.groupName}

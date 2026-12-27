@@ -123,7 +123,240 @@ test("チェックした項目がなければ、定番も最近買ったもの�
       restock: [],
       sections: [],
       recent: [],
+      addedIds: new Set(),
+      groupNames: new Map(),
     },
+  );
+});
+
+// D-284：同じ名前の項目の見分け方・まとめ方。at はチェックした日時
+const named = (id, name, memo, groupId, at, extra = {}) => ({
+  ...item(id, name, groupId, 2),
+  memo,
+  last_checked_at: at,
+  ...extra,
+});
+const rowsOf = (items) => items.map((row) => [row.name, row.memo]);
+
+test("名前が同じでメモが違う項目は別の行にして、グループの中で隣に並べる（D-284）", () => {
+  const usual = usualShopping(
+    [group(1, "食品")],
+    [
+      named(1, "卵", null, 1, day),
+      named(2, "牛乳", "低脂肪", 1, day),
+      named(3, "食パン", "6枚切り", 1, day),
+      named(4, "牛乳", "1リットル", 1, day),
+      // 片方だけメモがない項目も、別の行
+      named(5, "牛乳", null, 1, day),
+      named(6, "バター", null, 1, day),
+    ],
+    "2026-12-18",
+  );
+  assert.deepEqual(rowsOf(usual.sections[0].items), [
+    ["卵", null],
+    ["牛乳", "低脂肪"],
+    ["牛乳", "1リットル"],
+    ["牛乳", null],
+    ["食パン", "6枚切り"],
+    ["バター", null],
+  ]);
+});
+
+test("名前もメモも同じ・同じグループの項目は、最後にチェックした1行にまとめる（D-284）", () => {
+  const older = named(1, "牛乳", "1リットル", 1, before);
+  const newest = named(2, "牛乳", "1リットル", 1, day);
+  const usual = usualShopping(
+    [group(1, "食品")],
+    [older, named(3, "卵", null, 1, day), newest],
+    "2026-12-18",
+  );
+  // 位置は最初に出た所。出すのは最後にチェックした項目だけで、まとめた項目は変えない
+  assert.deepEqual(usual.sections[0].items, [
+    newest,
+    usual.sections[0].items[1],
+  ]);
+  assert.deepEqual(rowsOf(usual.sections[0].items), [
+    ["牛乳", "1リットル"],
+    ["卵", null],
+  ]);
+  assert.deepEqual([...usual.addedIds], []);
+});
+
+test("全角半角・大文字小文字・ひらがなカタカナ・前後の空白だけが違う名前とメモは、同じ項目にする（D-284）", () => {
+  const usual = usualShopping(
+    [],
+    [
+      named(1, "おしりふき", "Ｍサイズ", null, before),
+      named(2, "ｵｼﾘﾌｷ", "mサイズ ", null, day),
+      named(3, " オシリフキ", "MサイズX", null, day),
+    ],
+    "2026-12-18",
+  );
+  assert.deepEqual(
+    usual.sections[0].items.map((row) => row.id),
+    [2, 3],
+  );
+});
+
+test("一部だけ合う名前は別の項目で、隣にも寄せない（D-284）", () => {
+  const usual = usualShopping(
+    [],
+    [
+      named(1, "牛乳", null, null, day),
+      named(2, "卵", null, null, day),
+      named(3, "低脂肪牛乳", null, null, day),
+      named(4, "コーヒー牛乳", null, null, day),
+    ],
+    "2026-12-18",
+  );
+  assert.deepEqual(
+    usual.sections[0].items.map((row) => row.name),
+    ["牛乳", "卵", "低脂肪牛乳", "コーヒー牛乳"],
+  );
+});
+
+test("グループが違う同じ項目は、それぞれのグループの下に出し、またいで寄せない（D-284）", () => {
+  const usual = usualShopping(
+    [group(1, "食品"), group(2, "保育園用品")],
+    [
+      named(1, "おむつ", "Mサイズ", 1, day),
+      named(2, "卵", null, 1, day),
+      named(3, "おむつ", "Mサイズ", 2, day),
+      named(4, "おむつ", "Mサイズ", null, day),
+    ],
+    "2026-12-18",
+  );
+  assert.deepEqual(
+    usual.sections.map((section) => [
+      section.name,
+      section.items.map((row) => row.id),
+    ]),
+    [
+      ["食品", [1, 2]],
+      ["保育園用品", [3]],
+      [null, [4]],
+    ],
+  );
+});
+
+test("定番と「最近買ったもの」に分かれる同じ項目は、まとめずにそれぞれに出す（D-284）", () => {
+  const usual = usualShopping(
+    [],
+    [named(1, "納豆", null, null, day), once(2, "納豆", before)],
+    "2026-12-18",
+  );
+  assert.deepEqual(
+    [
+      usual.sections[0].items.map((row) => row.id),
+      usual.recent.map((row) => row.id),
+    ],
+    [[1], [2]],
+  );
+});
+
+test("今日のリストに見分けのつかない同じ項目があれば「追加済み」にする。メモが違えばしない（D-284）", () => {
+  const usual = usualShopping(
+    [group(1, "食品")],
+    [
+      named(1, "食パン", "6枚切り", 1, before),
+      // 同じ項目が、今日のリストにある（チェックが外れている）
+      named(2, "食パン", "6枚切り", 1, day, { is_checked: false }),
+      named(3, "食パン", "8枚切り", 1, day),
+      named(4, "バター", null, 1, day),
+      // 足したばかりで、チェックしたことがない同じ項目（どの並びにも出ない）
+      { ...item(5, "バター", 1, 0, false) },
+      // グループが違う同じ名前は、今日のリストにあっても別の項目
+      named(6, "卵", null, 1, day),
+      { ...item(7, "卵", null, 0, false) },
+    ],
+    "2026-12-18",
+  );
+  assert.deepEqual(
+    usual.sections[0].items.map((row) => [row.id, usual.addedIds.has(row.id)]),
+    [
+      [2, true],
+      [3, false],
+      [4, true],
+      [6, false],
+    ],
+  );
+});
+
+test("「最近買ったもの」も同じ項目を1行にまとめ、同じ名前をグループが違っても隣に寄せる（D-284）", () => {
+  const at = (date) => `2026-12-${date}T01:00:00Z`;
+  const bought = (id, name, memo, groupId, date) => ({
+    ...once(id, name, at(date)),
+    memo,
+    group_id: groupId,
+  });
+  const usual = usualShopping(
+    [group(1, "日用品"), group(2, "保育園用品")],
+    [
+      bought(1, "ティッシュ", null, 1, 17),
+      bought(2, "電池", "単3", 1, 16),
+      bought(3, "おむつ", "Mサイズ", 2, 15),
+      bought(7, "おしりふき", null, 2, 14),
+      bought(4, "おむつ", "Mサイズ", null, 13),
+      bought(5, "電池", "単4", 1, 13),
+      // 同じ項目の古いほう：まとめて出さない
+      bought(6, "ティッシュ", null, 1, 12),
+    ],
+    "2026-12-18",
+  );
+  assert.deepEqual(
+    usual.recent.map((row) => row.id),
+    [1, 2, 5, 3, 4, 7],
+  );
+  // 名前もメモも同じでグループだけが違う行に、グループ名を添える（グループの外の項目には添えない）
+  assert.deepEqual([...usual.groupNames], [[3, "保育園用品"]]);
+});
+
+test("「最近買ったもの」は、まとめた後の新しい20件を出す（D-284）", () => {
+  const items = Array.from({ length: 25 }, (_, index) =>
+    once(
+      index + 1,
+      `品${index + 1}`,
+      `2026-12-17T01:${String(59 - index).padStart(2, "0")}:00Z`,
+    ),
+  );
+  // 新しい2件と同じ項目（古い）を足しても、件数は減らない
+  const usual = usualShopping(
+    [],
+    [once(101, "品1", before), once(102, "品2", before), ...items],
+    "2026-12-18",
+  );
+  assert.equal(usual.recent.length, RECENT_PURCHASES_MAX);
+  assert.deepEqual(
+    [usual.recent[0].id, usual.recent[1].id, usual.recent.at(-1).name],
+    [1, 2, "品20"],
+  );
+});
+
+test("選んだ後に、同じ項目がリストに足された・行の代表が替わった項目は、選んだままにしない（D-284）", async () => {
+  const { selectedUsualIds } =
+    await import("../src/features/saved-items/usualShopping.ts");
+  const milk = named(1, "牛乳", "1リットル", null, day);
+  const older = named(2, "牛乳", "1リットル", null, before);
+  const selections = [{ id: 1, lastCheckedAt: day, restock: false }];
+  const selected = (...items) =>
+    selectedUsualIds(usualShopping([], items, "2026-12-18"), selections);
+
+  assert.deepEqual(selected(milk, older), [1]);
+  // ほかのメンバーが、同じ項目を新しく足した
+  assert.deepEqual(selected(milk, older, item(3, "牛乳", null, 0, false)), [1]);
+  assert.deepEqual(
+    selected(milk, older, {
+      ...item(3, "牛乳", null, 0, false),
+      memo: "1リットル",
+    }),
+    [],
+  );
+  // まとめていたもう1つが、今日のリストへ戻された
+  assert.deepEqual(selected(milk, { ...older, is_checked: false }), []);
+  // まとめていたもう1つが買われて、行の代表が替わった
+  assert.deepEqual(
+    selected(milk, { ...older, last_checked_at: "2026-12-19T01:00:00Z" }),
+    [],
   );
 });
 

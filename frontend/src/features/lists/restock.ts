@@ -1,6 +1,6 @@
 import type { PackingListItem } from "@/types/api";
 import { daysSinceChecked } from "./lastChecked";
-import { purchaseKey } from "./purchaseSuggestions";
+import { sameLabelKey } from "./sameItems";
 
 // D-278：買い足し候補に出す件数と、「もっと見る（n件）」を押す前に出す件数（「最近買ったもの」D-273 と同じ）
 export const RESTOCK_MAX = 20;
@@ -27,8 +27,11 @@ export function isRestockTime(
 /**
  * D-278（利用者が案から選んだ）：買い足し候補。前回のチェックと普段の購入間隔から、そろそろ買う時期の項目を選ぶ。
  * 普段の間隔に対して日数がたった割合の大きい順（同じならリストの順）に、20件まで。
- * 同じ名前（D-277 と同じ比べ方。一部だけ合うものは別）の項目があるときは、最後に買った1つだけで決め、
- * どれかが今のリストにある（チェックが外れている）なら出さない。履歴は合算しない。
+ * 同じ商品（名前とメモが同じ。D-284 と同じ比べ方で、一部だけ合うものは別。グループは見ない）の項目があるときは、
+ * 最後に買った1つだけで決め、どれかが今のリストにある（チェックが外れている）なら出さない。履歴・購入間隔は合算しない。
+ * メモが違えば（片方だけメモがある場合も）別の商品として、それぞれで決める（D-284、利用者の指示。名前だけで比べると、
+ * 「おしりふき（自宅用）」を買ったばかりのときに「おしりふき（保育園用）」が出なくなる）。
+ * 候補にはグループの見出しがないので、グループだけが違う同じ商品は1件にまとめる。
  * 渡すのは、非表示（D-250）を除いた項目（リストの順）
  */
 export function restockCandidates(
@@ -52,23 +55,23 @@ export function restockCandidates(
   });
   if (due.length === 0) return [];
 
-  // 名前ごとの、最後に買った項目。今のリストにある名前は null
-  const latestByName = new Map<string, PackingListItem | null>();
+  // 商品（名前とメモ）ごとの、最後に買った項目。今のリストにある商品は null
+  const latestByProduct = new Map<string, PackingListItem | null>();
   for (const item of items) {
-    const key = purchaseKey(item.name);
-    const latest = latestByName.get(key);
+    const key = sameLabelKey(item);
+    const latest = latestByProduct.get(key);
     if (!item.is_checked) {
-      latestByName.set(key, null);
+      latestByProduct.set(key, null);
     } else if (
       latest === undefined ||
       (latest !== null && checkedTime(item) > checkedTime(latest))
     ) {
-      latestByName.set(key, item);
+      latestByProduct.set(key, item);
     }
   }
 
   return due
-    .filter(({ item }) => latestByName.get(purchaseKey(item.name)) === item)
+    .filter(({ item }) => latestByProduct.get(sameLabelKey(item)) === item)
     .sort((a, b) => b.ratio - a.ratio || a.index - b.index)
     .slice(0, RESTOCK_MAX)
     .map(({ item }) => item);

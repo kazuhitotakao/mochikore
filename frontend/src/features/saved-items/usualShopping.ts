@@ -1,4 +1,12 @@
 import { restockCandidates } from "@/features/lists/restock";
+import {
+  gatherSame,
+  mergeSameItems,
+  purchaseKey,
+  sameItemKey,
+  sameLabelKey,
+  sameNameKey,
+} from "@/features/lists/sameItems";
 import { isFailedCheck, savedCheckedAt } from "@/features/lists/savedChecks";
 import type { PackingListGroup, PackingListItem } from "@/types/api";
 
@@ -23,30 +31,42 @@ export type UsualShopping = {
   restock: PackingListItem[];
   sections: UsualSection[];
   recent: PackingListItem[];
+  // D-284：今日のリストに、見分けのつかない同じ項目（グループ・名前・メモが同じ）がある行のID。
+  // 「追加済み」として出し、選べない（同じものを2つ足さない）
+  addedIds: ReadonlySet<number>;
+  // D-284：グループの見出しのない「最近買ったもの」で、名前もメモも同じ行を見分けるために添えるグループ名
+  groupNames: ReadonlyMap<number, string>;
 };
 
 /**
  * D-273（利用者が案から選んだ）：「最近買ったもの」に並べる、1回だけチェックした項目（1つ前のチェックの日時がない）。
  * 前回のチェックが新しい順に20件まで。同じ日時ならリストの順のまま。2回目のチェックで1つ前の日時が入ると、
- * ここから外れて定番（usualSections）へ移る。渡す項目は usualSections と同じ（非表示を除く、D-250）
+ * ここから外れて定番（usualSections）へ移る。渡す項目は usualSections と同じ（非表示を除く、D-250）。
+ * D-284：見分けのつかない同じ項目は、最後にチェックした1行にまとめる。20件を選んだ後に、同じ名前（メモ・グループが
+ * 違うもの）を新しいほうの隣に寄せる。グループの見出しのない並びなので、グループが違っても寄せる
  */
 export function recentPurchases(items: PackingListItem[]): PackingListItem[] {
-  return items
+  const newestFirst = items
     .flatMap((item) =>
       item.last_checked_at !== null && item.previous_checked_at === null
         ? [{ item, at: Date.parse(item.last_checked_at) }]
         : [],
     )
     .sort((a, b) => b.at - a.at)
-    .slice(0, RECENT_PURCHASES_MAX)
     .map(({ item }) => item);
+  return gatherSame(
+    mergeSameItems(newestFirst).slice(0, RECENT_PURCHASES_MAX),
+    (item) => purchaseKey(item.name),
+  );
 }
 
 /**
  * D-270（利用者の指示）：「いつもの」に並べる、2回以上チェックした項目（1つ前のチェックの日時がある＝チェックの履歴が2件以上）。
  * リストと同じ順（名前付きグループの順、その中は項目の順、未分類は最後）にする。SC-07 の displayOrder と同じく、
  * 画面が持つ配列の順をそのまま使う。渡すのは非表示を除いた項目・グループ（D-250。非表示のグループの中も除く）。
- * 今チェックが外れている項目（今日のリストにある）も、「追加済み」として出すので残す
+ * 今チェックが外れている項目（今日のリストにある）も、「追加済み」として出すので残す。
+ * D-284：グループの中で、見分けのつかない同じ項目は最後にチェックした1行にまとめ、同じ名前（メモが違うもの）は
+ * 最初に出た位置の隣に寄せる。グループをまたいでは寄せない（グループの順を優先する）
  */
 export function usualSections(
   groups: PackingListGroup[],
@@ -69,13 +89,18 @@ export function usualSections(
       (item) => item.group_id === null || !groupIds.has(item.group_id),
     ),
   });
-  return sections.filter((section) => section.items.length > 0);
+  return sections
+    .filter((section) => section.items.length > 0)
+    .map((section) => ({
+      ...section,
+      items: gatherSame(mergeSameItems(section.items), sameNameKey),
+    }));
 }
 
 /**
  * D-270・D-273・D-278：「いつもの」のタブに出す、買い足し候補・定番・「最近買ったもの」。
- * 買い足し候補に出した項目は、同じものが2か所に並ばないよう、下の定番・「最近買ったもの」から除く。
- * 出す件数の上限（20件）を超えた候補は、今までどおり定番に残る
+ * 買い足し候補に出した項目は、同じものが2か所に並ばないよう、下の定番・「最近買ったもの」から除く
+ * （見分けのつかない同じ項目も除く、D-284）。出す件数の上限（20件）を超えた候補は、今までどおり定番に残る
  */
 export function usualShopping(
   groups: PackingListGroup[],
@@ -93,13 +118,46 @@ export function usualShopping(
     ),
   ];
   const restock = restockCandidates(inListOrder, todayKey);
-  const restockIds = new Set(restock.map((item) => item.id));
-  const rest = items.filter((item) => !restockIds.has(item.id));
+  const restockKeys = new Set(restock.map(sameItemKey));
+  const rest = items.filter((item) => !restockKeys.has(sameItemKey(item)));
+  const sections = usualSections(groups, rest);
+  const recent = recentPurchases(rest);
+  // 今日のリストにある項目。チェックの履歴がない（足したばかりの）項目も数える
+  const inList = new Set(
+    items.filter((item) => !item.is_checked).map(sameItemKey),
+  );
   return {
     restock,
-    sections: usualSections(groups, rest),
-    recent: recentPurchases(rest),
+    sections,
+    recent,
+    addedIds: new Set(
+      [...sections.flatMap((section) => section.items), ...recent]
+        .filter((item) => inList.has(sameItemKey(item)))
+        .map((item) => item.id),
+    ),
+    groupNames: groupNamesToTell(groups, recent),
   };
+}
+
+// 名前もメモも同じ行が並ぶとき（グループだけが違う）に、その行へ添えるグループ名。グループの外の項目には添えない
+function groupNamesToTell(
+  groups: PackingListGroup[],
+  rows: PackingListItem[],
+): Map<number, string> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const key = sameLabelKey(row);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const names = new Map(groups.map((group) => [group.id, group.name]));
+  const told = new Map<number, string>();
+  for (const row of rows) {
+    const name = row.group_id === null ? undefined : names.get(row.group_id);
+    if (name !== undefined && (counts.get(sameLabelKey(row)) ?? 0) > 1) {
+      told.set(row.id, name);
+    }
+  }
+  return told;
 }
 
 // 「いつもの」で選んだ項目。選んだ後に変わったかを比べるため、選んだときの状態も覚える
@@ -113,7 +171,8 @@ export type UsualSelection = {
 /**
  * D-270・D-278：選んだ項目のうち、今も追加してよいもののID（選んだ順）。開いている間にほかのメンバーが先に
  * リストへ戻した（「追加済み」）・買った（前回のチェックが新しくなった）・消した項目は外し、二重に買わないようにする。
- * 買い足し候補として選んだ項目は、候補でなくなったとき（同じ名前の項目が足された・買われた）も外す。
+ * 見分けのつかない同じ項目が足された・行の代表が替わったときも外す（D-284）。
+ * 買い足し候補として選んだ項目は、候補でなくなったとき（同じ商品＝名前とメモが同じ項目が足された・買われた）も外す。
  * 自分のチェックの保存で、端末の時刻が保存できた日時に替わっただけなら同じチェック（savedCheckedAt）。
  * 時間の幅では比べない（D-280。幅があると、その間のほかの人の購入を見落とす）
  */
@@ -125,7 +184,9 @@ export function selectedUsualIds(
   const rows = new Map(usualRows(usual).map((item) => [item.id, item]));
   return selections.flatMap(({ id, lastCheckedAt, restock }) => {
     const item = rows.get(id);
-    if (!item?.is_checked || (restock && !restockIds.has(id))) return [];
+    if (!item || usual.addedIds.has(id) || (restock && !restockIds.has(id))) {
+      return [];
+    }
     return isSameCheck(
       savedCheckedAt(id, item.last_checked_at),
       savedCheckedAt(id, lastCheckedAt),

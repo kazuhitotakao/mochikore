@@ -963,11 +963,12 @@ type UsualListProps = {
 // グループ名の小さな見出しで並べる（未分類は最後に、グループの間と同じすき間で分ける。線は引かない、利用者の指示）。
 // チェック済みの項目は行を押して選び、「追加」でチェックを外して戻す。今チェックが外れている項目は今日のリストに
 // あるので、「追加済み」として選べない形で出す（家族が先に戻したと分かるように）。
+// D-284：見分けのつかない同じ項目は1行にまとまって届く（usualShopping）。今日のリストに同じ項目があれば「追加済み」。
 // D-278（利用者の指示）：その上に「買い足し候補」。そろそろ買う時期の項目を、前回と普段の間隔を添えて出す。自動では選ばない。
 // D-273（利用者が案から選んだ）：下に「最近買ったもの」。1回だけチェックした項目を、前回のチェックが新しい順に並べる。
 // どちらも、はじめは5件で「もっと見る（n件）」で残り（20件まで）を出す。項目がなければ見出しも出さない
 function UsualList({
-  usual: { restock, sections, recent },
+  usual: { restock, sections, recent, addedIds, groupNames },
   restockExpanded,
   onExpandRestock,
   recentExpanded,
@@ -984,6 +985,8 @@ function UsualList({
     <UsualRow
       key={item.id}
       item={item}
+      added={addedIds.has(item.id)}
+      groupName={groupNames.get(item.id) ?? null}
       lastChecked={lastChecked(item.last_checked_at, today)}
       intervalDays={intervalDays}
       selected={selectedIds.includes(item.id)}
@@ -1107,6 +1110,10 @@ function LimitedSection({
 
 type UsualRowProps = {
   item: PackingListItem;
+  // 今日のリストにある（この項目か、見分けのつかない同じ項目のチェックが外れている、D-284）
+  added: boolean;
+  // D-284：名前もメモも同じ行を見分けるためのグループ名。見出しのない並びで、要るときだけ届く
+  groupName: string | null;
   lastChecked: string | null;
   // D-278：買い足し候補の行だけ、前回の下に「約4日ごと」を出す
   intervalDays: number | null;
@@ -1115,17 +1122,18 @@ type UsualRowProps = {
   onOpenHistory: () => void;
 };
 
-// D-270：「いつもの」の1行。選ぶ印・名前（メモがあれば下に1行）と、右端に前回のチェック。
+// D-270：「いつもの」の1行。選ぶ印・名前（メモがあれば下に1行。見分けに要るときはグループ名も）と、右端に前回のチェック。
 // 前回の日付は SC-07 の行と同じく押すとチェックの履歴を開く（押せる範囲は44px四方、D-249）。選ぶ操作とは分ける
 function UsualRow({
   item,
+  added,
+  groupName,
   lastChecked: lastCheckedLabel,
   intervalDays,
   selected,
   onToggle,
   onOpenHistory,
 }: UsualRowProps) {
-  const added = !item.is_checked;
   const intervalLabel =
     intervalDays === null ? null : purchaseIntervalLabel(intervalDays);
   const content = (
@@ -1142,6 +1150,9 @@ function UsualRow({
         </span>
         {item.memo !== null && (
           <span className="line-clamp-1 text-xs text-muted">{item.memo}</span>
+        )}
+        {groupName !== null && (
+          <span className="line-clamp-1 text-xs text-muted">{groupName}</span>
         )}
       </span>
       {added ? (
