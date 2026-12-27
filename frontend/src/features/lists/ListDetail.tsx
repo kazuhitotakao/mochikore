@@ -1085,6 +1085,7 @@ export function ListDetail({
             ).map(({ item, groupName, added }) => ({
               id: item.id,
               name: item.name,
+              memo: item.memo,
               groupName,
               lastChecked: lastChecked(item.last_checked_at, today),
               added,

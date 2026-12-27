@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  purchaseKey,
-  purchaseSuggestions,
-} from "../src/features/lists/purchaseSuggestions.ts";
+import "./resolveSource.mjs";
+
+const { purchaseSuggestions } =
+  await import("../src/features/lists/purchaseSuggestions.ts");
+const { purchaseKey } = await import("../src/features/lists/sameItems.ts");
 
 const group = (id, name) => ({
   id,
@@ -14,10 +15,14 @@ const group = (id, name) => ({
   is_hidden: false,
 });
 // checkedAt：最後にチェックした日時（null なら一度もチェックしていない）
-const item = (id, name, { groupId = null, checked = true, at } = {}) => ({
+const item = (
   id,
   name,
-  memo: null,
+  { groupId = null, checked = true, at, memo = null } = {},
+) => ({
+  id,
+  name,
+  memo,
   group_id: groupId,
   sort_order: id,
   is_checked: checked,
@@ -81,7 +86,8 @@ test("チェックが外れている項目は「追加済み」として、戻�
     [],
     [
       item(1, "牛乳", { checked: false, at: "2026-12-24T01:00:00Z" }),
-      item(2, "牛乳", { at: "2026-12-01T01:00:00Z" }),
+      // メモが違うので、別の項目
+      item(2, "牛乳", { at: "2026-12-01T01:00:00Z", memo: "低脂肪" }),
       item(3, "牛乳ゼリー"),
     ],
     "牛乳",
@@ -128,4 +134,127 @@ test("何も打っていない・空白だけのときは候補を出さない",
   const items = [item(1, "牛乳")];
   assert.deepEqual(purchaseSuggestions([], items, ""), []);
   assert.deepEqual(purchaseSuggestions([], items, " 　"), []);
+});
+
+// D-284：同じ名前の項目の見分け方・まとめ方
+test("名前もメモも同じ・同じグループの項目は、最後にチェックした1行にまとめる（D-284）", () => {
+  const rows = purchaseSuggestions(
+    [group(1, "食品")],
+    [
+      item(1, "牛乳", {
+        groupId: 1,
+        memo: "1リットル",
+        at: "2026-12-01T01:00:00Z",
+      }),
+      item(2, "牛乳", {
+        groupId: 1,
+        memo: "1リットル",
+        at: "2026-12-20T01:00:00Z",
+      }),
+      item(3, "牛乳", {
+        groupId: 1,
+        memo: "１リットル ",
+        at: "2026-12-10T01:00:00Z",
+      }),
+    ],
+    "牛乳",
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.item.id, row.added]),
+    [[2, false]],
+  );
+});
+
+test("メモが違う・片方だけメモがある・グループが違う項目は、別の行にする（D-284）", () => {
+  const rows = purchaseSuggestions(
+    [group(1, "食品"), group(2, "保育園用品")],
+    [
+      item(1, "牛乳", {
+        groupId: 1,
+        memo: "1リットル",
+        at: "2026-12-04T01:00:00Z",
+      }),
+      item(2, "牛乳", {
+        groupId: 1,
+        memo: "低脂肪",
+        at: "2026-12-03T01:00:00Z",
+      }),
+      item(3, "牛乳", { groupId: 1, at: "2026-12-02T01:00:00Z" }),
+      item(4, "牛乳", {
+        groupId: 2,
+        memo: "1リットル",
+        at: "2026-12-01T01:00:00Z",
+      }),
+    ],
+    "牛乳",
+  );
+  // 3件まで。新しい順
+  assert.deepEqual(
+    rows.map((row) => [row.item.memo, row.groupName]),
+    [
+      ["1リットル", "食品"],
+      ["低脂肪", "食品"],
+      [null, "食品"],
+    ],
+  );
+});
+
+test("まとめた項目のどれかが今日のリストにあれば「追加済み」にして、押せなくする（D-284）", () => {
+  const rows = purchaseSuggestions(
+    [],
+    [
+      item(1, "食パン", { memo: "6枚切り", at: "2026-12-20T01:00:00Z" }),
+      // 足したばかりで、まだチェックしたことがない同じ項目
+      item(2, "食パン", { memo: "6枚切り", checked: false }),
+      // メモが違う項目は、今日のリストにない
+      item(3, "食パン", { memo: "8枚切り", at: "2026-12-10T01:00:00Z" }),
+    ],
+    "食パン",
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.item.id, row.added]),
+    [
+      [3, false],
+      [1, true],
+    ],
+  );
+});
+
+test("一部だけ合う名前は、同じ項目としてまとめない（D-284）", () => {
+  const rows = purchaseSuggestions(
+    [],
+    [
+      item(1, "牛乳", { at: "2026-12-20T01:00:00Z" }),
+      item(2, "低脂肪牛乳", { at: "2026-12-21T01:00:00Z" }),
+      item(3, "コーヒー牛乳", { at: "2026-12-22T01:00:00Z" }),
+    ],
+    "牛乳",
+  );
+  assert.deepEqual(names(rows), ["牛乳", "コーヒー牛乳", "低脂肪牛乳"]);
+});
+
+test("同じ合い方の中で、同じ名前の項目を隣に寄せる（D-284）", () => {
+  const rows = purchaseSuggestions(
+    [],
+    [
+      item(1, "おしりふき シート", {
+        memo: "自宅用",
+        at: "2026-12-22T01:00:00Z",
+      }),
+      item(2, "おしりナップ", { at: "2026-12-21T01:00:00Z" }),
+      item(3, "おしりふき シート", {
+        memo: "保育園用",
+        at: "2026-12-20T01:00:00Z",
+      }),
+    ],
+    "おしり",
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.item.name, row.item.memo]),
+    [
+      ["おしりふき シート", "自宅用"],
+      ["おしりふき シート", "保育園用"],
+      ["おしりナップ", null],
+    ],
+  );
 });
