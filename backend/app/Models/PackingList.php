@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * D-260：削除は「元に戻す」ために一時削除（SoftDeletes）にし、次の日の0時の整理で完全に消す。
  * 一時削除したリストは、所有者を含めて誰にも見せない（DBの表を直接読むときも deleted_at を確かめる）。
  */
-#[Fillable(['title', 'description', 'category_id'])]
+#[Fillable(['title', 'description', 'category_id', 'is_recurring'])]
 class PackingList extends Model
 {
     /** @use HasFactory<PackingListFactory> */
@@ -62,6 +62,8 @@ class PackingList extends Model
             'moderated_at' => 'datetime',
             'invite_expires_at' => 'datetime',
             'grouping_revision' => 'integer',
+            // D-286：null（選んでいない）はそのまま残す。今の設定は isRecurring() で読む
+            'is_recurring' => 'boolean',
         ];
     }
 
@@ -199,6 +201,18 @@ class PackingList extends Model
             // 並べたリストは位置の順。MySQL は昇順で null を先に並べる
             ListSort::Custom => $query->orderBy('sort_order')->orderByDesc('updated_at')->orderByDesc('id'),
         };
+    }
+
+    /**
+     * D-286：くり返し使うリストか。チェックの履歴から「いつもの」・そろそろ必要な項目を出す（普段の間隔も計算する）。
+     * 利用者が選んでいなければ（列が null）、カテゴリーの初期設定（買い物だけオン）に従う。
+     * 列の is_recurring は選んだ値そのもの（null・true・false）なので、今の設定はこのメソッドで読む。
+     * 選んでいないリストではカテゴリーを読むので、一覧で呼ぶときは先に with('category') で読んでおく（N+1 にしない）。
+     * カテゴリーを変えた後は、load('category') で読み直してから呼ぶ。
+     */
+    public function isRecurring(): bool
+    {
+        return $this->is_recurring ?? $this->loadMissing('category')->category->isRecurringByDefault();
     }
 
     public function isOwnedBy(User $user): bool

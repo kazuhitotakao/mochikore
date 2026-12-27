@@ -1,3 +1,4 @@
+import type { ReuseWords } from "@/features/lists/recurring";
 import { restockCandidates } from "@/features/lists/restock";
 import {
   gatherSame,
@@ -15,10 +16,6 @@ import type {
   ReusedItem,
 } from "@/types/api";
 
-// D-270：「いつもの」のタブを出すカテゴリー。カテゴリーは11種類で固定（D-267）で、
-// id は登録の順で決まり環境ごとに同じとは限らないので、名前で見分ける
-export const SHOPPING_CATEGORY_NAME = "買い物";
-
 // D-273：「最近買ったもの」に出す件数と、「もっと見る（n件）」を押す前に出す件数
 export const RECENT_PURCHASES_MAX = 20;
 export const RECENT_PURCHASES_INITIAL = 5;
@@ -31,7 +28,8 @@ export type UsualSection = {
 };
 
 // 「いつもの」のタブに出すもの。上から、買い足し候補（そろそろ買う時期の項目、D-278）、定番（2回以上チェックした項目）、
-// 「最近買ったもの」（1回だけチェックした項目）
+// 「最近買ったもの」（1回だけチェックした項目）。くり返し使うリスト（D-286）ならどのカテゴリーでも出し、
+// 買い物以外では見出しを「そろそろやること」「最近チェックしたもの」にする（D-287、recurring.ts の reuseWords）
 export type UsualShopping = {
   restock: PackingListItem[];
   sections: UsualSection[];
@@ -292,12 +290,14 @@ export function splitReturned<Item extends PackingListItem>(
 
 /**
  * D-271・D-280：「戻す」の結果の知らせ。戻した項目と、見た後に買われていて戻さなかった項目を続けて書く。なければ空。
- * 文は利用者が決めた（通知の5秒で読めるよう短くする）。画面では「戻す」と言わず「追加しました」と書く（D-281。
+ * 文は利用者が決めた（通知の5秒で読めるよう短くする）。買い物以外のリストでは「購入済み」を「チェック済み」、
+ * 「商品」を「項目」と書く（D-287。言葉は reuseWords で渡す）。画面では「戻す」と言わず「追加しました」と書く（D-281。
  * 「戻しました」に「元に戻す」が並ぶと分かりにくいため）。件数は「元に戻す」が効く項目（戻した項目）だけを数える。
  * added は、一緒に足したお気に入り・保存したグループの項目の数（すべて購入済みとは言えないので、件数で書く）。
  * D-285：ほかのメンバーが非表示にしていて戻さなかった項目（hidden）は、最後に「牛乳は非表示です。」と続ける
  */
 export function reuseNotice(
+  words: ReuseWords,
   returned: { name: string }[],
   bought: { name: string }[],
   added = 0,
@@ -306,7 +306,7 @@ export function reuseNotice(
   if (hidden.length > 0) {
     const what = hidden.length === 1 ? hidden[0].name : `${hidden.length}件`;
     // 非表示の項目も選んでいたので、「すべて購入済み」とは書かない
-    return `${reuseNotice(returned, bought, added + hidden.length)}${what}は非表示です。`;
+    return `${reuseNotice(words, returned, bought, added + hidden.length)}${what}は非表示です。`;
   }
   if (bought.length === 0) {
     if (returned.length === 0) return "";
@@ -317,17 +317,15 @@ export function reuseNotice(
     return `${what}を追加しました。`;
   }
   if (bought.length === 1) {
-    const only = `${bought[0].name}は購入済みです。`;
+    const only = `${bought[0].name}は${words.done}`;
     return returned.length === 0
       ? only
       : `${returned.length}件を追加しました。${only}`;
   }
   if (returned.length > 0) {
-    return `${returned.length}件を追加しました。ほか${bought.length}件は購入済みです。`;
+    return `${returned.length}件を追加しました。ほか${bought.length}件は${words.done}`;
   }
-  return added > 0
-    ? `${bought.length}件は購入済みです。`
-    : "選んだ商品はすべて購入済みです。";
+  return added > 0 ? `${bought.length}件は${words.done}` : words.allDone;
 }
 
 // どちらも API が返した日時（savedCheckedAt を通した後）。同じ時刻かを、幅を持たせずに比べる

@@ -29,6 +29,9 @@ class StorePackingListTest extends ListApiTestCase
                 'title' => '週末の買い物',
                 'description' => '駅前のスーパー',
                 'category' => ['id' => $categoryId, 'name' => '買い物'],
+                // D-286：選んでいなければカテゴリーの初期設定（買い物だけオン）
+                'is_recurring' => true,
+                'is_recurring_chosen' => false,
                 // D-16：最初は非公開
                 'is_public' => false,
                 'moderated_at' => null,

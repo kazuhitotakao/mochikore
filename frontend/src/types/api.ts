@@ -28,6 +28,9 @@ export type Category = {
   id: number;
   name: string;
   example: string;
+  // D-286：このカテゴリーのリストは、選ばなくても「くり返し使うリスト」にするか（買い物だけ true）。
+  // 画面が先に新しくなり、API がまだ返していない間はない（undefined）
+  is_recurring_default?: boolean;
 };
 
 // リストの中に入れて返すカテゴリー
@@ -170,6 +173,11 @@ export type PackingList = {
   title: string;
   description: string | null;
   category: CategorySummary;
+  // D-286：くり返し使うリストか（選んでいなければ、カテゴリーの初期設定）。オンのリストだけ「いつもの」・候補・普段の間隔を出す。
+  // 画面が先に新しくなり、API がまだ返していない間はない（undefined。isRecurringList で読む）
+  is_recurring?: boolean;
+  // D-286：利用者が自分で選んだ設定か。false ならカテゴリーの初期設定に従っていて、カテゴリーを変えると一緒に変わる
+  is_recurring_chosen?: boolean;
   is_public: boolean;
   moderated_at: string | null;
   updated_at: string;
@@ -204,7 +212,7 @@ export type PackingListItem = {
   last_checked_at: string | null;
   // D-270：その1つ前にチェックを付けた日時（UTC）。2回目のチェックから入る（なければ null）。あれば「いつもの」（SC-08）に出す
   previous_checked_at: string | null;
-  // D-278：普段の購入間隔（何日ごとか。0.5日刻み）。買い物のリストで、購入日が3日以上あり規則的な項目だけ。それ以外は null。
+  // D-278：普段の購入間隔（何日ごとか。0.5日刻み）。くり返し使うリスト（D-286）で、チェックした日が3日以上あり規則的な項目だけ。それ以外は null。
   // API-07 とチェックを変える API-11・37 だけが返し、ほかの応答にはない（undefined）
   purchase_interval_days?: number | null;
   // D-130：最後にチェックを付けた人（last_checked_at と組。外しても残る）。チェック済みの行に出す（D-266）。API-07 とチェックを変える API-11・37 だけが返し、

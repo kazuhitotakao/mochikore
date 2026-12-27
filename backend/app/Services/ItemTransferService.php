@@ -158,6 +158,8 @@ class ItemTransferService
                 }
                 // D-118：カテゴリーは元のリストと同じ。非公開で作る（D-16）。後から SC-06 で変えられる。
                 // 取り込みでもコピー元（source_list_id）は記録せず、よくコピーされている順（D-117）に数えない
+                // D-286：「くり返し使うリスト」の設定は写さず、選んでいない状態（カテゴリーの初期設定）で始める。
+                // 元の設定を引き継ぐのは、リスト全体の複製（API-50）だけ
                 $to = $user->packingLists()->create([
                     'title' => $newListTitle,
                     'category_id' => $from->category_id,

@@ -13,8 +13,16 @@ use Illuminate\Database\Eloquent\Model;
 class Category extends Model
 {
     /**
-     * 買い物のリストだけの機能（普段の購入間隔、D-278）を見分ける名前。カテゴリーは固定（D-267）で、id は登録の順で決まり
-     * 環境ごとに同じとは限らないので、名前で見分ける（画面の「いつもの」も同じ、D-270）。
+     * 「くり返し使うリスト」の初期設定がオンのカテゴリー（D-286）を見分ける名前。カテゴリーは固定（D-267）で、id は登録の順で決まり
+     * 環境ごとに同じとは限らないので、名前で見分ける（画面が言葉を「買い足し候補」などにするのも同じ名前、D-287）。
      */
     public const SHOPPING = '買い物';
+
+    /**
+     * D-286：このカテゴリーのリストは、利用者が選んでいなくても「くり返し使うリスト」にするか。買い物だけオン。
+     */
+    public function isRecurringByDefault(): bool
+    {
+        return $this->name === self::SHOPPING;
+    }
 }

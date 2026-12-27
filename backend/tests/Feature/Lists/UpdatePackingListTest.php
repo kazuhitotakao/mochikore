@@ -43,6 +43,9 @@ class UpdatePackingListTest extends ListApiTestCase
                 'title' => '週末の買い物',
                 'description' => "前文\n後文",
                 'category' => ['id' => $this->categoryId('買い物'), 'name' => '買い物'],
+                // D-286：選んでいないリストは、カテゴリーを買い物にするとオンになる
+                'is_recurring' => true,
+                'is_recurring_chosen' => false,
                 'is_public' => false,
                 'moderated_at' => null,
                 'updated_at' => $list->updated_at->toJSON(),

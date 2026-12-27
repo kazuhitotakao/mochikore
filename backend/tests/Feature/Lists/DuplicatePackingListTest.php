@@ -49,6 +49,7 @@ class DuplicatePackingListTest extends ListApiTestCase
         $response->assertExactJson(['data' => [
             'id' => $copy->id, 'title' => '冬の旅行', 'description' => "1行目\n2行目",
             'category' => ['id' => $source->category->id, 'name' => '旅行・お泊まり'],
+            'is_recurring' => false, 'is_recurring_chosen' => false,
             'is_public' => false, 'moderated_at' => null, 'updated_at' => $copy->updated_at->toJSON(),
         ]]);
         $this->assertSame($this->user->id, $copy->user_id);

@@ -2,14 +2,14 @@
 
 namespace App\Services;
 
-use App\Models\Category;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
 use App\Models\PackingListItemCheck;
 use Illuminate\Support\Collection;
 
 /**
- * D-278（利用者が案から選んだ）：買い物のリストの項目の、普段の購入間隔（何日ごとか）。
+ * D-278（利用者が案から選んだ）：項目の、普段の購入間隔（何日ごとか）。買い物以外のリストでは、チェックの間隔。
+ * D-286：計算するのは「くり返し使うリスト」（PackingList::isRecurring）だけ。オフのリストでは履歴も読まない。
  * チェックした日を購入日の目安とし、チェックの履歴（D-249・D-264）から読むたびに計算する。DB には保存しない
  * （押し間違いの取り消し・複製・移動でも食い違わず、計算方法を変えても作り直しがいらない）。
  */
@@ -25,7 +25,7 @@ class PurchaseIntervalService
     private const MAX_RATIO = 1.5;
 
     /**
-     * 項目のID → 普段の購入間隔（0.5日刻みの日数）。計算できない項目は入れない。買い物のリストでなければ空。
+     * 項目のID → 普段の購入間隔（0.5日刻みの日数）。計算できない項目は入れない。くり返し使うリストでなければ空（D-286）。
      * 項目の数にかかわらず、履歴は1回の問い合わせでまとめて読む。
      * 使うのはチェックの履歴の画面（API-91、CheckHistoryService::historyOf）と同じ記録で、
      * 最後のチェック（last_checked_at）が履歴になければ、それも1件として数える。
@@ -44,7 +44,7 @@ class PurchaseIntervalService
                 $days[$item->id] = [substr((string) $lastCheckedAt, 0, 10)];
             }
         }
-        if ($days === [] || $list->loadMissing('category')->category->name !== Category::SHOPPING) {
+        if ($days === [] || ! $list->isRecurring()) {
             return collect();
         }
 
