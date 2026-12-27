@@ -1,6 +1,7 @@
 import type { PackingListItem } from "@/types/api";
 import { daysSinceChecked } from "./lastChecked";
 import { sameLabelKey } from "./sameItems";
+import { isOnList } from "./shownContents";
 
 // D-278：買い足し候補に出す件数と、「もっと見る（n件）」を押す前に出す件数（「最近買ったもの」D-273 と同じ）
 export const RESTOCK_MAX = 20;
@@ -28,11 +29,13 @@ export function isRestockTime(
  * D-278（利用者が案から選んだ）：買い足し候補。前回のチェックと普段の購入間隔から、そろそろ買う時期の項目を選ぶ。
  * 普段の間隔に対して日数がたった割合の大きい順（同じならリストの順）に、20件まで。
  * 同じ商品（名前とメモが同じ。D-284 と同じ比べ方で、一部だけ合うものは別。グループは見ない）の項目があるときは、
- * 最後に買った1つだけで決め、どれかが今のリストにある（チェックが外れている）なら出さない。履歴・購入間隔は合算しない。
+ * 最後に買った1つだけで決め、どれかが今のリストにある（見えていて、チェックが外れている）なら出さない。
+ * 履歴・購入間隔は合算しない。
  * メモが違えば（片方だけメモがある場合も）別の商品として、それぞれで決める（D-284、利用者の指示。名前だけで比べると、
  * 「おしりふき（自宅用）」を買ったばかりのときに「おしりふき（保育園用）」が出なくなる）。
  * 候補にはグループの見出しがないので、グループだけが違う同じ商品は1件にまとめる。
- * 渡すのは、非表示（D-250）を除いた項目（リストの順）
+ * 渡すのは、非表示のグループの中を除いた項目（リストの順）。項目だけを非表示にしたものは、今のリストにない項目として
+ * 候補に入れる（チェックが外れていても。D-285）
  */
 export function restockCandidates(
   items: PackingListItem[],
@@ -41,11 +44,7 @@ export function restockCandidates(
 ): PackingListItem[] {
   const due = items.flatMap((item, index) => {
     const interval = item.purchase_interval_days ?? null;
-    if (
-      !item.is_checked ||
-      item.last_checked_at === null ||
-      interval === null
-    ) {
+    if (isOnList(item) || item.last_checked_at === null || interval === null) {
       return [];
     }
     const days = daysSinceChecked(item.last_checked_at, todayKey);
@@ -60,7 +59,7 @@ export function restockCandidates(
   for (const item of items) {
     const key = sameLabelKey(item);
     const latest = latestByProduct.get(key);
-    if (!item.is_checked) {
+    if (isOnList(item)) {
       latestByProduct.set(key, null);
     } else if (
       latest === undefined ||

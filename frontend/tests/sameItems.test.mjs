@@ -11,6 +11,7 @@ const item = (id, name, memo = null, groupId = null, at = null) => ({
   memo,
   group_id: groupId,
   last_checked_at: at,
+  is_hidden: false,
 });
 
 test("同じ項目かは、グループ・名前・メモの全体で比べる（D-284）", () => {
@@ -90,4 +91,22 @@ test("同じ項目は最後にチェックした1つを、最初に出た位置�
   const tie = item(5, "牛乳", null, null, "2026-12-10T01:00:00Z");
   assert.deepEqual(mergeSameItems([newest, tie]), [newest]);
   assert.deepEqual(mergeSameItems([tie, newest]), [tie]);
+});
+
+test("見えている項目と非表示にした項目が同じなら、見えている項目を出す。どれも非表示なら最後にチェックした1つ（D-285）", () => {
+  const shown = item(1, "牛乳", null, null, "2026-12-01T01:00:00Z");
+  const hidden = {
+    ...item(2, "牛乳", null, null, "2026-12-10T01:00:00Z"),
+    is_hidden: true,
+  };
+  const olderHidden = {
+    ...item(3, "牛乳", null, null, "2026-12-05T01:00:00Z"),
+    is_hidden: true,
+  };
+  assert.deepEqual(mergeSameItems([shown, hidden]), [shown]);
+  assert.deepEqual(mergeSameItems([hidden, shown]), [shown]);
+  assert.deepEqual(mergeSameItems([olderHidden, hidden]), [hidden]);
+  // 見えている項目どうしは、最後にチェックした1つ
+  const newerShown = item(4, "牛乳", null, null, "2026-12-03T01:00:00Z");
+  assert.deepEqual(mergeSameItems([shown, hidden, newerShown]), [newerShown]);
 });

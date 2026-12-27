@@ -298,6 +298,16 @@ export type BulkAddResult = {
   // D-270：「いつもの」で戻す持ち物として送った item_ids のすべて（表示順）。送らなければ []。
   // チェックを外して戻した持ち物は is_checked が false。D-280：見た後に買われていて戻さなかった持ち物は true のまま
   unchecked_items: PackingListItem[];
+  // D-285：この通信で実際に戻した持ち物と、戻す前の状態。「元に戻す」は、この状態へ戻す。
+  // 画面より先に Laravel が新しくなるとは限らないので、届かないときも落とさない（戻した項目なしとして扱う）
+  reused_items?: ReusedItem[];
+};
+
+// API-34 で戻した持ち物の、戻す前の状態（D-285）
+export type ReusedItem = {
+  id: number;
+  was_checked: boolean;
+  was_hidden: boolean;
 };
 
 // API-74 貼り付けた文からまとめて追加した結果（D-161）。groups は新しく作ったグループだけ、items は足した順

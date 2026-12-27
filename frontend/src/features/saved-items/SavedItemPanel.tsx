@@ -22,6 +22,7 @@ import {
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { CheckHistoryDialog } from "@/features/lists/CheckHistoryDialog";
+import { HiddenMark } from "@/features/lists/HiddenMark";
 import { itemAdditionLimitMessage } from "@/features/lists/itemErrors";
 import { waitForItemSaves } from "@/features/lists/itemSaveQueue";
 import { lastChecked } from "@/features/lists/lastChecked";
@@ -43,6 +44,7 @@ import {
   RECENT_PURCHASES_INITIAL,
   seenCheckedAts,
   withoutFailedChecks,
+  hiddenSelections,
   selectedUsualIds,
   usualRows,
   type UsualSelection,
@@ -308,6 +310,7 @@ export function SavedItemPanel({
             {
               id: item.id,
               lastCheckedAt: item.last_checked_at,
+              hidden: item.is_hidden,
               restock: usual?.restock.includes(item) ?? false,
             },
           ],
@@ -387,9 +390,11 @@ export function SavedItemPanel({
             saved_group_ids: selectedGroupIds,
             // D-270：「いつもの」で選んだ項目は、新しく作らずにチェックを外して戻す
             // D-280：選んだときに見ていた前回のチェックも送る（その後に買われていた項目は、Laravel が戻さない）
+            // D-285：非表示にした項目として選んだものは、非表示も解除する
             ...(itemIds.length > 0 && {
               item_ids: itemIds,
               item_last_checked_ats: seenCheckedAts(usualSelections, itemIds),
+              unhide_item_ids: hiddenSelections(usualSelections, itemIds),
             }),
             base_revision: baseRevision,
           },
@@ -964,6 +969,8 @@ type UsualListProps = {
 // チェック済みの項目は行を押して選び、「追加」でチェックを外して戻す。今チェックが外れている項目は今日のリストに
 // あるので、「追加済み」として選べない形で出す（家族が先に戻したと分かるように）。
 // D-284：見分けのつかない同じ項目は1行にまとまって届く（usualShopping）。今日のリストに同じ項目があれば「追加済み」。
+// D-285（利用者の指示）：項目だけを非表示にしたものも並べ、名前の後ろに目に斜線の印を添える。選んで「追加」すると、
+// 非表示を解除して今日のリストへ戻す（チェック済みならチェックも外す）。
 // D-278（利用者の指示）：その上に「買い足し候補」。そろそろ買う時期の項目を、前回と普段の間隔を添えて出す。自動では選ばない。
 // D-273（利用者が案から選んだ）：下に「最近買ったもの」。1回だけチェックした項目を、前回のチェックが新しい順に並べる。
 // どちらも、はじめは5件で「もっと見る（n件）」で残り（20件まで）を出す。項目がなければ見出しも出さない
@@ -1123,6 +1130,7 @@ type UsualRowProps = {
 };
 
 // D-270：「いつもの」の1行。選ぶ印・名前（メモがあれば下に1行。見分けに要るときはグループ名も）と、右端に前回のチェック。
+// D-285：非表示にした項目は、名前の後ろに下の帯の「非表示」と同じ目に斜線の印を小さく出す（読み上げは「（非表示）」）。
 // 前回の日付は SC-07 の行と同じく押すとチェックの履歴を開く（押せる範囲は44px四方、D-249）。選ぶ操作とは分ける
 function UsualRow({
   item,
@@ -1147,6 +1155,7 @@ function UsualRow({
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={`wrap-break-word ${added ? "text-muted" : ""}`}>
           {item.name}
+          {item.is_hidden && <HiddenMark />}
         </span>
         {item.memo !== null && (
           <span className="line-clamp-1 text-xs text-muted">{item.memo}</span>

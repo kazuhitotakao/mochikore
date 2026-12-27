@@ -337,7 +337,9 @@ test("選んだ後に、同じ項目がリストに足された・行の代表�
     await import("../src/features/saved-items/usualShopping.ts");
   const milk = named(1, "牛乳", "1リットル", null, day);
   const older = named(2, "牛乳", "1リットル", null, before);
-  const selections = [{ id: 1, lastCheckedAt: day, restock: false }];
+  const selections = [
+    { id: 1, lastCheckedAt: day, hidden: false, restock: false },
+  ];
   const selected = (...items) =>
     selectedUsualIds(usualShopping([], items, "2026-12-18"), selections);
 
@@ -405,12 +407,16 @@ test("保存の前に選んだ項目は、端末の時刻ではなく保存で�
   assert.equal(savedCheckedAt(11, shown), shown);
 });
 
-test("戻した結果を、戻した項目と、買われていて戻さなかった項目に分ける（D-280）", () => {
+test("戻した結果を、戻した項目と、買われていて・非表示にされていて戻さなかった項目に分ける（D-280・D-285）", () => {
   const screen = [
     item(1, "牛乳", null, 2),
     item(2, "卵", null, 2),
     item(3, "食パン", null, 2),
     item(4, "米", null, 2),
+    { ...item(5, "小麦粉", null, 2, false), is_hidden: true },
+    item(6, "ラップ", null, 2),
+    item(7, "納豆", null, 2),
+    { ...item(8, "年賀はがき", null, 1), is_hidden: true },
   ];
   const saved = [
     // 戻した
@@ -419,17 +425,40 @@ test("戻した結果を、戻した項目と、買われていて戻さなか�
     { ...screen[1], last_checked_at: "2026-12-25T03:00:00Z" },
     // 家族が先に戻していた（画面でも、もう外れている）
     { ...screen[2], is_checked: false },
+    // 非表示を解除して戻した（チェックは元から外れている）
+    { ...screen[4], is_hidden: false },
+    // 見た後に家族が非表示にしていたので、Laravel が何も変えずに返した
+    { ...screen[5], is_hidden: true },
+    // 画面にはまだチェック済みと出ているが、家族が先に戻していた（Laravel は戻していない）
+    { ...screen[6], is_checked: false },
+    // 非表示と分かって選んだ項目が、見た後に買われていた（非表示のまま、チェック済みで返した）
+    { ...screen[7], last_checked_at: "2026-12-25T03:00:00Z" },
   ];
-  const { returned, bought } = splitReturned(
-    [screen[0], screen[1], { ...screen[2], is_checked: false }, screen[3]],
+  const { returned, bought, hidden } = splitReturned(
+    [
+      screen[0],
+      screen[1],
+      { ...screen[2], is_checked: false },
+      screen[3],
+      screen[4],
+      screen[5],
+      screen[6],
+      screen[7],
+    ],
     saved,
+    [
+      { id: 1, was_checked: true, was_hidden: false },
+      { id: 5, was_checked: false, was_hidden: true },
+    ],
   );
   assert.deepEqual(
-    [returned.map((row) => row.name), bought.map((row) => row.name)],
-    [["牛乳"], ["卵"]],
+    [returned, bought, hidden].map((rows) => rows.map((row) => row.name)),
+    [["牛乳", "小麦粉"], ["卵", "年賀はがき"], ["ラップ"]],
   );
   // 名前は、画面の行のもの（保存中の編集を含む）を返す
   assert.equal(returned[0], screen[0]);
+  // 戻した項目の答えが届かなければ、戻した項目なしとして扱う
+  assert.deepEqual(splitReturned(screen, saved, []).returned, []);
 });
 
 test("戻した結果の知らせは「追加しました」と書き、買われていた項目があるときに短い文で続ける（D-271・D-280・D-281）", () => {
@@ -464,6 +493,144 @@ test("戻した結果の知らせは「追加しました」と書き、買わ�
   // お気に入りなども一緒に足したときは、すべてとは言わない
   assert.equal(reuseNotice([], [milk, egg], 3), "2件は購入済みです。");
   assert.equal(reuseNotice([], [milk], 3), "牛乳は購入済みです。");
+});
+
+test("ほかのメンバーが非表示にしていて戻さなかった項目は、最後に続けて知らせる（D-285）", () => {
+  const milk = { name: "牛乳" };
+  const egg = { name: "卵" };
+  const rice = { name: "米" };
+  assert.equal(reuseNotice([], [], 0, [milk]), "牛乳は非表示です。");
+  assert.equal(reuseNotice([], [], 0, [milk, egg]), "2件は非表示です。");
+  assert.equal(
+    reuseNotice([egg], [], 0, [milk]),
+    "「卵」を追加しました。牛乳は非表示です。",
+  );
+  assert.equal(
+    reuseNotice([egg, rice], [milk], 0, [milk]),
+    "2件を追加しました。牛乳は購入済みです。牛乳は非表示です。",
+  );
+  // 非表示の項目も選んでいたので、「すべて購入済み」とは書かない
+  assert.equal(
+    reuseNotice([], [egg, rice], 0, [milk]),
+    "2件は購入済みです。牛乳は非表示です。",
+  );
+});
+
+// D-285：非表示にした項目の再利用
+const hiddenItem = (id, name, groupId, times, isChecked = true) => ({
+  ...item(id, name, groupId, times, isChecked),
+  is_hidden: true,
+});
+
+test("非表示のグループとその中の項目は除き、項目だけを非表示にしたものは残す（D-285）", async () => {
+  const { isOnList, reusableContents, shownContents } =
+    await import("../src/features/lists/shownContents.ts");
+  const groups = [
+    group(1, "食品"),
+    { ...group(2, "季節のもの"), is_hidden: true },
+  ];
+  const items = [
+    item(1, "牛乳", 1, 2),
+    hiddenItem(2, "小麦粉", 1, 2),
+    hiddenItem(3, "片栗粉", null, 0, false),
+    item(4, "カイロ", 2, 2),
+    hiddenItem(5, "日焼け止め", 2, 2),
+  ];
+  const reusable = reusableContents(groups, items);
+  assert.deepEqual(
+    [
+      reusable.groups.map((row) => row.name),
+      reusable.items.map((row) => row.name),
+    ],
+    [["食品"], ["牛乳", "小麦粉", "片栗粉"]],
+  );
+  // 一覧に見えている分（D-250）は今までどおり、項目だけの非表示も除く
+  assert.deepEqual(
+    shownContents(groups, items).items.map((row) => row.name),
+    ["牛乳"],
+  );
+  // 今日のリストにあるのは、見えていてチェックが外れている項目だけ
+  assert.deepEqual(
+    [
+      item(1, "牛乳", null, 2, false),
+      item(1, "牛乳", null, 2),
+      hiddenItem(1, "牛乳", null, 2, false),
+      hiddenItem(1, "牛乳", null, 2),
+    ].map(isOnList),
+    [true, false, false, false],
+  );
+});
+
+test("非表示にした項目も、定番・「最近買ったもの」に出す。チェックが外れていても「追加済み」にしない（D-285）", () => {
+  const usual = usualShopping(
+    [group(1, "食品")],
+    [
+      hiddenItem(1, "小麦粉", 1, 2),
+      hiddenItem(2, "片栗粉", 1, 2, false),
+      hiddenItem(3, "カード", null, 1, false),
+      // 一度もチェックしていない項目は、非表示でも出さない
+      hiddenItem(4, "新しい品", null, 0, false),
+      item(5, "牛乳", 1, 2, false),
+    ],
+    "2026-12-18",
+  );
+  assert.deepEqual(
+    usual.sections.map((section) => section.items.map((row) => row.name)),
+    [["小麦粉", "片栗粉", "牛乳"]],
+  );
+  assert.deepEqual(
+    usual.recent.map((row) => row.name),
+    ["カード"],
+  );
+  assert.deepEqual([...usual.addedIds], [5]);
+});
+
+test("見えている項目と非表示にした項目が同じなら、見えている項目を出す（D-285）", () => {
+  const shown = named(1, "牛乳", "1リットル", null, before);
+  const hidden = named(2, "牛乳", "1リットル", null, day, { is_hidden: true });
+  const rows = (...items) => {
+    const usual = usualShopping([], items, "2026-12-18");
+    return usual.sections[0].items.map((row) => [
+      row.id,
+      usual.addedIds.has(row.id),
+    ]);
+  };
+  // 非表示のほうが新しくても、見えているほうを出す（選んで、非表示にした項目を戻さない）
+  assert.deepEqual(rows(shown, hidden), [[1, false]]);
+  assert.deepEqual(rows(hidden, shown), [[1, false]]);
+  // 見えているほうが今日のリストにあれば「追加済み」
+  assert.deepEqual(rows({ ...shown, is_checked: false }, hidden), [[1, true]]);
+  // 非表示のほうだけチェックが外れていても、今日のリストにはないので「追加済み」にしない
+  assert.deepEqual(rows(shown, { ...hidden, is_checked: false }), [[1, false]]);
+  // どちらも非表示なら、最後にチェックしたほう
+  assert.deepEqual(rows({ ...shown, is_hidden: true }, hidden), [[2, false]]);
+});
+
+test("選んだ後に、非表示にされた・非表示から戻された項目は、選んだままにしない（D-285）", async () => {
+  const { hiddenSelections, selectedUsualIds } =
+    await import("../src/features/saved-items/usualShopping.ts");
+  const milk = item(1, "牛乳", null, 2);
+  const flour = hiddenItem(2, "小麦粉", null, 2, false);
+  const selections = [
+    { id: 2, lastCheckedAt: day, hidden: true, restock: false },
+    { id: 1, lastCheckedAt: day, hidden: false, restock: false },
+  ];
+  const selected = (...items) =>
+    selectedUsualIds(usualShopping([], items, "2026-12-18"), selections);
+
+  assert.deepEqual(selected(milk, flour), [2, 1]);
+  // 選んだ後に、ほかのメンバーが牛乳を非表示にした（気づかずに戻さない）
+  assert.deepEqual(selected({ ...milk, is_hidden: true }, flour), [2]);
+  // 選んだ後に、ほかのメンバーが小麦粉を表示に戻した（今日のリストにあるので「追加済み」）
+  assert.deepEqual(selected(milk, { ...flour, is_hidden: false }), [1]);
+  // 表示に戻して買われていたときも外す
+  assert.deepEqual(
+    selected(milk, { ...flour, is_hidden: false, is_checked: true }),
+    [1],
+  );
+  // 非表示として選んだ項目だけを、非表示の解除として送る（送るIDの順）
+  assert.deepEqual(hiddenSelections(selections, [1, 2]), [2]);
+  assert.deepEqual(hiddenSelections(selections, [1]), []);
 });
 
 test("保存できなかったチェックの項目は、戻す対象から除く（D-280）", async () => {

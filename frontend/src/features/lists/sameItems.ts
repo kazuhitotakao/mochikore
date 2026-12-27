@@ -63,20 +63,33 @@ export function gatherSame<Row>(
 
 /**
  * 見分けのつかない同じ項目を、1行にまとめる。出すのは最後にチェックした項目（同じ日時なら先に並ぶほう）で、
- * 位置は最初に出た所。ほかの項目は画面に出さないだけで、何も変えない
+ * 位置は最初に出た所。ほかの項目は画面に出さないだけで、何も変えない。
+ * D-285：非表示にした項目と見えている項目が混ざるときは、見えている項目を出す（選んだときに、非表示にした項目を
+ * 意図せず戻さない）。どれも非表示なら、その中で最後にチェックした項目
  */
 export function mergeSameItems<
-  Item extends Described & { last_checked_at: string | null },
+  Item extends Described & {
+    last_checked_at: string | null;
+    is_hidden: boolean;
+  },
 >(items: readonly Item[]): Item[] {
   const merged = new Map<string, Item>();
   for (const item of items) {
     const key = sameItemKey(item);
     const shown = merged.get(key);
-    if (shown === undefined || checkedTime(item) > checkedTime(shown)) {
+    if (shown === undefined || isShownFirst(item, shown)) {
       merged.set(key, item);
     }
   }
   return [...merged.values()];
+}
+
+function isShownFirst(
+  item: { last_checked_at: string | null; is_hidden: boolean },
+  other: { last_checked_at: string | null; is_hidden: boolean },
+): boolean {
+  if (item.is_hidden !== other.is_hidden) return !item.is_hidden;
+  return checkedTime(item) > checkedTime(other);
 }
 
 function checkedTime(item: { last_checked_at: string | null }): number {

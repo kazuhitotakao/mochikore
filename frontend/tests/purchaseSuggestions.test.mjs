@@ -258,3 +258,47 @@ test("同じ合い方の中で、同じ名前の項目を隣に寄せる（D-284
     ],
   );
 });
+
+test("非表示にした項目は、チェックが外れていても「追加済み」にせず、戻せる候補として出す（D-285）", () => {
+  const rows = purchaseSuggestions(
+    [],
+    [
+      // 一度もチェックしていない非表示の項目も、名前が合えば出す
+      { ...item(1, "片栗粉", { checked: false }), is_hidden: true },
+      {
+        ...item(2, "片栗粉", { memo: "大袋", at: "2026-12-10T01:00:00Z" }),
+        is_hidden: true,
+      },
+      item(3, "片栗粉", { memo: "小袋", checked: false }),
+    ],
+    "片栗粉",
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.item.id, row.item.is_hidden, row.added]),
+    [
+      [2, true, false],
+      [1, true, false],
+      [3, false, true],
+    ],
+  );
+});
+
+test("見えている項目と非表示にした項目が同じなら、見えている項目を候補に出す（D-285）", () => {
+  const shown = item(1, "バター", { at: "2026-12-01T01:00:00Z" });
+  const hidden = {
+    ...item(2, "バター", { at: "2026-12-20T01:00:00Z" }),
+    is_hidden: true,
+  };
+  const rows = (...items) =>
+    purchaseSuggestions([], items, "バター").map((row) => [
+      row.item.id,
+      row.added,
+    ]);
+  assert.deepEqual(rows(shown, hidden), [[1, false]]);
+  // 見えているほうが今日のリストにあれば「追加済み」
+  assert.deepEqual(rows({ ...shown, is_checked: false }, hidden), [[1, true]]);
+  // 非表示のほうだけチェックが外れていても、今日のリストにはない
+  assert.deepEqual(rows(shown, { ...hidden, is_checked: false }), [[1, false]]);
+  // どちらも非表示なら、最後にチェックしたほう
+  assert.deepEqual(rows({ ...shown, is_hidden: true }, hidden), [[2, false]]);
+});
