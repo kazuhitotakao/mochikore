@@ -18,7 +18,7 @@ class BulkDeleteItemsController extends Controller
     {
         Gate::authorize('editContents', $list);
         $isPublic = $service->bulkDelete(
-            $request->user(), $list, $request->validated('item_ids'), $request->validated('group_ids'),
+            $list, $request->validated('item_ids'), $request->validated('group_ids'),
             $request->validated('checked_only', false),
         );
 

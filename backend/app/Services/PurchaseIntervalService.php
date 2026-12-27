@@ -30,7 +30,7 @@ class PurchaseIntervalService
      * 使うのはチェックの履歴の画面（API-91、CheckHistoryService::historyOf）と同じ記録で、
      * 最後のチェック（last_checked_at）が履歴になければ、それも1件として数える。
      *
-     * @param  iterable<PackingListItem>  $items  このリストの、見る人に見える項目（D-236）
+     * @param  iterable<PackingListItem>  $items  このリストの項目
      * @return Collection<int, float>
      */
     public function forItems(PackingList $list, iterable $items): Collection

@@ -31,7 +31,6 @@ const group = (id, name) => ({
   sort_order: id,
   check_mode: "normal",
   is_checked: false,
-  is_private: false,
   is_hidden: false,
 });
 const names = (items) => items.map((item) => item.name);

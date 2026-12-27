@@ -64,13 +64,12 @@ class ListTrashTest extends ListApiTestCase
         return array_column($this->actingAsUser($user)->getJson('/api/lists')->assertOk()->json('data'), null, 'id');
     }
 
-    private function privateGroup(User $user, string $name): PackingListGroup
+    /**
+     * メンバーが足したグループ。抜けた・外された後も、リストに残す（D-282）。
+     */
+    private function addedGroup(string $name): PackingListGroup
     {
-        $group = PackingListGroup::factory()->for($this->list)->make(['name' => $name, 'sort_order' => 5]);
-        $group->private_user_id = $user->id;
-        $group->save();
-
-        return $group;
+        return PackingListGroup::factory()->for($this->list)->create(['name' => $name, 'sort_order' => 5]);
     }
 
     // ---- API-92 削除したリストを戻す ----
@@ -224,7 +223,7 @@ class ListTrashTest extends ListApiTestCase
 
     // ---- API-93 抜けたリストに戻る ----
 
-    public function test_抜けたリストに戻ると、本人ごとの設定・自分だけのグループ・参加した順もそのまま戻る(): void
+    public function test_抜けたリストに戻ると、本人ごとの設定・参加した順もそのまま戻る(): void
     {
         $first = $this->addMember($this->stranger);
         $first->forceFill(['created_at' => now()->subDays(3)])->save();
@@ -232,8 +231,8 @@ class ListTrashTest extends ListApiTestCase
         $row->forceFill(['created_at' => now()->subDays(2)])->save();
         $later = User::factory()->create(['display_name' => 'あとから']);
         $this->addMember($later);
-        $secret = $this->privateGroup($this->member, 'じぶん用');
-        PackingListItem::factory()->for($this->list)->create(['name' => '目薬', 'group_id' => $secret->id]);
+        $added = $this->addedGroup('パパの物');
+        PackingListItem::factory()->for($this->list)->create(['name' => '目薬', 'group_id' => $added->id]);
         $own = PackingList::factory()->for($this->member)->create(['updated_at' => now()]);
         $this->actingAsUser($this->member)->putJson("/api/lists/{$this->list->id}/pin")->assertNoContent();
         $this->actingAsUser($this->member)->putJson("/api/lists/{$this->list->id}/hidden")->assertNoContent();
@@ -262,7 +261,7 @@ class ListTrashTest extends ListApiTestCase
         $this->assertTrue($entry['is_pinned']);
         $this->assertTrue($entry['is_hidden']);
         $this->actingAsUser($this->member)->getJson("/api/combined-views/{$view}")->assertJsonCount(2, 'data.lists');
-        $this->assertModelExists($secret);
+        $this->assertModelExists($added);
         $this->assertSame(['しらない人', 'たろう', 'あとから'], array_column(
             $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}/members")->json('data.members'),
             'display_name',
@@ -335,7 +334,7 @@ class ListTrashTest extends ListApiTestCase
     {
         $row = $this->addMember($this->member);
         $row->forceFill(['created_at' => now()->subWeek()])->save();
-        $secret = $this->privateGroup($this->member, 'じぶん用');
+        $added = $this->addedGroup('パパの物');
         $this->actingAsUser($this->member)->putJson("/api/lists/{$this->list->id}/pin")->assertNoContent();
         $this->actingAsUser($this->member)->putJson("/api/lists/{$this->list->id}/hidden")->assertNoContent();
         $token = $this->actingAsUser($this->owner)->postJson("/api/lists/{$this->list->id}/invite-link")
@@ -347,7 +346,8 @@ class ListTrashTest extends ListApiTestCase
         $entry = $this->index($this->member)[$this->list->id];
         $this->assertFalse($entry['is_pinned']);
         $this->assertFalse($entry['is_hidden']);
-        $this->assertModelMissing($secret);
+        // D-282：メンバーが足したグループ・項目は、いなくなった後もリストに残す
+        $this->assertModelExists($added);
         $this->assertSame(0, PackingListPin::where('user_id', $this->member->id)->count());
         $this->assertSame(0, PackingListHide::where('user_id', $this->member->id)->count());
         $joined = PackingListMember::withTrashed()->where('user_id', $this->member->id)->sole();
@@ -361,12 +361,13 @@ class ListTrashTest extends ListApiTestCase
     public function test_所有者が外したメンバーは、すぐ片付けて戻せない(): void
     {
         $row = $this->addMember($this->member);
-        $secret = $this->privateGroup($this->member, 'じぶん用');
+        $added = $this->addedGroup('パパの物');
 
         $this->actingAsUser($this->owner)->deleteJson("/api/lists/{$this->list->id}/members/{$row->id}")->assertNoContent();
 
         $this->assertModelMissing($row);
-        $this->assertModelMissing($secret);
+        // D-282：メンバーが足したグループ・項目は、いなくなった後もリストに残す
+        $this->assertModelExists($added);
         $this->actingAsUser($this->member)->postJson("/api/lists/{$this->list->id}/membership/restore")
             ->assertNotFound()->assertExactJson(self::NOT_FOUND);
     }
@@ -401,8 +402,8 @@ class ListTrashTest extends ListApiTestCase
     {
         $this->freezeSecond();
         $row = $this->addMember($this->member);
-        $secret = $this->privateGroup($this->member, 'じぶん用');
-        $secretItem = PackingListItem::factory()->for($this->list)->create(['name' => '目薬', 'group_id' => $secret->id]);
+        $added = $this->addedGroup('パパの物');
+        $addedItem = PackingListItem::factory()->for($this->list)->create(['name' => '目薬', 'group_id' => $added->id, 'edited_by' => $this->member->id]);
         $own = PackingList::factory()->for($this->member)->create();
         $view = $this->member->combinedViews()->create(['name' => 'まとめ']);
         $view->lists()->sync([$this->list->id => ['sort_order' => 0], $own->id => ['sort_order' => 1]]);
@@ -424,8 +425,9 @@ class ListTrashTest extends ListApiTestCase
         $this->assertModelMissing($oldItem);
         $this->assertSoftDeleted($recent);
         $this->assertModelMissing($row);
-        $this->assertModelMissing($secret);
-        $this->assertNull(PackingListItem::withTrashed()->find($secretItem->id));
+        // D-282：メンバーが足したグループ・項目は、いなくなった後もリストに残す
+        $this->assertModelExists($added);
+        $this->assertModelExists($addedItem);
         $this->assertSame([$own->id], $view->lists()->pluck('packing_lists.id')->all());
         $this->assertSame(0, PackingListPin::count());
         $this->assertSame(0, PackingListHide::count());

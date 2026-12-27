@@ -106,7 +106,7 @@ import { ShowCheckedToggle } from "@/features/lists/ShowCheckedToggle";
 import { listPagePath } from "@/features/combined-views/returnPath";
 import { useRemoteListSync } from "@/features/lists/useRemoteListSync";
 import type { RealtimeConfig } from "@/lib/realtime/types";
-import { MAX_GROUPS, PRIVATE_MOVE_MESSAGE } from "./validation";
+import { MAX_GROUPS } from "./validation";
 import { forgetSavedCandidates } from "@/features/saved-items/savedCandidates";
 import {
   ITEM_LIMIT_MESSAGE,
@@ -322,16 +322,8 @@ export function GroupingEditor({
   // F-35・D-119：共同編集のリスト（自分がメンバー、またはメンバーがいる）では、ほかのメンバーの変更を
   // 下書きを残したまま取り込む。保存が競合したときも、破棄せずに取り込む
   const collaborative = !state.is_owner || state.member_count > 0;
-  // D-236：グループの数の上限は、みんなで共有と自分だけで別々に数える（自分だけは本人の分だけ）。
-  // D-282：新しく自分だけにはできないので、足せるかはみんなで共有の数だけで決まる
-  const sharedFull =
-    draft.groups.filter((group) => !group.isPrivate).length >= MAX_GROUPS;
-  const groupsFull = sharedFull;
-  // D-282：保存済みで自分だけのグループ。このグループだけ「共有の設定」を出し、みんなで共有に戻せる
-  // （下書きで戻した後も、保存する前なら自分だけへ選び直せる）
-  const savedPrivateIds = new Set(
-    state.groups.filter((group) => group.is_private).map((group) => group.id),
-  );
+  // D-57：グループの数の上限（20個）に達しているか
+  const groupsFull = draft.groups.length >= MAX_GROUPS;
   // 保存が競合して、最新を取り込むのを待っているか（取り込めたら案内を出す）
   const mergeAfterConflict = useRef(false);
   const [mergedNotice, setMergedNotice] = useState(false);
@@ -717,48 +709,14 @@ export function GroupingEditor({
     }
   }
 
-  // D-282：みんなで共有の項目（保存済みで、自分だけのグループに入っていない項目）が、自分だけのグループに入っている分。
-  // この画面で足した項目は数えない（足した本人の項目なので、自分だけのグループへ入れられる）
-  function sharedItemsInPrivate(target: Draft): Set<number> {
-    const privateKeys = new Set(
-      target.groups
-        .filter((group) => group.isPrivate)
-        .map((group) => group.key),
-    );
-    return new Set(
-      state.items
-        .filter((item) => {
-          const key = target.assignment[item.id];
-          return (
-            key != null &&
-            privateKeys.has(key) &&
-            !(item.group_id !== null && savedPrivateIds.has(item.group_id))
-          );
-        })
-        .map((item) => item.id),
-    );
-  }
-
-  // D-113：下書きを変える操作（移動・並べ替え・追加・名前の変更・削除）はすべてここを通し、変える前の下書きを積む。
-  // 変えなかったときは false を返す
-  function changeDraft(next: Draft): boolean {
-    if (sameDraft(next, draft)) return false;
-    // D-282：みんなで共有の項目は、自分だけのグループへ移せない（ほかのメンバーの項目が見えなくなり、
-    // 抜ける・外す・退会で消えるため）。Laravel（API-30）も断るが、保存のときではなく置いたときに理由を出す。
-    // 取り込んだ最新との食い違いで前から入っていた分では止めず、新しく入れる分だけを断る
-    const already = sharedItemsInPrivate(draft);
-    if ([...sharedItemsInPrivate(next)].some((id) => !already.has(id))) {
-      setError(PRIVATE_MOVE_MESSAGE);
-      // 下の方で置いたときも、「←」の下に出した理由が見えるようにする
-      window.scrollTo(0, 0);
-      return false;
-    }
+  // D-113：下書きを変える操作（移動・並べ替え・追加・名前の変更・削除）はすべてここを通し、変える前の下書きを積む
+  function changeDraft(next: Draft) {
+    if (sameDraft(next, draft)) return;
     setError(null);
     setMergedNotice(false);
     setHistory((current) => ({ past: [...current.past, draft], future: [] }));
     setDraft(next);
     setHistoryNotice("");
-    return true;
   }
 
   // 押せなくなったボタンからカーソルが外れないよう、反対のボタンへ移す
@@ -890,7 +848,7 @@ export function GroupingEditor({
     const placed = found === "keep" ? shown : found;
     // 置く位置が今と同じ・欄の外なら何も変えない。選んだ項目は選んだまま残す（D-112）
     if (!placed) return;
-    if (!changeDraft(placed.draft)) return;
+    changeDraft(placed.draft);
     // D-112：選んだ項目を置いた後は印を外し、続けて別の項目を選べるようにする
     if (selectedIds.has(itemId)) setSelectedIds(new Set());
     if (placed.groupKey !== null && collapsedGroups.has(placed.groupKey)) {
@@ -960,7 +918,7 @@ export function GroupingEditor({
     const shown = shownIdsIn(key);
     const placed = placeItems(draft, ids, key, shown, shown.length);
     if (!placed) return;
-    if (!changeDraft(placed.draft)) return;
+    changeDraft(placed.draft);
     setSelectedIds(new Set());
     // 移し先の一覧から選んだとき・たたんだ丸へ置いたときは、移した持ち物（見えなければ丸）へカーソルを移す
     if (focus || (key !== null && collapsedGroups.has(key))) {
@@ -990,12 +948,12 @@ export function GroupingEditor({
     focusLater(undoButtonId);
   }
 
-  function addGroup(name: string, isPrivate: boolean) {
+  function addGroup(name: string) {
     newGroupCount.current += 1;
     const key = `new${newGroupCount.current}`;
     const withGroup: Draft = {
       ...draft,
-      groups: [...draft.groups, { key, id: null, name, isPrivate }],
+      groups: [...draft.groups, { key, id: null, name }],
     };
     // D-185：項目を「＋ グループを追加」へ動かして開いたときは、作ったグループへその項目を入れる（グループを作るのと同じ1回の変更）。
     // 名前を決めている間にほかのメンバーが消した項目は入れない
@@ -1063,12 +1021,12 @@ export function GroupingEditor({
     return null;
   }
 
-  // SC-09-5：名前と共有の設定（D-236）を下書きで変える
-  function editGroup(key: string, name: string, isPrivate: boolean) {
+  // SC-09-5：名前を下書きで変える
+  function editGroup(key: string, name: string) {
     changeDraft({
       ...draft,
       groups: draft.groups.map((group) =>
-        group.key === key ? { ...group, name, isPrivate } : group,
+        group.key === key ? { ...group, name } : group,
       ),
     });
     setNameDialog(null);
@@ -1209,12 +1167,11 @@ export function GroupingEditor({
           method: "PUT",
           body: {
             base_revision: state.grouping_revision,
-            groups: draft.groups.map(({ key, id, name, isPrivate }) => ({
+            groups: draft.groups.map(({ key, id, name }) => ({
               key,
               id,
               name,
               check_mode: "normal",
-              is_private: isPrivate,
             })),
             // D-186：消した項目は所属・順番に入れず、deleted_item_ids で送る
             assignments: liveItems.map((item) => ({
@@ -1276,12 +1233,9 @@ export function GroupingEditor({
     }
   }
 
-  // D-236：同名は、みんなで共有どうし・自分だけどうしで確かめる
-  const otherNames = (exceptKey: string | null, isPrivate: boolean) =>
+  const otherNames = (exceptKey: string | null) =>
     draft.groups
-      .filter(
-        (group) => group.key !== exceptKey && group.isPrivate === isPrivate,
-      )
+      .filter((group) => group.key !== exceptKey)
       .map((group) => group.name);
   const renaming =
     nameDialog?.mode === "rename"
@@ -1422,7 +1376,6 @@ export function GroupingEditor({
                   key={group.key}
                   dropKey={group.key}
                   name={group.name}
-                  isPrivate={group.isPrivate}
                   items={itemsIn(group.key)}
                   collapsed={collapsedGroups.has(group.key)}
                   onToggleCollapsed={() => toggleCollapsed(group.key)}
@@ -1594,23 +1547,20 @@ export function GroupingEditor({
           title="グループを追加"
           submitLabel="追加"
           initialName=""
-          // D-282：新しいグループはみんなで共有だけ（「共有の設定」は出さない）
-          otherNames={(isPrivate) => otherNames(null, isPrivate)}
+          otherNames={otherNames(null)}
           description={newGroupDescription(nameDialog.itemIds ?? [], itemById)}
           onSubmit={addGroup}
           onCancel={() => setNameDialog(null)}
         >
           {/* SC-09-11：押すと、名前を入力して確定したときと同じく丸を下書きに足す（D-102） */}
-          {(isPrivate) => (
-            <SavedGroupCandidates
-              candidates={currentCandidates}
-              takenNames={otherNames(null, isPrivate)}
-              full={sharedFull}
-              onPick={(name) => addGroup(name, isPrivate)}
-              onRemoved={removeCandidate}
-              onRetry={() => setCandidateLoadCount((count) => count + 1)}
-            />
-          )}
+          <SavedGroupCandidates
+            candidates={currentCandidates}
+            takenNames={otherNames(null)}
+            full={groupsFull}
+            onPick={addGroup}
+            onRemoved={removeCandidate}
+            onRetry={() => setCandidateLoadCount((count) => count + 1)}
+          />
         </GroupNameDialog>
       )}
       {/* SC-09-13・D-112：選んだ持ち物の移し先。全部が同じ所属のときだけ、そこを「今ここ」にする */}
@@ -1642,21 +1592,8 @@ export function GroupingEditor({
           title="グループを編集"
           submitLabel="変更"
           initialName={renaming.name}
-          // D-236・D-282：保存済みで自分だけのグループにだけ欄を出し、みんなで共有に戻せるようにする。
-          // みんなで共有のグループを、新しく自分だけにはできない。今の設定の側は上限に関係なく選べる
-          privacy={
-            renaming.id !== null && savedPrivateIds.has(renaming.id)
-              ? {
-                  initial: renaming.isPrivate,
-                  sharedFull: !renaming.isPrivate ? false : sharedFull,
-                  privateFull: false,
-                }
-              : undefined
-          }
-          otherNames={(isPrivate) => otherNames(renaming.key, isPrivate)}
-          onSubmit={(name, isPrivate) =>
-            editGroup(renaming.key, name, isPrivate)
-          }
+          otherNames={otherNames(renaming.key)}
+          onSubmit={(name) => editGroup(renaming.key, name)}
           onCancel={() => setNameDialog(null)}
         />
       )}
@@ -1694,8 +1631,6 @@ type GroupCircleProps = {
   // ドラッグで置いたときの移し先
   dropKey: string;
   name: string;
-  // D-236：「自分だけ」のグループには、名前の後ろに鍵の印を付ける（SC-07 の見出しと同じ）
-  isPrivate: boolean;
   items: PackingListItem[];
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -1724,7 +1659,6 @@ type GroupCircleProps = {
 function GroupCircle({
   dropKey,
   name,
-  isPrivate,
   items,
   collapsed,
   onToggleCollapsed,
@@ -1808,14 +1742,6 @@ function GroupCircle({
             className="text-left font-bold wrap-break-word disabled:opacity-50"
           >
             {name}
-            {/* D-236：名前の最後の文字に続けて置き、折り返しても名前から離さない */}
-            {isPrivate && (
-              <Icon
-                name="lock"
-                className="ml-1 inline-block size-4 -translate-y-px align-middle text-muted"
-              />
-            )}
-            {isPrivate && <span className="sr-only">（自分だけ）</span>}
             <span className="sr-only">（名前を変更）</span>
           </button>
           {/* 件数はSC-07の見出しと同じ控えめな14pxにし、名前と見分けやすくする（D-73、利用者の指示） */}

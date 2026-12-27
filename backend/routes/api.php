@@ -170,7 +170,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/lists/{list}/groups/order', ReorderGroupsController::class)->middleware(NotifyListChange::class);
         Route::patch('/groups/{group}/check', UpdateEmptyGroupCheckController::class)->middleware(NotifyListChange::class);
         Route::patch('/groups/{group}', UpdateGroupController::class)->middleware(NotifyListChange::class);
-        Route::post('/groups/{group}/repeat-items', RepeatGroupItemsController::class)->middleware(NotifyListChange::class);
+        // 何も変えないので、変わったという合図（NotifyListChange）は出さない
+        Route::post('/groups/{group}/repeat-items', RepeatGroupItemsController::class);
         // API-76・D-166：グループを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
         Route::post('/groups/{group}/convert-to-item', ConvertGroupToItemController::class)->middleware(NotifyListChange::class);
         // 削除済み（SoftDeletes）の持ち物は見つからず、404 になる

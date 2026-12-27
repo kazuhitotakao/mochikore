@@ -209,22 +209,6 @@ class PurchaseIntervalTest extends ListApiTestCase
         $this->assertEquals(['牛乳' => 4], $this->intervals($this->member));
     }
 
-    public function test_自分だけのグループの項目の間隔は、作った本人にだけ返す(): void
-    {
-        $this->list->members()->create(['user_id' => $this->member->id]);
-        $group = PackingListGroup::factory()->for($this->list)->make(['name' => '薬局', 'sort_order' => 0]);
-        $group->private_user_id = $this->member->id;
-        $group->save();
-        $times = ['2026-11-19 09:00', '2026-11-23 09:00', '2026-11-27 09:00'];
-        $this->bought('牛乳', $times);
-        $secret = $this->bought('目薬', $times, group: $group);
-
-        $this->assertEquals(['牛乳' => 4, '目薬' => 4], $this->intervals($this->member));
-        $this->assertEquals(['牛乳' => 4], $this->intervals($this->owner));
-        $this->actingAsUser($this->owner)->patchJson("/api/items/{$secret->id}", ['is_checked' => false])->assertNotFound();
-        $this->actingAsUser(User::factory()->create())->getJson("/api/lists/{$this->list->id}")->assertNotFound();
-    }
-
     public function test_履歴は項目の数にかかわらず1回で読む(): void
     {
         for ($number = 1; $number <= 12; $number++) {

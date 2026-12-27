@@ -372,21 +372,15 @@ class UsualShoppingTest extends ListApiTestCase
         $this->assertSame(1000, $this->itemAdditions($this->user));
     }
 
-    public function test_ほかのリスト・削除済み・存在しない・ほかの人の自分だけのグループの持ち物なら422で、何も変えない(): void
+    public function test_ほかのリスト・削除済み・存在しない持ち物なら422で、何も変えない(): void
     {
         $saved = SavedItem::factory()->for($this->user)->create(['category_id' => $this->categoryId('買い物')]);
         $otherList = PackingList::factory()->for($this->user)->create();
         $elsewhere = $this->checkedItem('ほかのリスト', 2, list: $otherList);
         $deleted = $this->checkedItem('削除済み', 2);
         $deleted->delete();
-        $member = User::factory()->create();
-        $this->list->members()->create(['user_id' => $member->id]);
-        $private = PackingListGroup::factory()->for($this->list)->make(['name' => '自分用', 'sort_order' => 1]);
-        $private->private_user_id = $member->id;
-        $private->save();
-        $hidden = $this->checkedItem('ほかの人の', 2, $private);
 
-        foreach ([$elsewhere->id, $deleted->id, 999999, $hidden->id] as $invalidId) {
+        foreach ([$elsewhere->id, $deleted->id, 999999] as $invalidId) {
             $response = $this->bulk(['saved_item_ids' => [$saved->id], 'item_ids' => [$this->milk->id, $invalidId], 'base_revision' => 3])
                 ->assertUnprocessable()
                 ->assertJsonPath('code', 'validation_error');
@@ -396,18 +390,6 @@ class UsualShoppingTest extends ListApiTestCase
         $this->assertTrue($this->milk->fresh()->is_checked);
         $this->assertSame(0, $this->list->items()->where('name', $saved->name)->count());
         $this->assertSame(3, $this->list->fresh()->grouping_revision);
-    }
-
-    public function test_ほかの人の自分だけのグループの持ち物も、本人なら戻せる(): void
-    {
-        $private = PackingListGroup::factory()->for($this->list)->make(['name' => '自分用', 'sort_order' => 1]);
-        $private->private_user_id = $this->user->id;
-        $private->save();
-        $mine = $this->checkedItem('自分の', 2, $private);
-
-        $this->bulk(['saved_item_ids' => [], 'item_ids' => [$mine->id], 'base_revision' => 3])->assertCreated();
-
-        $this->assertFalse($mine->fresh()->is_checked);
     }
 
     public function test_画面が見た後にほかのメンバーが買っていた持ち物は戻さず、ほかの持ち物は戻す(): void

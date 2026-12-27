@@ -100,8 +100,8 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
             'data' => [
                 'grouping_revision' => 4,
                 'groups' => [
-                    ['id' => $created[0]->id, 'name' => 'いつもの', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
-                    ['id' => $created[1]->id, 'name' => '洗面用具', 'sort_order' => 2, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
+                    ['id' => $created[0]->id, 'name' => 'いつもの', 'sort_order' => 1, 'check_mode' => 'normal', 'is_hidden' => false],
+                    ['id' => $created[1]->id, 'name' => '洗面用具', 'sort_order' => 2, 'check_mode' => 'normal', 'is_hidden' => false],
                 ],
                 'items' => [
                     $item(0, $created[0]->id, 5),

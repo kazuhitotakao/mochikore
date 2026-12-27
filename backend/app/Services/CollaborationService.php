@@ -20,10 +20,7 @@ use Illuminate\Support\Str;
  */
 class CollaborationService
 {
-    public function __construct(
-        private CombinedViewService $combinedViews,
-        private PrivateGroupService $privateGroups,
-    ) {}
+    public function __construct(private CombinedViewService $combinedViews) {}
 
     /**
      * API-56 招待リンクを作る。有効なリンクがあれば同じものを返し、期限も延ばさない。
@@ -103,7 +100,7 @@ class CollaborationService
             }
 
             // D-260：抜けて、まだ元に戻せる間に招待リンクから参加し直したときは、抜けた行を外したときと同じく片付けてから
-            // 新しく参加する（前の並び順・ピン留め・非表示・自分だけのグループを持ち越さない）
+            // 新しく参加する（前の並び順・ピン留め・非表示を持ち越さない）
             $left = PackingListMember::onlyTrashed()
                 ->where('packing_list_id', $list->id)
                 ->where('user_id', $account->id)
@@ -134,7 +131,7 @@ class CollaborationService
 
     /**
      * API-60 メンバーが自分で抜ける。D-260（利用者が選んだ）：「元に戻す」（API-93）のために行を一時削除するだけにし、
-     * 自分だけのグループ・まとめ表示・並び順・ピン留め・非表示は、次の日の0時の整理（purgeLeft）まで残す。
+     * まとめ表示・並び順・ピン留め・非表示は、次の日の0時の整理（purgeLeft）まで残す。
      * 抜けている間はメンバーとして数えず、リストも見せない。足した持ち物は残り、リストの更新日時も変えない。
      */
     public function leave(PackingListMember $member): void
@@ -214,12 +211,9 @@ class CollaborationService
      * メンバーでなくなった人の、そのリストについての本人だけのものを消す（API-59・62・整理）。親リストをロックしてから呼ぶ。
      * D-124：見られなくなったリストを、その人のまとめ表示からも外す。
      * D-170：その人の「自分で並べた順」の位置も消す（もう一度参加したら、新しく参加したリストとして一番上に出す）。
-     * D-236：その人の「自分だけ」のグループは、中の項目ごと消す（利用者が選んだ）。ほかのメンバーには見えていなかったので、
-     * リストの版・更新日時は変えない。
      */
     private function forget(PackingListMember $member): void
     {
-        $this->privateGroups->forgetMember($member->packing_list_id, $member->user_id);
         $this->combinedViews->forgetList($member->user_id, $member->packing_list_id);
         PackingListSortOrder::where('user_id', $member->user_id)
             ->where('packing_list_id', $member->packing_list_id)

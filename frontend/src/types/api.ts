@@ -183,9 +183,6 @@ export type PackingListGroup = {
   name: string;
   sort_order: number;
   check_mode: GroupCheckMode;
-  // D-236：共同編集のリストの「自分だけ」のグループ。ほかのメンバーには、グループも中の項目も返さない。
-  // 公開・限定公開の内容には入れないので、公開の画面の型にはない
-  is_private: boolean;
   // D-250：非表示にしたグループ。中の項目もまとめて隠れる。共同編集のメンバーにも同じに隠れ、
   // 公開・限定公開の内容には入れないので、公開の画面の型にはない
   is_hidden: boolean;
@@ -246,7 +243,7 @@ export type PublicPackingListDetail = PublicPackingListSummary &
     PublicReactionCounts &
       PublicListTags & { is_liked: boolean; is_owner: boolean }
   > & {
-    groups: Omit<PackingListGroup, "is_private" | "is_hidden">[];
+    groups: Omit<PackingListGroup, "is_hidden">[];
     items: Omit<
       PackingListItem,
       | "is_checked"
@@ -282,8 +279,6 @@ export type GroupingState = {
   // F-35・D-119：共同編集のリストか（所有者でない・メンバーがいる）を見分ける。API-05・07 と同じ項目
   is_owner: boolean;
   member_count: number;
-  // D-236：「自分だけ」を新しく選べるか（メンバーがいる・招待リンクがある）。所有者の招待中も含める
-  is_collaborative: boolean;
   category: CategorySummary;
   groups: PackingListGroup[];
   items: PackingListItem[];

@@ -41,7 +41,7 @@ class StoreBulkItemsRequest extends FormRequest
             'saved_group_ids' => ['bail', 'sometimes', 'array', 'list'],
             'saved_group_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
             // D-270：「いつもの」で選んだ、このリストの持ち物の ID（チェックを外して戻す）。省略・null は []。
-            // このリストの持ち物か（この人に見えるか）は、親リストをロックした後に確かめる
+            // このリストの持ち物かは、親リストをロックした後に確かめる
             'item_ids' => ['bail', 'sometimes', 'nullable', 'array', 'list', 'max:'.PackingListItem::MAX_PER_LIST],
             'item_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
             // D-280：画面が見ていた、戻す項目の前回のチェックの日時（item_ids と同じ順・同じ数。API が返した UTC の文字のまま）。

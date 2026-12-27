@@ -8,9 +8,6 @@ export const MAX_GROUPS = 20;
 export const GROUP_NAME_MAX_LENGTH = 100;
 // D-57：グループ名に使えない予約名
 export const RESERVED_GROUP_NAME = "未分類";
-// D-282：みんなで共有の項目を自分だけのグループへ移そうとしたとき。Laravel（API-19・30）が断るときの文と同じ
-export const PRIVATE_MOVE_MESSAGE =
-  "みんなで共有の項目は、「自分だけ」のグループへ移せません。";
 
 /**
  * V-14：前後の空白を削った後で1〜100文字（D-143）、途中の改行・タブはだめ。予約名と、同じリストの中の同名もだめ。
