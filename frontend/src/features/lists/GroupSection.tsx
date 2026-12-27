@@ -50,11 +50,10 @@ type Props = {
   // D-109：見出しの名前を押して変える。同じリストのほかのグループ名は、同名の確認（V-14）に使う
   otherGroupNames?: readonly string[];
   onRenamed?: (group: PackingListGroup) => void;
-  // D-236：「自分だけ」のグループ。名前の後ろに鍵の印を出し、同じメニュー・左スワイプでみんなで共有と切り替える。
-  // 新しく「自分だけ」にできるのは共同編集中のリストだけ（canMakePrivate）。共有に戻すのはいつでもできる
+  // D-236：「自分だけ」のグループ。名前の後ろに鍵の印を出し、同じメニュー・左スワイプでみんなで共有に戻せる。
+  // D-282：新しく「自分だけ」にはできない（ほかのメンバーの項目が見えなくなり、抜ける・外す・退会で消えるため）
   isPrivate?: boolean;
-  canMakePrivate?: boolean;
-  onTogglePrivate?: () => void;
+  onMakeShared?: () => void;
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
   // D-172：同じメニューの「グループを保存」。名前と中の項目を保存するダイアログ（SC-07-27）を開く
@@ -99,8 +98,7 @@ function SortableGroupSection({
   otherGroupNames = [],
   onRenamed = () => {},
   isPrivate = false,
-  canMakePrivate = false,
-  onTogglePrivate = () => {},
+  onMakeShared = () => {},
   onConvertToItem = () => {},
   onSaveAsFavorite = () => {},
   onHide,
@@ -223,7 +221,7 @@ function SortableGroupSection({
   // スワイプから開いたときは開き直さない
   function headingActions(backToMenu: () => void): RowMenuItem[] {
     return [
-      // D-236：押すとすぐ切り替える。言葉は押した後の状態を示す
+      // D-236：押すとすぐ切り替える。言葉は押した後の状態を示す。D-282：「自分だけにする」は出さない
       ...(isPrivate
         ? [
             {
@@ -235,24 +233,10 @@ function SortableGroupSection({
                 ariaLabel: `${title}をみんなで共有にする`,
                 tone: "deep",
               },
-              onSelect: onTogglePrivate,
+              onSelect: onMakeShared,
             } satisfies RowMenuItem,
           ]
-        : canMakePrivate
-          ? [
-              {
-                key: "privacy",
-                label: "自分だけにする",
-                icon: "lock",
-                swipe: {
-                  label: "自分だけ",
-                  ariaLabel: `${title}を自分だけにする`,
-                  tone: "deep",
-                },
-                onSelect: onTogglePrivate,
-              } satisfies RowMenuItem,
-            ]
-          : []),
+        : []),
       // D-236：「自分だけ」のグループは項目にできない（項目はグループの外へ出て、ほかのメンバーにも見えるため）
       ...(isPrivate
         ? []

@@ -205,25 +205,38 @@ class PrivateGroupTest extends ListApiTestCase
         $this->assertSharedUnchanged();
     }
 
-    public function test_見出しから自分だけにすると、ほかのメンバーには中の項目ごと見えなくなる(): void
+    public function test_見出しから新しく自分だけにはできず、今ある自分だけのグループはみんなで共有に戻せる(): void
     {
-        $this->actingAsUser($this->member)->patchJson("/api/groups/{$this->shared->id}", ['is_private' => true])->assertOk()
-            ->assertExactJson(['data' => [
-                'id' => $this->shared->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => true, 'is_hidden' => false,
-            ]]);
-        $this->assertSame($this->member->id, $this->shared->fresh()->private_user_id);
-        // ほかのメンバーから見える所が変わったので、みんなの版と更新日時を進める（D-24・D-59）
-        $this->assertSharedChanged();
-
-        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")
-            ->assertJsonPath('data.groups', [])
-            ->assertJsonPath('data.items.*.name', ['パン']);
-
-        // みんなで共有に戻すと、また見える
-        $this->actingAsUser($this->member)->patchJson("/api/groups/{$this->shared->id}", ['is_private' => false])->assertOk()
-            ->assertJsonPath('data.is_private', false);
+        // D-282：メンバーも所有者も、みんなで共有のグループを自分だけにできない
+        foreach ([$this->member, $this->owner] as $user) {
+            $this->actingAsUser($user)->patchJson("/api/groups/{$this->shared->id}", ['is_private' => true])->assertUnprocessable()
+                ->assertJsonPath('errors', ['is_private' => ['「自分だけ」は選べなくなりました。']]);
+        }
+        $this->assertNull($this->shared->fresh()->private_user_id);
+        $this->assertSharedUnchanged();
         $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")
             ->assertJsonPath('data.items.*.name', ['牛乳', 'パン']);
+
+        // 自分だけのままの送り直し・名前だけの変更は、今までどおり通す
+        $this->actingAsUser($this->member)->patchJson("/api/groups/{$this->secret->id}", ['is_private' => true])->assertOk()
+            ->assertJsonPath('data.is_private', true);
+        $this->actingAsUser($this->member)->patchJson("/api/groups/{$this->secret->id}", ['name' => 'ドラッグストア', 'is_private' => true])->assertOk()
+            ->assertJsonPath('data.is_private', true);
+        $this->assertSharedUnchanged();
+
+        // みんなで共有に戻すと、ほかのメンバーにも見える
+        $this->actingAsUser($this->member)->patchJson("/api/groups/{$this->secret->id}", ['is_private' => false])->assertOk()
+            ->assertExactJson(['data' => [
+                'id' => $this->secret->id, 'name' => 'ドラッグストア', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false,
+            ]]);
+        // ほかのメンバーから見える所が変わったので、みんなの版と更新日時を進める（D-24・D-59）
+        $this->assertSharedChanged();
+        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")
+            ->assertJsonPath('data.items.*.name', ['牛乳', '目薬', 'パン']);
+
+        // 戻した後は、もう自分だけにできない
+        $this->actingAsUser($this->member)->patchJson("/api/groups/{$this->secret->id}", ['is_private' => true])->assertUnprocessable()
+            ->assertJsonPath('errors', ['is_private' => ['「自分だけ」は選べなくなりました。']]);
     }
 
     public function test_自分だけのグループの中だけの変更は、みんなの版と更新日時を変えず本人の版だけを進める(): void
@@ -264,56 +277,106 @@ class PrivateGroupTest extends ListApiTestCase
         ])->assertConflict();
     }
 
-    public function test_グループ整理で自分だけのグループを作れ、名前はみんなで共有どうし・自分だけどうしで比べる(): void
+    public function test_グループ整理で新しく自分だけにはできず、名前はみんなで共有どうし・自分だけどうしで比べる(): void
     {
-        $body = fn (array $groups) => $this->groupingBody($this->member, $groups, [
+        $vitamin = $this->privateGroup($this->member, 'ビタミン', 2);
+        $assignments = [
             ['item_id' => $this->milk->id, 'group_key' => 'g1'],
             ['item_id' => $this->medicine->id, 'group_key' => 'g2'],
-            ['item_id' => $this->bread->id, 'group_key' => 'g3'],
-        ]);
+            ['item_id' => $this->bread->id, 'group_key' => null],
+        ];
         $groups = [
             ['key' => 'g1', 'id' => $this->shared->id, 'name' => 'スーパー', 'check_mode' => 'normal', 'is_private' => false],
             ['key' => 'g2', 'id' => $this->secret->id, 'name' => '薬局', 'check_mode' => 'normal', 'is_private' => true],
-            ['key' => 'g3', 'id' => null, 'name' => 'スーパー', 'check_mode' => 'normal', 'is_private' => true],
+            ['key' => 'g3', 'id' => $vitamin->id, 'name' => 'ビタミン', 'check_mode' => 'normal'],
         ];
+        $send = fn (array $groups, array $assignments) => $this->actingAsUser($this->member)
+            ->putJson("/api/lists/{$this->list->id}/grouping", $this->groupingBody($this->member, $groups, $assignments));
 
-        $response = $this->actingAsUser($this->member)->putJson("/api/lists/{$this->list->id}/grouping", $body($groups))->assertOk()
-            ->assertJsonPath('data.groups.*.name', ['スーパー', '薬局', 'スーパー'])
-            ->assertJsonPath('data.groups.*.is_private', [false, true, true]);
-        $created = PackingListGroup::find($response->json('data.group_key_map.g3'));
-        $this->assertSame($this->member->id, $created->private_user_id);
-        // パンを自分だけのグループへ移したので、ほかのメンバーから見える所が変わった
+        // D-282：新しいグループも、今あるみんなで共有のグループも、自分だけにできない
+        $send([...$groups, ['key' => 'g4', 'id' => null, 'name' => '新しい', 'check_mode' => 'normal', 'is_private' => true]], $assignments)
+            ->assertUnprocessable()->assertJsonPath('errors', ['groups.3.is_private' => ['「自分だけ」は選べなくなりました。']]);
+        $send([['is_private' => true] + $groups[0], $groups[1], $groups[2]], $assignments)
+            ->assertUnprocessable()->assertJsonPath('errors', ['groups.0.is_private' => ['「自分だけ」は選べなくなりました。']]);
+        $this->assertSame(3, $this->list->groups()->count());
+        $this->assertNull($this->shared->fresh()->private_user_id);
+        $this->assertSharedUnchanged();
+
+        // 自分だけと同じ名前のみんなで共有のグループは作れる。今ある自分だけは、省いても自分だけのまま
+        $response = $send([...$groups, ['key' => 'g4', 'id' => null, 'name' => '薬局', 'check_mode' => 'normal']], $assignments)->assertOk()
+            ->assertJsonPath('data.groups.*.name', ['スーパー', '薬局', 'ビタミン', '薬局'])
+            ->assertJsonPath('data.groups.*.is_private', [false, true, true, false]);
+        $this->assertNull(PackingListGroup::find($response->json('data.group_key_map.g4'))->private_user_id);
         $this->assertSharedChanged();
-        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")->assertJsonPath('data.items.*.name', ['牛乳']);
 
         // 自分だけどうしの同じ名前は断る
-        $groups[1]['name'] = 'スーパー';
-        $groups[2]['id'] = $created->id;
-        $this->actingAsUser($this->member)->putJson("/api/lists/{$this->list->id}/grouping", $body($groups))->assertUnprocessable()
+        $groups[2]['name'] = '薬局';
+        $send($groups, $assignments)->assertUnprocessable()
             ->assertJsonPath('errors', ['groups.2.name' => ['同じ名前のグループがあります。']]);
     }
 
-    public function test_自分だけを新しく選べるのは共同編集中のリストだけで、終わった後もある分は残せる(): void
+    public function test_グループ整理でも、みんなで共有の項目は自分だけのグループへ移せない(): void
+    {
+        $vitamin = $this->privateGroup($this->member, 'ビタミン', 2);
+        $groups = [
+            ['key' => 'g1', 'id' => $this->shared->id, 'name' => 'スーパー', 'check_mode' => 'normal'],
+            ['key' => 'g2', 'id' => $this->secret->id, 'name' => '薬局', 'check_mode' => 'normal'],
+            ['key' => 'g3', 'id' => $vitamin->id, 'name' => 'ビタミン', 'check_mode' => 'normal'],
+        ];
+        $send = fn (array $assignments, array $extra = []) => $this->actingAsUser($this->member)
+            ->putJson("/api/lists/{$this->list->id}/grouping", $this->groupingBody($this->member, $groups, $assignments, $extra));
+
+        // D-282：グループの中の項目（牛乳）も、グループに入っていない項目（パン）も、自分だけのグループへは移せない
+        $send([
+            ['item_id' => $this->milk->id, 'group_key' => 'g2'],
+            ['item_id' => $this->medicine->id, 'group_key' => 'g2'],
+            ['item_id' => $this->bread->id, 'group_key' => null],
+        ])->assertUnprocessable()->assertJsonPath('errors', ['assignments.0.group_key' => ['みんなで共有の項目は、「自分だけ」のグループへ移せません。']]);
+        $send([
+            ['item_id' => $this->milk->id, 'group_key' => 'g1'],
+            ['item_id' => $this->medicine->id, 'group_key' => 'g2'],
+            ['item_id' => $this->bread->id, 'group_key' => 'g3'],
+        ])->assertUnprocessable()->assertJsonPath('errors', ['assignments.2.group_key' => ['みんなで共有の項目は、「自分だけ」のグループへ移せません。']]);
+        $this->assertSame($this->shared->id, $this->milk->fresh()->group_id);
+        $this->assertNull($this->bread->fresh()->group_id);
+        $this->assertSharedUnchanged();
+        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")->assertJsonPath('data.items.*.name', ['牛乳', 'パン']);
+
+        // 自分だけどうしの移動と、同じ保存で足す項目は今までどおり。本人の版だけを進める
+        $send([
+            ['item_id' => $this->milk->id, 'group_key' => 'g1'],
+            ['item_id' => $this->medicine->id, 'group_key' => 'g3'],
+            ['item_id' => $this->bread->id, 'group_key' => null],
+        ], [
+            'new_items' => [['key' => 'n1', 'name' => '湿布', 'group_key' => 'g2']],
+            'item_ids' => [$this->milk->id, 'n1', $this->medicine->id, $this->bread->id],
+        ])->assertOk();
+        $this->assertSame($vitamin->id, $this->medicine->fresh()->group_id);
+        $this->assertSame($this->secret->id, $this->list->items()->where('name', '湿布')->value('group_id'));
+        $this->assertSharedUnchanged();
+
+        // 自分だけからみんなで共有へは移せる
+        $send([
+            ['item_id' => $this->milk->id, 'group_key' => 'g1'],
+            ['item_id' => $this->medicine->id, 'group_key' => 'g1'],
+            ['item_id' => $this->bread->id, 'group_key' => null],
+            ['item_id' => $this->list->items()->where('name', '湿布')->value('id'), 'group_key' => 'g2'],
+        ])->assertOk();
+        $this->assertSame($this->shared->id, $this->medicine->fresh()->group_id);
+        $this->assertSharedChanged();
+    }
+
+    public function test_共同編集が終わった後も、今ある自分だけのグループは残せ、みんなで共有に戻せる(): void
     {
         $this->actingAsUser($this->owner)->deleteJson("/api/lists/{$this->list->id}/members/{$this->membership->id}")->assertNoContent();
         $mine = $this->privateGroup($this->owner, '自分用', 2);
 
-        $this->actingAsUser($this->owner)->patchJson("/api/groups/{$this->shared->id}", ['is_private' => true])->assertUnprocessable()
-            ->assertJsonPath('errors', ['is_private' => ['「自分だけ」は、共同編集中のリストで選べます。']]);
-        $this->assertNull($this->shared->fresh()->private_user_id);
-
+        // 今ある自分だけのグループは、is_private を省いても自分だけのまま。みんなで共有には戻せる
         $groups = [
             ['key' => 'g1', 'id' => $this->shared->id, 'name' => 'スーパー', 'check_mode' => 'normal'],
             ['key' => 'g2', 'id' => $mine->id, 'name' => '自分用', 'check_mode' => 'normal'],
-            ['key' => 'g3', 'id' => null, 'name' => '新しい', 'check_mode' => 'normal', 'is_private' => true],
         ];
         $assignments = [['item_id' => $this->milk->id, 'group_key' => 'g1'], ['item_id' => $this->bread->id, 'group_key' => null]];
-        $this->actingAsUser($this->owner)->putJson("/api/lists/{$this->list->id}/grouping", $this->groupingBody($this->owner, $groups, $assignments))
-            ->assertUnprocessable()
-            ->assertJsonPath('errors', ['groups.2.is_private' => ['「自分だけ」は、共同編集中のリストで選べます。']]);
-
-        // 今ある自分だけのグループは、is_private を省いても自分だけのまま。みんなで共有には戻せる
-        array_pop($groups);
         $this->actingAsUser($this->owner)->putJson("/api/lists/{$this->list->id}/grouping", $this->groupingBody($this->owner, $groups, $assignments))
             ->assertOk()->assertJsonPath('data.groups.*.is_private', [false, true]);
         $this->actingAsUser($this->owner)->patchJson("/api/groups/{$mine->id}", ['is_private' => false])->assertOk()
@@ -394,7 +457,7 @@ class PrivateGroupTest extends ListApiTestCase
         $this->assertSharedUnchanged();
     }
 
-    public function test_共有と自分だけの間で項目を動かせ、見えない項目は並べ替えに入れない(): void
+    public function test_自分だけからみんなで共有へは項目を動かせ、逆は動かせず、見えない項目は並べ替えに入れない(): void
     {
         // 所有者は見える項目だけで並べ替えられる
         $this->actingAsUser($this->owner)->patchJson("/api/lists/{$this->list->id}/items/order", [
@@ -403,21 +466,40 @@ class PrivateGroupTest extends ListApiTestCase
         $this->assertSame($this->secret->id, $this->medicine->fresh()->group_id);
         $this->assertSharedChanged();
 
-        // たろうがパンを自分だけのグループへ動かすと、ほかのメンバーからは見えなくなる
-        $this->actingAsUser($this->member)->patchJson("/api/lists/{$this->list->id}/items/order", [
-            'item_ids' => [$this->milk->id, $this->medicine->id, $this->bread->id],
-            'move' => ['item_id' => $this->bread->id, 'group_id' => $this->secret->id],
-        ])->assertNoContent();
-        $this->assertSame(6, $this->list->fresh()->grouping_revision);
-        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")->assertJsonPath('data.items.*.name', ['牛乳']);
+        // D-282：たろうは、グループに入っていない項目（パン）も、みんなで共有のグループの項目（牛乳）も、自分だけのグループへ動かせない
+        foreach ([$this->bread, $this->milk] as $item) {
+            $this->actingAsUser($this->member)->patchJson("/api/lists/{$this->list->id}/items/order", [
+                'item_ids' => [$this->bread->id, $this->milk->id, $this->medicine->id],
+                'move' => ['item_id' => $item->id, 'group_id' => $this->secret->id],
+            ])->assertUnprocessable()->assertJsonPath('errors', ['move' => ['みんなで共有の項目は、「自分だけ」のグループへ移せません。']]);
+        }
+        $this->assertNull($this->bread->fresh()->group_id);
+        $this->assertSame($this->shared->id, $this->milk->fresh()->group_id);
+        $this->assertSame(5, $this->list->fresh()->grouping_revision);
+        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")->assertJsonPath('data.items.*.name', ['パン', '牛乳']);
 
-        // 自分だけのグループの中だけの並べ替えは、本人の版だけを進める
+        // 自分だけのグループの中だけの並べ替え・自分だけどうしの移動は、本人の版だけを進める
+        $plaster = $this->item('湿布', 4, $this->secret);
+        $vitamin = $this->privateGroup($this->member, 'ビタミン', 2);
         $before = $this->revisionOf($this->member);
         $this->actingAsUser($this->member)->patchJson("/api/lists/{$this->list->id}/items/order", [
-            'item_ids' => [$this->milk->id, $this->bread->id, $this->medicine->id],
+            'item_ids' => [$this->bread->id, $this->milk->id, $plaster->id, $this->medicine->id],
+        ])->assertNoContent();
+        $this->actingAsUser($this->member)->patchJson("/api/lists/{$this->list->id}/items/order", [
+            'item_ids' => [$this->bread->id, $this->milk->id, $plaster->id, $this->medicine->id],
+            'move' => ['item_id' => $plaster->id, 'group_id' => $vitamin->id],
+        ])->assertNoContent();
+        $this->assertSame($vitamin->id, $plaster->fresh()->group_id);
+        $this->assertSame(5, $this->list->fresh()->grouping_revision);
+        $this->assertSame($before + 2, $this->revisionOf($this->member));
+
+        // 自分だけからみんなで共有へ動かすと、ほかのメンバーにも見える
+        $this->actingAsUser($this->member)->patchJson("/api/lists/{$this->list->id}/items/order", [
+            'item_ids' => [$this->bread->id, $this->milk->id, $this->medicine->id, $plaster->id],
+            'move' => ['item_id' => $this->medicine->id, 'group_id' => $this->shared->id],
         ])->assertNoContent();
         $this->assertSame(6, $this->list->fresh()->grouping_revision);
-        $this->assertSame($before + 1, $this->revisionOf($this->member));
+        $this->actingAsUser($this->owner)->getJson("/api/lists/{$this->list->id}")->assertJsonPath('data.items.*.name', ['パン', '牛乳', '目薬']);
     }
 
     public function test_チェックを全部外すのは、見える項目とグループだけ(): void

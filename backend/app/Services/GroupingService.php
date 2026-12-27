@@ -78,7 +78,8 @@ class GroupingService
             // 表示順（全体の sort_order ASC、id ASC）で読み、順番が変わったかを比べる
             $currentItems = $locked->items()->visibleTo($user)->orderBy('sort_order')->orderBy('id')->pluck('group_id', 'id');
             $this->ensureComplete($groups, $assignments, $itemOrder, $newItems, $deletedItemIds, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
-            $privacy = $this->privacyOf($user, $locked, $groups, $currentGroups);
+            $privacy = $this->privacyOf($user, $groups, $currentGroups);
+            $this->ensureNotMovedIntoPrivate($assignments, $privacy, $currentItems->all(), $currentGroups);
             // D-248・D-264：旧画面が送る repeat も normal で保存する（繰り返し利用の設定はもう使わないので、項目も変えない）
             $groups = array_map(fn (array $group) => [...$group, 'check_mode' => GroupCheckMode::Normal->value], $groups);
             // D-97・D-183：親リストをロックした後で数えるので、同時に送られても上限を超えない（C-05）。
@@ -281,26 +282,48 @@ class GroupingService
     }
 
     /**
+     * D-282：みんなで共有の項目（グループに入っていない項目も）は、「自分だけ」のグループへ移せない。ほかのメンバーの項目を
+     * 見えなくし、抜ける・外す・退会のときに一緒に消してしまうため。「自分だけ」どうしの移動と、同じ保存で足す項目（new_items）は今までどおり。
+     *
+     * @param  list<array{item_id: int, group_key: string|null}>  $assignments
+     * @param  array<string, int|null>  $privacy  groups の key → 保存後の「自分だけ」の持ち主
+     * @param  array<int, int|null>  $currentItems  項目のID → 今のグループのID
+     * @param  Collection<int, PackingListGroup>  $currentGroups  この人に見えるグループ
+     */
+    private function ensureNotMovedIntoPrivate(array $assignments, array $privacy, array $currentItems, Collection $currentGroups): void
+    {
+        $privateIds = $currentGroups->filter(fn (PackingListGroup $group) => $group->isPrivate())->modelKeys();
+        foreach ($assignments as $index => $assignment) {
+            if ($assignment['group_key'] !== null && $privacy[$assignment['group_key']] !== null
+                && ! in_array($currentItems[$assignment['item_id']], $privateIds, true)) {
+                throw ValidationException::withMessages([
+                    "assignments.{$index}.group_key" => [__('validation.private_group.move_in')],
+                ]);
+            }
+        }
+    }
+
+    /**
      * D-236：送られたグループごとに、保存後の「自分だけ」の持ち主（「みんなで共有」なら null）を決めて確かめる。
      * is_private を省いたときは、今のグループは今のまま、新しいグループは「みんなで共有」にする。
-     * 新しく「自分だけ」にするのは、共同編集中のリストだけ（利用者が選んだ）。共同編集が終わった後も、今ある「自分だけ」は残せる。
+     * D-282：新しく「自分だけ」にはできない（新しいグループも、今ある「みんなで共有」のグループも）。ほかのメンバーの項目を
+     * 見えなくし、抜ける・外す・退会のときに一緒に消してしまうため。今ある「自分だけ」は残せ、「みんなで共有」に戻せる。
      * グループの数は「みんなで共有」と、この人の「自分だけ」をそれぞれ20個まで数える（D-57）。
      *
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string, is_private?: bool}>  $groups
      * @param  Collection<int, PackingListGroup>  $currentGroups  この人に見えるグループ
      * @return array<string, int|null>
      */
-    private function privacyOf(User $user, PackingList $locked, array $groups, Collection $currentGroups): array
+    private function privacyOf(User $user, array $groups, Collection $currentGroups): array
     {
         $byId = $currentGroups->keyBy('id');
         $privacy = [];
-        $collaborative = null;
         foreach ($groups as $index => $group) {
             $current = $group['id'] === null ? null : $byId[$group['id']]->private_user_id;
             $owner = array_key_exists('is_private', $group) ? ($group['is_private'] ? $user->id : null) : $current;
-            if ($owner !== null && $current === null && ! ($collaborative ??= $locked->isCollaborative())) {
+            if ($owner !== null && $current === null) {
                 throw ValidationException::withMessages([
-                    "groups.{$index}.is_private" => [__('validation.private_group.not_collaborative')],
+                    "groups.{$index}.is_private" => [__('validation.private_group.retired')],
                 ]);
             }
             $privacy[$group['key']] = $owner;
@@ -442,10 +465,11 @@ class GroupingService
                 return $target;
             }
 
-            if ($target->isDirty('private_user_id') && $target->isPrivate() && ! $locked->isCollaborative()) {
-                // D-236：新しく「自分だけ」にするのは、共同編集中のリストだけ（利用者が選んだ）
+            if ($target->isDirty('private_user_id') && $target->isPrivate()) {
+                // D-282：新しく「自分だけ」にはできない（中の項目がほかのメンバーから見えなくなり、抜ける・外す・退会で消えるため）。
+                // 「自分だけ」のままの送り直しは変更にならないのでここへ来ず、「みんなで共有」には戻せる
                 throw ValidationException::withMessages([
-                    'is_private' => [__('validation.private_group.not_collaborative')],
+                    'is_private' => [__('validation.private_group.retired')],
                 ]);
             }
 
