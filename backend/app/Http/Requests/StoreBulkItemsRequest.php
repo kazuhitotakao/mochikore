@@ -48,6 +48,10 @@ class StoreBulkItemsRequest extends FormRequest
             // 省略・null は比べない（開いたままの旧画面）。数が合うかは after() で、見た後に買われたかは親リストをロックした後に確かめる
             'item_last_checked_ats' => ['bail', 'sometimes', 'nullable', 'array', 'list'],
             'item_last_checked_ats.*' => ['bail', 'nullable', 'string', 'date_format:'.implode(',', self::SEEN_AT_FORMATS)],
+            // D-285：item_ids のうち、画面が非表示と見ていて、非表示を解除して戻す項目。省略・null は []（開いたままの旧画面。
+            // 非表示の項目は変えない）。item_ids にあるかは after() で確かめる
+            'unhide_item_ids' => ['bail', 'sometimes', 'nullable', 'array', 'list', 'max:'.PackingListItem::MAX_PER_LIST],
+            'unhide_item_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
             // V-13：0以上の JSON の整数。"1"・1.5・null は変換せずに拒否する
             'base_revision' => ['bail', 'required', 'integer:strict', 'min:0', 'max:'.self::MAX_SAFE_INTEGER],
         ];
@@ -77,6 +81,12 @@ class StoreBulkItemsRequest extends FormRequest
             'item_last_checked_ats.list' => $choose,
             'item_last_checked_ats.*.string' => $choose,
             'item_last_checked_ats.*.date_format' => $choose,
+            'unhide_item_ids.array' => $choose,
+            'unhide_item_ids.list' => $choose,
+            'unhide_item_ids.max' => $choose,
+            'unhide_item_ids.*.integer' => $choose,
+            'unhide_item_ids.*.min' => $choose,
+            'unhide_item_ids.*.distinct' => $choose,
         ];
     }
 
@@ -98,6 +108,23 @@ class StoreBulkItemsRequest extends FormRequest
             $itemIds = $this->input('item_ids');
             if (is_array($seen) && count($seen) !== (is_array($itemIds) ? count($itemIds) : 0)) {
                 $validator->errors()->add('item_last_checked_ats', __('validation.custom.saved_item_ids.list'));
+            }
+            // D-285：非表示を解除するのは、戻す項目として選んだものだけ。
+            // 整数でない値（入れ子の配列など）は上の決まりが断るので、ここでは整数だけを比べる（array_diff は配列を文字に直せず失敗する）
+            $unhide = $this->input('unhide_item_ids');
+            if (is_array($unhide)) {
+                $chosen = [];
+                foreach (is_array($itemIds) ? $itemIds : [] as $id) {
+                    if (is_int($id)) {
+                        $chosen[$id] = true;
+                    }
+                }
+                foreach ($unhide as $id) {
+                    if (is_int($id) && ! isset($chosen[$id])) {
+                        $validator->errors()->add('unhide_item_ids', __('validation.custom.saved_item_ids.list'));
+                        break;
+                    }
+                }
             }
         }];
     }
