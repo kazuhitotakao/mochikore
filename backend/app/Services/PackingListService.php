@@ -111,17 +111,19 @@ class PackingListService
      * ロックした元のリスト（API-49・API-50）か公開用の写し（API-17、D-136）を、本人の非公開・未チェックのリストとして写す。
      * どちらも名前・説明文・カテゴリー・グループ・持ち物を同じ項目名で持つ。
      * D-250：限定公開のリンクからのコピー（API-49）は、リンクに出していない非表示の項目・グループを写さない。
-     * 自分の複製（API-50）は非表示のものも写し（$withHidden）、非表示のまま始める（利用者が選んだ）。
+     * 自分の複製（API-50、$ownDuplicate）は非表示のものも写し、非表示のまま始める（利用者が選んだ）。
+     * D-286：「くり返し使うリスト」の設定は、自分の複製だけが選んだ値のまま（null も）引き継ぐ。公開リスト・リンクからのコピーは
+     * 選んでいない状態（カテゴリーの初期設定）で始める（公開した人の使い方を写さない）。
      */
-    private function copyLocked(User $user, PackingList|PublicList $original, string $title, ?int $sourceListId, bool $withHidden = false): PackingList
+    private function copyLocked(User $user, PackingList|PublicList $original, string $title, ?int $sourceListId, bool $ownDuplicate = false): PackingList
     {
         if ($user->packingLists()->count() >= PackingList::MAX_PER_USER) {
             throw new ApiException(ApiErrorCode::ListLimitReached, 'リストは100件までです。');
         }
 
         // D-61：親をロックしてから読むことで、分類の保存途中をコピーしない
-        $visible = function ($query) use ($original, $withHidden) {
-            if ($original instanceof PackingList && ! $withHidden) {
+        $visible = function ($query) use ($original, $ownDuplicate) {
+            if ($original instanceof PackingList && ! $ownDuplicate) {
                 $query->shown();
             }
             $query->orderBy('sort_order')->orderBy('id');
@@ -135,6 +137,7 @@ class PackingListService
             'title' => $title,
             'description' => $original->description,
             'category_id' => $original->category_id,
+            'is_recurring' => $ownDuplicate ? $original->is_recurring : null,
         ]);
         $copy->source_list_id = $sourceListId;
         $copy->source_public_list_id = $original instanceof PublicList ? $original->id : null;
@@ -212,7 +215,7 @@ class PackingListService
     /**
      * API-06 リストの作成。D-16：最初は非公開（公開用の写しを作らない、D-136）。
      *
-     * @param  array{title: string, category_id: int, description?: string|null}  $attributes
+     * @param  array{title: string, category_id: int, description?: string|null, is_recurring?: bool}  $attributes
      */
     public function create(User $user, array $attributes): PackingList
     {

@@ -42,6 +42,9 @@ class ShowPackingListTest extends ListApiTestCase
                     'title' => '旅行',
                     'description' => "1行目\n2行目",
                     'category' => ['id' => $this->categoryId('旅行・お泊まり'), 'name' => '旅行・お泊まり'],
+                    // D-286：選んでいなければカテゴリーの初期設定（買い物だけオン）
+                    'is_recurring' => false,
+                    'is_recurring_chosen' => false,
                     'is_public' => false,
                     'moderated_at' => null,
                     'updated_at' => $list->updated_at->toJSON(),

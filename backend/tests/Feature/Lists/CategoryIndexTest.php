@@ -29,7 +29,13 @@ class CategoryIndexTest extends TestCase
             'id' => Category::where('name', '買い物')->value('id'),
             'name' => '買い物',
             'example' => '食料品、日用品',
+            // D-286：くり返し使うリストの初期設定は、買い物だけオン
+            'is_recurring_default' => true,
         ], $response->json('data.2'));
+        $this->assertSame(
+            [false, false, true, false, false, false, false, false, false, false, false],
+            array_column($response->json('data'), 'is_recurring_default'),
+        );
         // D-267：後から足したイベント・行事は、その他の前に並ぶ
         $this->assertSame('イベント・行事', $response->json('data.9.name'));
         $this->assertSame('その他', $response->json('data.10.name'));

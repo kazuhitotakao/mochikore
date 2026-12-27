@@ -35,6 +35,8 @@ class StorePackingListRequest extends FormRequest
             'category_id' => ['bail', 'required', 'integer:strict', Rule::exists('categories', 'id')],
             // V-06：省略・空欄は null（D-21）。内部の改行は残し、LFにそろえてから数える
             'description' => ['bail', 'nullable', 'string', 'max:500'],
+            // V-48・D-286：くり返し使うリスト。JSON の true/false だけ。省略したら選んでいないまま（カテゴリーの初期設定に従う）にする
+            'is_recurring' => ['bail', 'sometimes', 'required', 'boolean:strict'],
         ];
     }
 }

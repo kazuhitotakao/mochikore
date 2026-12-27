@@ -35,6 +35,8 @@ class UpdatePackingListRequest extends FormRequest
             'category_id' => ['bail', 'sometimes', 'required', 'integer:strict', Rule::exists('categories', 'id')],
             // V-06：送られた空文字・空白だけ・null は説明文を消す
             'description' => ['bail', 'sometimes', 'nullable', 'string', 'max:500'],
+            // V-48・D-286：くり返し使うリスト。JSON の true/false だけ。省略したら変えない（選んでいないリストを、選んだことにしない）
+            'is_recurring' => ['bail', 'sometimes', 'required', 'boolean:strict'],
         ];
     }
 
@@ -45,6 +47,6 @@ class UpdatePackingListRequest extends FormRequest
      */
     protected function editableFields(): array
     {
-        return ['title', 'category_id', 'description'];
+        return ['title', 'category_id', 'description', 'is_recurring'];
     }
 }

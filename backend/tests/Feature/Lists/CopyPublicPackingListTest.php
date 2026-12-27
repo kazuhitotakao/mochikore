@@ -41,6 +41,8 @@ class CopyPublicPackingListTest extends ListApiTestCase
         $response->assertExactJson(['data' => [
             'id' => $copy->id, 'title' => '旅行', 'description' => "1行目\n2行目",
             'category' => ['id' => $source->category->id, 'name' => $source->category->name],
+            // D-286：公開リストからのコピーは、カテゴリーの初期設定になる
+            'is_recurring' => false, 'is_recurring_chosen' => false,
             'is_public' => false, 'moderated_at' => null, 'updated_at' => $copy->updated_at->toJSON(),
         ]]);
         $this->assertSame($user->id, $copy->user_id);
