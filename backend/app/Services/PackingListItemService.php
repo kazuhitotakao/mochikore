@@ -337,13 +337,22 @@ class PackingListItemService
             $sharedBefore = $this->privateGroups->hasPrivateGroups($locked, $user) ? $this->privateGroups->sharedShape($locked) : null;
 
             // V-17：動かした持ち物は並べ替える持ち物の中にあり、移動先は同じリストのグループ（または未分類）だけ。
-            // D-236：「みんなで共有」と本人の「自分だけ」のグループの間でも動かせる（利用者が選んだ）
+            // D-236：本人の「自分だけ」のグループから「みんなで共有」へは動かせる（逆は D-282 で断る）
             if ($move !== null) {
                 $validTarget = $move['group_id'] === null
                     || $locked->groups()->visibleTo($user)->whereKey($move['group_id'])->exists();
                 if (! in_array($move['item_id'], $itemIds, true) || ! $validTarget) {
                     throw ValidationException::withMessages([
                         'move' => [__('validation.custom.move.list')],
+                    ]);
+                }
+                // D-282：みんなで共有の項目（グループに入っていない項目も）は、「自分だけ」のグループへ移せない。
+                // ほかのメンバーの項目を見えなくし、抜ける・外す・退会のときに一緒に消してしまうため。「自分だけ」どうしの移動は今までどおり
+                if ($move['group_id'] !== null
+                    && $locked->groups()->whereKey($move['group_id'])->whereNotNull('private_user_id')->exists()
+                    && $locked->items()->shared()->whereKey($move['item_id'])->exists()) {
+                    throw ValidationException::withMessages([
+                        'move' => [__('validation.private_group.move_in')],
                     ]);
                 }
                 // group_id は Fillable に入れていないので、クエリで直接変える

@@ -33,6 +33,7 @@ import { Icon } from "@/components/Icon";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { listPagePath } from "@/features/combined-views/returnPath";
+import { PRIVATE_MOVE_MESSAGE } from "@/features/grouping/validation";
 import {
   clientApi,
   mutationSnapshot,
@@ -424,8 +425,6 @@ export function ListDetail({
         }
       : null,
   );
-  // D-236：「自分だけ」のグループを新しく作れるのは、共同編集中（メンバーがいる・招待リンクがある）のリストだけ
-  const canMakePrivate = !list.is_owner || memberCount > 0 || invite !== null;
   const listStatus = {
     isPublic,
     hasShareLink,
@@ -1541,6 +1540,16 @@ export function ListDetail({
     ) {
       return;
     }
+    // D-282：みんなで共有の項目（グループに入っていない項目も）は、自分だけのグループへ移せない。
+    // ほかのメンバーの項目が見えなくなり、抜ける・外す・退会で消えるため。送らずに元の場所へ戻し、理由を出す
+    if (
+      changedGroup &&
+      isPrivateGroup(targetGroupId) &&
+      !isPrivateGroup(original.group_id)
+    ) {
+      setReorderError(PRIVATE_MOVE_MESSAGE);
+      return;
+    }
     await saveItemOrder(
       withHiddenItems(moved).map((item, index) => ({
         ...item,
@@ -1716,46 +1725,32 @@ export function ListDetail({
     });
   }
 
-  // 共有の設定は、送る前に押し直したら最後の値だけを送る。
-  const pendingPrivacy = useRef(
-    new Map<number, { wanted: boolean; before: boolean }>(),
-  );
-
-  // D-236（利用者の指示）：見出しの「…」・左スワイプで、みんなで共有と自分だけを切り替える。
-  // 押した瞬間に鍵の印を変えて画面下に知らせ、保存（API-44）は同じ列で裏で送る。失敗したら押す前に戻して理由を出す
-  function handleTogglePrivate(groupId: number) {
+  // D-236・D-282：見出しの「…」・左スワイプで、自分だけのグループをみんなで共有に戻す（新しく自分だけにはできない）。
+  // 押した瞬間に鍵の印を外して画面下に知らせ、保存（API-44）は同じ列で裏で送る。失敗したら押す前に戻して理由を出す
+  function handleMakeShared(groupId: number) {
     const group = groups.find((candidate) => candidate.id === groupId);
-    if (!group) return;
-    const next = !group.is_private;
+    if (!group || !group.is_private) return;
     setGroupCheckError(null);
+    // 「自分だけのグループへ移せません」は、みんなで共有に戻したら当てはまらないので消す
+    setReorderError((current) =>
+      current === PRIVATE_MOVE_MESSAGE ? null : current,
+    );
     setGroups((current) =>
       current.map((candidate) =>
         candidate.id === groupId
-          ? { ...candidate, is_private: next }
+          ? { ...candidate, is_private: false }
           : candidate,
       ),
     );
-    setNotice(privacyChangedNotice(group.name, next));
-    const pending = pendingPrivacy.current.get(groupId);
-    if (pending) {
-      pending.wanted = next;
-      return;
-    }
-    pendingPrivacy.current.set(groupId, {
-      wanted: next,
-      before: group.is_private,
-    });
-    enqueueItemSave(list.id, () => savePrivacy(groupId, group.name));
+    setNotice(madeSharedNotice(group.name));
+    enqueueItemSave(list.id, () => saveMadeShared(groupId, group.name));
   }
 
-  async function savePrivacy(groupId: number, name: string) {
-    const pending = pendingPrivacy.current.get(groupId);
-    pendingPrivacy.current.delete(groupId);
-    if (!pending || pending.wanted === pending.before) return;
+  async function saveMadeShared(groupId: number, name: string) {
     try {
       await clientApi<PackingListGroup>(`/groups/${groupId}`, {
         method: "PATCH",
-        body: { is_private: pending.wanted },
+        body: { is_private: false },
       });
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
@@ -1763,17 +1758,15 @@ export function ListDetail({
         router.refresh();
         return;
       }
-      if (!pendingPrivacy.current.has(groupId)) {
-        setGroups((current) =>
-          current.map((candidate) =>
-            candidate.id === groupId
-              ? { ...candidate, is_private: pending.before }
-              : candidate,
-          ),
-        );
-        const changed = privacyChangedNotice(name, pending.wanted);
-        setNotice((current) => (current === changed ? null : current));
-      }
+      setGroups((current) =>
+        current.map((candidate) =>
+          candidate.id === groupId
+            ? { ...candidate, is_private: true }
+            : candidate,
+        ),
+      );
+      const changed = madeSharedNotice(name);
+      setNotice((current) => (current === changed ? null : current));
       setGroupCheckError(privacyErrorMessage(failure));
     }
   }
@@ -2605,11 +2598,10 @@ export function ListDetail({
             ),
           )
         }
-        // D-236：「自分だけ」のグループの鍵の印と、みんなで共有との切り替え
+        // D-236：「自分だけ」のグループの鍵の印と、みんなで共有に戻す操作
         isPrivate={isPrivateGroup(groupId)}
-        canMakePrivate={canMakePrivate}
-        onTogglePrivate={() => {
-          if (groupId !== null) handleTogglePrivate(groupId);
+        onMakeShared={() => {
+          if (groupId !== null) handleMakeShared(groupId);
         }}
         // D-166：同じボタンのメニューの「項目にする」。未分類には見出しがないので使わない
         onConvertToItem={() => {
@@ -3585,23 +3577,25 @@ export function ListDetail({
   );
 }
 
-// V-10・V-17：並べ替えの送信が正しくないのは、ほかの画面で持ち物やグループが変わったときなので、読み直しを案内する
+// V-10・V-17：並べ替えの送信が正しくないのは、ほかの画面で持ち物やグループが変わったときなので、読み直しを案内する。
+// D-282：移動先を断った理由（自分だけのグループへは移せない）は、Laravel の文を出す
 function reorderErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
-    return "並べ替える項目の情報が正しくありません。リストを読み直してください。";
+    return (
+      error.errors.move?.[0] ??
+      "並べ替える項目の情報が正しくありません。リストを読み直してください。"
+    );
   }
 
   return NETWORK_ERROR_MESSAGE;
 }
 
-// D-236：共有の設定を切り替えたときの画面下の知らせ。押し間違えてほかのメンバーに見せた・隠したときに気づけるようにする
-function privacyChangedNotice(name: string, isPrivate: boolean): string {
-  return isPrivate
-    ? `「${name}」を自分だけにしました。`
-    : `「${name}」をみんなで共有にしました。`;
+// D-236：みんなで共有に戻したときの画面下の知らせ。押し間違えてほかのメンバーに見せたときに気づけるようにする
+function madeSharedNotice(name: string): string {
+  return `「${name}」をみんなで共有にしました。`;
 }
 
-// D-236：共同編集を終えたリスト・同じ名前のグループ・グループの数の上限は、Laravel の文を出す
+// D-236：同じ名前のグループ・グループの数の上限は、Laravel の文を出す
 function privacyErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
     return (
