@@ -6,8 +6,6 @@ use App\Models\PackingList;
 use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 /**
  * D-282：共同編集の「自分だけ」のグループ（D-236）をやめた後の API。
@@ -225,33 +223,5 @@ class PrivateGroupRetiredTest extends ListApiTestCase
                 ->assertJsonCount(1, 'data')
                 ->assertJsonPath('data.0.checked_by', null);
         }
-    }
-
-    public function test_「自分だけ」のグループが残っていたら、この版への切り替えを止める(): void
-    {
-        $guard = require database_path('migrations/2026_12_27_144817_ensure_no_private_groups_remain.php');
-
-        // 残っていなければ通る。本人だけの版の数字（中身ではなく、もう読まない）が残っていても止めない
-        DB::table('packing_list_private_revisions')->insert(['packing_list_id' => $this->list->id, 'user_id' => $this->owner->id, 'revision' => 7]);
-        $guard->up();
-
-        // 残っていたら止める。件数だけを知らせ、名前は出さない
-        $secret = PackingListGroup::factory()->for($this->list)->create(['name' => 'パパ用', 'sort_order' => 1]);
-        $secretItem = PackingListItem::factory()->for($this->list)->create(['name' => 'ビール', 'group_id' => $secret->id, 'sort_order' => 2]);
-        DB::table('packing_list_groups')->where('id', $secret->id)->update(['private_user_id' => $this->member->id]);
-        try {
-            $guard->up();
-            $this->fail('「自分だけ」のグループが残っているのに、止まらなかった');
-        } catch (RuntimeException $e) {
-            $this->assertStringContainsString('1件残っています', $e->getMessage());
-            $this->assertStringNotContainsString('パパ用', $e->getMessage());
-            $this->assertStringNotContainsString('ビール', $e->getMessage());
-        }
-
-        // 何も変えない（グループ・項目・版の数字）
-        $this->assertSame($this->member->id, DB::table('packing_list_groups')->where('id', $secret->id)->value('private_user_id'));
-        $this->assertSame($secret->id, $secretItem->fresh()->group_id);
-        $this->assertSame(4, $this->list->fresh()->grouping_revision);
-        $this->assertSame(7, DB::table('packing_list_private_revisions')->where('packing_list_id', $this->list->id)->value('revision'));
     }
 }

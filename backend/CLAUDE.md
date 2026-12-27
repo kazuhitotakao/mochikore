@@ -130,7 +130,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 - 削除時の動き（CASCADE・SET NULL・RESTRICT）は `04_テーブル定義` のとおりにする。
 - `env()` は `config/` の中だけで使う。
 - CategorySeeder は繰り返しても重複しない形にする。
-- 「自分だけ」のグループをやめた後（D-282）：`packing_list_groups.private_user_id` と `packing_list_private_revisions` は段階3で消すまで残すが、読み書きしない。公開先に「自分だけ」のグループは0件と確かめた（2026-12-27）ので、移す処理は作っていない。`ensure_no_private_groups_remain` の migration は何も変えず、「自分だけ」のグループが残っていたら失敗して、この版への切り替えを止める（残したまま入れると、中身がほかのメンバーに見えるため）。API-30・44 の `is_private` は、開いたままの旧画面のために false だけを受け取って使わず、true は 422 にする（非公開のつもりの内容をみんなに見せない）。
+- 「自分だけ」のグループ（D-236）はやめた（D-282）。使っていた列 `packing_list_groups.private_user_id` と表 `packing_list_private_revisions` は `drop_private_columns_from_packing_list_groups` の migration で消す。「自分だけ」のグループが残っていたら、`ensure_no_private_groups_remain` とこの migration が何も変えずに失敗し、版の切り替えを止める（残したまま進めると、中身がほかのメンバーに見え、誰のものだったかも分からなくなるため）。API-30・44 の `is_private` は、開いたままの旧画面のために false だけを受け取って使わず、true は 422 にする（非公開のつもりの内容をみんなに見せない）。
 
 ## テスト
 
