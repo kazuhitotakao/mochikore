@@ -364,6 +364,10 @@ test("選んだ後に、同じ項目がリストに足された・行の代表�
 
 const { reuseNotice, seenCheckedAts, splitReturned } =
   await import("../src/features/saved-items/usualShopping.ts");
+const { reuseWords } = await import("../src/features/lists/recurring.ts");
+// D-287：知らせの言葉。買い物のリストと、ほかのリスト
+const shopping = reuseWords("買い物");
+const general = reuseWords("その他");
 
 test("選んだときに見ていた前回のチェックを、送るIDと同じ順で添える（D-280）", () => {
   const selections = [
@@ -465,55 +469,102 @@ test("戻した結果の知らせは「追加しました」と書き、買わ�
   const milk = { name: "牛乳" };
   const egg = { name: "卵" };
   const rice = { name: "米" };
-  assert.equal(reuseNotice([], []), "");
+  assert.equal(reuseNotice(shopping, [], []), "");
   // 買われていた項目がなければ、戻した項目だけ
-  assert.equal(reuseNotice([egg], []), "「卵」を追加しました。");
-  assert.equal(reuseNotice([egg, rice], []), "2件を追加しました。");
+  assert.equal(reuseNotice(shopping, [egg], []), "「卵」を追加しました。");
+  assert.equal(reuseNotice(shopping, [egg, rice], []), "2件を追加しました。");
   // 一部が購入済み
   assert.equal(
-    reuseNotice([egg, rice], [milk]),
+    reuseNotice(shopping, [egg, rice], [milk]),
     "2件を追加しました。牛乳は購入済みです。",
   );
   assert.equal(
-    reuseNotice([egg], [milk]),
+    reuseNotice(shopping, [egg], [milk]),
     "1件を追加しました。牛乳は購入済みです。",
   );
   // 複数が購入済み
   assert.equal(
-    reuseNotice([egg, rice], [milk, milk, milk]),
+    reuseNotice(shopping, [egg, rice], [milk, milk, milk]),
     "2件を追加しました。ほか3件は購入済みです。",
   );
   // すべて購入済み
   assert.equal(
-    reuseNotice([], [milk, egg]),
+    reuseNotice(shopping, [], [milk, egg]),
     "選んだ商品はすべて購入済みです。",
   );
   // 1件だけ選んで購入済み（追加欄の候補も同じ）
-  assert.equal(reuseNotice([], [milk]), "牛乳は購入済みです。");
+  assert.equal(reuseNotice(shopping, [], [milk]), "牛乳は購入済みです。");
   // お気に入りなども一緒に足したときは、すべてとは言わない
-  assert.equal(reuseNotice([], [milk, egg], 3), "2件は購入済みです。");
-  assert.equal(reuseNotice([], [milk], 3), "牛乳は購入済みです。");
+  assert.equal(
+    reuseNotice(shopping, [], [milk, egg], 3),
+    "2件は購入済みです。",
+  );
+  assert.equal(reuseNotice(shopping, [], [milk], 3), "牛乳は購入済みです。");
 });
 
 test("ほかのメンバーが非表示にしていて戻さなかった項目は、最後に続けて知らせる（D-285）", () => {
   const milk = { name: "牛乳" };
   const egg = { name: "卵" };
   const rice = { name: "米" };
-  assert.equal(reuseNotice([], [], 0, [milk]), "牛乳は非表示です。");
-  assert.equal(reuseNotice([], [], 0, [milk, egg]), "2件は非表示です。");
+  assert.equal(reuseNotice(shopping, [], [], 0, [milk]), "牛乳は非表示です。");
   assert.equal(
-    reuseNotice([egg], [], 0, [milk]),
+    reuseNotice(shopping, [], [], 0, [milk, egg]),
+    "2件は非表示です。",
+  );
+  assert.equal(
+    reuseNotice(shopping, [egg], [], 0, [milk]),
     "「卵」を追加しました。牛乳は非表示です。",
   );
   assert.equal(
-    reuseNotice([egg, rice], [milk], 0, [milk]),
+    reuseNotice(shopping, [egg, rice], [milk], 0, [milk]),
     "2件を追加しました。牛乳は購入済みです。牛乳は非表示です。",
   );
   // 非表示の項目も選んでいたので、「すべて購入済み」とは書かない
   assert.equal(
-    reuseNotice([], [egg, rice], 0, [milk]),
+    reuseNotice(shopping, [], [egg, rice], 0, [milk]),
     "2件は購入済みです。牛乳は非表示です。",
   );
+});
+
+test("買い物以外のリストでは、知らせに「購入」「商品」と書かず「チェック済み」「項目」と書く（D-287）", () => {
+  const sheets = { name: "シーツの洗濯" };
+  const car = { name: "車の洗車" };
+  const window = { name: "窓ふき" };
+  // 追加できたときの文は、どのカテゴリーでも同じ
+  assert.equal(reuseNotice(general, [car], []), "「車の洗車」を追加しました。");
+  assert.equal(reuseNotice(general, [car, window], []), "2件を追加しました。");
+  assert.equal(
+    reuseNotice(general, [car, window], [sheets]),
+    "2件を追加しました。シーツの洗濯はチェック済みです。",
+  );
+  assert.equal(
+    reuseNotice(general, [car], [sheets, window, sheets]),
+    "1件を追加しました。ほか3件はチェック済みです。",
+  );
+  assert.equal(
+    reuseNotice(general, [], [sheets, car]),
+    "選んだ項目はすべてチェック済みです。",
+  );
+  assert.equal(
+    reuseNotice(general, [], [sheets]),
+    "シーツの洗濯はチェック済みです。",
+  );
+  assert.equal(
+    reuseNotice(general, [], [sheets, car], 3),
+    "2件はチェック済みです。",
+  );
+  assert.equal(
+    reuseNotice(general, [], [car], 0, [sheets]),
+    "車の洗車はチェック済みです。シーツの洗濯は非表示です。",
+  );
+  for (const text of [
+    reuseNotice(general, [car], [sheets]),
+    reuseNotice(general, [], [sheets, car]),
+    reuseNotice(general, [], [sheets, car], 3),
+    reuseNotice(general, [car], [sheets, window]),
+  ]) {
+    assert.doesNotMatch(text, /買|購入|商品/);
+  }
 });
 
 // D-285：非表示にした項目の再利用

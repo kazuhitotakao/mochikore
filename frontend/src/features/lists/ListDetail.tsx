@@ -44,7 +44,6 @@ import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
 import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
 import {
   reuseNotice,
-  SHOPPING_CATEGORY_NAME,
   splitReturned,
   usualShopping,
 } from "@/features/saved-items/usualShopping";
@@ -111,6 +110,7 @@ import {
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
 import { purchaseSuggestions } from "./purchaseSuggestions";
+import { isRecurringList, reuseWords } from "./recurring";
 import {
   moveItemToGroup,
   reorderVisibleGroups,
@@ -377,7 +377,7 @@ export function ListDetail({
     () => shownContents(allGroups, allItems),
     [allGroups, allItems],
   );
-  // D-285（利用者の指示）：買い物のリストの「いつもの」・追加欄の候補には、項目だけを非表示にしたものも出す
+  // D-285（利用者の指示）：くり返し使うリスト（D-286）の「いつもの」・追加欄の候補には、項目だけを非表示にしたものも出す
   // （選ぶと、非表示を解除して今日のリストへ戻す）。非表示のグループとその中の項目は出さない
   const reusable = useMemo(
     () => reusableContents(allGroups, allItems),
@@ -393,12 +393,19 @@ export function ListDetail({
   const [draggingGroup, setDraggingGroup] = useState(false);
   const [itemPreview, setItemPreview] = useState<ItemDragPreview | null>(null);
   const itemPreviewRef = useRef<ItemDragPreview | null>(null);
-  // F-35：リスト名・説明・カテゴリーは、共同編集の所有者が変えるとメンバーの画面でも変わるので、状態として持つ
+  // F-35：リスト名・説明・カテゴリー・「くり返し使うリスト」の設定（D-286）は、共同編集の所有者が変えると
+  // メンバーの画面でも変わるので、状態として持つ
   const [meta, setMeta] = useState({
     title: initial.title,
     description: initial.description,
     category: initial.category,
+    is_recurring: initial.is_recurring,
+    is_recurring_chosen: initial.is_recurring_chosen,
   });
+  // D-286：くり返し使うリストだけ、チェックの履歴から「いつもの」（SC-08）・追加欄の候補を出す。
+  // D-287：その言葉は、買い物のリストとほかのリストで変える
+  const recurring = isRecurringList(meta);
+  const reuseText = reuseWords(meta.category.name);
   // D-230：公開リスト詳細（SC-11）でこのリストの公開リストを削除して戻ったときは、結果を画面下に出し、
   // 読み直し（API-07）を待たずに公開中の印・「公開ページを見る」を外す
   const [carried] = useState(peekCarriedNotice);
@@ -1127,7 +1134,7 @@ export function ListDetail({
       );
       const { bought, hidden } = applyUnchecked(result);
       // 戻さなかった理由（見た後に買われていた D-280・ほかのメンバーが非表示にしていた D-285）は、失敗の理由と同じ場所に出す
-      return reuseNotice([], bought, 0, hidden) || null;
+      return reuseNotice(reuseText, [], bought, 0, hidden) || null;
     } catch (failure) {
       if (redirectIfAuthError(failure)) return null;
       if (isNotFound(failure)) {
@@ -1146,33 +1153,32 @@ export function ListDetail({
     }
   }
 
-  // D-277：買い物のリストだけ、追加欄に候補を出す。保存中・失敗した名前の編集は行と同じく書いた内容で比べる。
+  // D-277・D-286：くり返し使うリストだけ、追加欄に候補を出す。保存中・失敗した名前の編集は行と同じく書いた内容で比べる。
   // D-285：項目だけを非表示にしたものも出す（非表示のグループの中は除く）。
   // 戻している途中の項目は出さない（2回押して送らない）
-  const purchases =
-    meta.category.name === SHOPPING_CATEGORY_NAME
-      ? {
-          suggest: (input: string) =>
-            purchaseSuggestions(
-              reusable.groups,
-              reusable.items
-                .filter((item) => !returningIds.has(item.id))
-                .map((item) =>
-                  withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
-                ),
-              input,
-            ).map(({ item, groupName, added }) => ({
-              id: item.id,
-              name: item.name,
-              memo: item.memo,
-              hidden: item.is_hidden,
-              groupName,
-              lastChecked: lastChecked(item.last_checked_at, today),
-              added,
-            })),
-          onReturn: handleReturnPurchase,
-        }
-      : undefined;
+  const purchases = recurring
+    ? {
+        suggest: (input: string) =>
+          purchaseSuggestions(
+            reusable.groups,
+            reusable.items
+              .filter((item) => !returningIds.has(item.id))
+              .map((item) =>
+                withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
+              ),
+            input,
+          ).map(({ item, groupName, added }) => ({
+            id: item.id,
+            name: item.name,
+            memo: item.memo,
+            hidden: item.is_hidden,
+            groupName,
+            lastChecked: lastChecked(item.last_checked_at, today),
+            added,
+          })),
+        onReturn: handleReturnPurchase,
+      }
+    : undefined;
 
   // API-74・D-161：貼り付けた文からまとめて追加できた。
   function handlePasted(result: PasteItemsResult) {
@@ -1249,6 +1255,8 @@ export function ListDetail({
       title: latest.title,
       description: latest.description,
       category: latest.category,
+      is_recurring: latest.is_recurring,
+      is_recurring_chosen: latest.is_recurring_chosen,
     });
     setIsPublic(latest.is_public);
     setPublicListId(latest.public_list_id);
@@ -1311,6 +1319,8 @@ export function ListDetail({
         title: meta.title,
         description: meta.description,
         category: meta.category,
+        is_recurring: meta.is_recurring,
+        is_recurring_chosen: meta.is_recurring_chosen,
         is_public: isPublic,
         public_list_id: publicListId,
         public_updated_at: publicUpdatedAt,
@@ -3285,10 +3295,11 @@ export function ListDetail({
               listId={list.id}
               listCategoryId={meta.category.id}
               categories={categories}
-              // D-270・D-273・D-278：買い物のリストだけ「いつもの」を出す。保存中・失敗した名前の編集は行と同じく書いた内容で出す。
+              reuseWords={reuseText}
+              // D-270・D-273・D-278・D-286：くり返し使うリストだけ「いつもの」を出す。保存中・失敗した名前の編集は行と同じく書いた内容で出す。
               // D-285：項目だけを非表示にしたものも出す（非表示のグループの中は除く）
               usual={
-                meta.category.name === SHOPPING_CATEGORY_NAME
+                recurring
                   ? usualShopping(
                       reusable.groups,
                       reusable.items.map((item) =>
@@ -3314,7 +3325,7 @@ export function ListDetail({
                 // D-280：見た後に買われていて戻さなかった項目も知らせる。
                 // D-285：ほかのメンバーが非表示にしていて戻さなかった項目も知らせる。
                 // D-250：非表示のグループに入った項目は見えないので、知らせる
-                const text = `${reuseNotice(returned, bought, result.items.length, hidden)}${hiddenGroupNotice(intoHiddenGroup)}`;
+                const text = `${reuseNotice(reuseText, returned, bought, result.items.length, hidden)}${hiddenGroupNotice(intoHiddenGroup)}`;
                 if (returned.length > 0) {
                   setRestoreError(null);
                   // 「元に戻す」は、Laravel が返した戻す前の状態へ戻す（D-285）
@@ -3382,10 +3393,13 @@ export function ListDetail({
               listId={list.id}
               itemId={historyItem.id}
               itemName={historyItem.name}
-              // 開いた後にチェックの保存が終わっても、履歴と合う値を出す
+              // 開いた後にチェックの保存が終わっても、履歴と合う値を出す。
+              // D-286：オフにした直後で、まだ読み直していない前の間隔が残っていても、オフのリストには出さない
               intervalDays={
-                allItems.find((item) => item.id === historyItem.id)
-                  ?.purchase_interval_days
+                recurring
+                  ? allItems.find((item) => item.id === historyItem.id)
+                      ?.purchase_interval_days
+                  : null
               }
               isChecked={
                 allItems.find((item) => item.id === historyItem.id)
@@ -3682,11 +3696,18 @@ function groupCheckErrorMessage(error: unknown): string {
 }
 
 /**
- * D-198：リストの中身の印。サーバーがリストの更新日時を新しくする変更（リスト名・説明・カテゴリー・グループ・項目の名前・メモ・並び・所属・追加・削除）
+ * D-198：リストの中身の印。サーバーがリストの更新日時を新しくする変更（リスト名・説明・カテゴリー・「くり返し使うリスト」の設定・グループ・項目の名前・メモ・並び・所属・追加・削除）
  * だけを入れ、チェックは入れない（D-25：チェックだけでは更新日時を変えない）
  */
 function contentMarkOf(
-  meta: Pick<PackingListDetail, "title" | "description" | "category">,
+  meta: Pick<
+    PackingListDetail,
+    | "title"
+    | "description"
+    | "category"
+    | "is_recurring"
+    | "is_recurring_chosen"
+  >,
   groups: PackingListGroup[],
   items: PackingListItem[],
 ): string {
@@ -3694,6 +3715,9 @@ function contentMarkOf(
     meta.title,
     meta.description,
     meta.category.id,
+    // D-286：利用者が選んだ設定だけを入れる。選んでいないリストの今の設定はカテゴリーで決まるので、上のカテゴリーで足りる
+    // （API が設定を返し始めただけで、中身が変わったことにしない）
+    meta.is_recurring_chosen ? meta.is_recurring : null,
     groups.map((group) => [group.id, group.name]),
     items.map((item) => [item.id, item.name, item.memo, item.group_id]),
   ]);

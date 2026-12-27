@@ -26,6 +26,7 @@ import { HiddenMark } from "@/features/lists/HiddenMark";
 import { itemAdditionLimitMessage } from "@/features/lists/itemErrors";
 import { waitForItemSaves } from "@/features/lists/itemSaveQueue";
 import { lastChecked } from "@/features/lists/lastChecked";
+import type { ReuseWords } from "@/features/lists/recurring";
 import {
   purchaseIntervalLabel,
   RESTOCK_INITIAL,
@@ -63,7 +64,7 @@ import type {
 const CONFLICT_MESSAGE = "リストが変更されています。読み直してください。";
 const CHOOSE_AGAIN_MESSAGE = "追加する項目を選び直してください。";
 
-// D-172・D-270：「お気に入り」（よく使う項目）「グループ」のタブ。買い物のリストだけ、左端に「いつもの」を足す。
+// D-172・D-270：「お気に入り」（よく使う項目）「グループ」のタブ。くり返し使うリスト（D-286）だけ、左端に「いつもの」を足す。
 // 開いたときはいつも左端のタブ
 const SAVED_TABS = [
   { key: "items", label: "お気に入り" },
@@ -97,8 +98,10 @@ type Props = {
   // SC-08-3：候補のカテゴリーの初期値は、このリストのカテゴリー
   listCategoryId: number;
   categories: Category[];
+  // D-287：「いつもの」の見出しの言葉（買い物のリストは「買い足し候補」「最近買ったもの」、ほかは「そろそろやること」「最近チェックしたもの」）
+  reuseWords: ReuseWords;
   // D-270・D-273・D-278：「いつもの」に並べる、このリストの一度チェックした項目（usualShopping。買い足し候補・定番・最近買ったもの）。
-  // 買い物のリストでなければ null（タブを出さない）
+  // くり返し使うリスト（D-286）でなければ null（タブを出さない）
   usual: UsualShopping | null;
   onClose: () => void;
   // 追加できた持ち物（選んだ順）と、よく使うグループから新しく作ったグループ、チェックを外して戻した持ち物（D-270）。
@@ -125,6 +128,7 @@ export function SavedItemPanel({
   listId,
   listCategoryId,
   categories,
+  reuseWords,
   usual,
   onClose,
   onAdded,
@@ -142,7 +146,10 @@ export function SavedItemPanel({
     items: null,
     groups: null,
   });
-  const [tab, setTab] = useState<Tab>(tabs[0].key);
+  const [chosenTab, setTab] = useState<Tab>(tabs[0].key);
+  // D-286：開いている間に、所有者が「くり返し使うリスト」をオフにすると「いつもの」がなくなる（共同編集）。
+  // そのときは「お気に入り」を出す。選んでいたお気に入り・グループと、入力の途中のものは残す
+  const tab: Tab = chosenTab === "usual" && !usual ? "items" : chosenTab;
   const today = useTokyoDay();
   const [categoryId, setCategoryId] = useState(listCategoryId);
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
@@ -582,6 +589,7 @@ export function SavedItemPanel({
           {usual && tab === "usual" ? (
             <UsualList
               usual={usual}
+              words={reuseWords}
               restockExpanded={restockExpanded}
               onExpandRestock={() => setRestockExpanded(true)}
               recentExpanded={recentExpanded}
@@ -953,6 +961,7 @@ function GroupCandidateRow({
 
 type UsualListProps = {
   usual: UsualShopping;
+  words: ReuseWords;
   restockExpanded: boolean;
   onExpandRestock: () => void;
   recentExpanded: boolean;
@@ -973,9 +982,11 @@ type UsualListProps = {
 // 非表示を解除して今日のリストへ戻す（チェック済みならチェックも外す）。
 // D-278（利用者の指示）：その上に「買い足し候補」。そろそろ買う時期の項目を、前回と普段の間隔を添えて出す。自動では選ばない。
 // D-273（利用者が案から選んだ）：下に「最近買ったもの」。1回だけチェックした項目を、前回のチェックが新しい順に並べる。
+// D-287（利用者の指示）：買い物以外のリストでは、見出しを「そろそろやること」「最近チェックしたもの」にする（words）。
 // どちらも、はじめは5件で「もっと見る（n件）」で残り（20件まで）を出す。項目がなければ見出しも出さない
 function UsualList({
   usual: { restock, sections, recent, addedIds, groupNames },
+  words,
   restockExpanded,
   onExpandRestock,
   recentExpanded,
@@ -1005,7 +1016,7 @@ function UsualList({
     <>
       {restock.length > 0 && (
         <LimitedSection
-          heading="買い足し候補"
+          heading={words.restockHeading}
           items={restock}
           initial={RESTOCK_INITIAL}
           expanded={restockExpanded}
@@ -1039,7 +1050,7 @@ function UsualList({
       )}
       {recent.length > 0 && (
         <LimitedSection
-          heading="最近買ったもの"
+          heading={words.recentHeading}
           items={recent}
           initial={RECENT_PURCHASES_INITIAL}
           expanded={recentExpanded}

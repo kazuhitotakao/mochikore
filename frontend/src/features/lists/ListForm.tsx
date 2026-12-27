@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { FieldError } from "@/components/FieldError";
 import { LimitedInput, LimitedTextarea } from "@/components/LimitedInput";
+import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
 import {
@@ -24,13 +25,24 @@ import {
   validateTitle,
 } from "./validation";
 import { ModeratedNotice } from "./PublishConfirmDialog";
+import {
+  pressedRecurring,
+  recurringBase,
+  supportsRecurringSetting,
+} from "./recurring";
 
 // 画面の上からの並び。C-04 で最初のエラーへカーソルを移すのに使う
-const FIELDS = ["title", "category_id", "description"] as const;
+const FIELDS = ["title", "category_id", "is_recurring", "description"] as const;
 
 type EditableList = Pick<
   PackingListDetail,
-  "id" | "title" | "description" | "category" | "moderated_at"
+  | "id"
+  | "title"
+  | "description"
+  | "category"
+  | "moderated_at"
+  | "is_recurring"
+  | "is_recurring_chosen"
 >;
 
 type Props = {
@@ -55,6 +67,17 @@ export function ListForm({ categories, list, returnHref, onSaved }: Props) {
     list?.category.id ?? null,
   );
   const [description, setDescription] = useState(list?.description ?? "");
+  // SC-06-10・D-286：「くり返し使うリスト」。この画面でスイッチを押して選んだ値。null は押していない（押して元の値へ戻したときも）。
+  // 押していなければ送らず、選んでいないリスト（カテゴリーの初期設定に従う）を、選んだことにしない
+  const [recurringChoice, setRecurringChoice] = useState<boolean | null>(null);
+  const selectedCategory = categories.find(
+    (category) => category.id === categoryId,
+  );
+  // 押していないときの向き。前に選んだ設定があればそれを保ち、なければ今選んでいるカテゴリーの初期設定に従う（買い物だけオン）
+  const recurringDefault = recurringBase(list, selectedCategory);
+  const recurring = recurringChoice ?? recurringDefault;
+  // 画面が先に新しくなった間（Laravel がまだ設定を扱えない）は、スイッチを出さない
+  const recurringSupported = supportsRecurringSetting(categories);
   const [submitting, setSubmitting] = useState(false);
   const fieldErrors = useFieldErrors(FIELDS);
   const focusRequested = useRef(false);
@@ -117,7 +140,12 @@ export function ListForm({ categories, list, returnHref, onSaved }: Props) {
 
     // API-08：変更する項目だけ送る（C-03）。Laravel が保存する形にそろえてから比べる
     const changes = list
-      ? changedFields(list, { title, categoryId, description })
+      ? changedFields(list, {
+          title,
+          categoryId,
+          description,
+          recurringChoice,
+        })
       : null;
 
     setSubmitting(true);
@@ -139,7 +167,15 @@ export function ListForm({ categories, list, returnHref, onSaved }: Props) {
           })
         : await clientApi<PackingList>("/lists", {
             method: "POST",
-            body: { title, category_id: categoryId, description },
+            body: {
+              title,
+              category_id: categoryId,
+              description,
+              // D-286：スイッチを押したときだけ送る（送らなければ、カテゴリーの初期設定に従うリストになる）
+              ...(recurringChoice === null
+                ? {}
+                : { is_recurring: recurringChoice }),
+            },
           });
       // 編集のときは、保存できた内容（API-08）を知らせる
       if (list) onSaved?.(saved);
@@ -229,6 +265,36 @@ export function ListForm({ categories, list, returnHref, onSaved }: Props) {
         />
       </fieldset>
 
+      {/* SC-06-10・D-286（利用者の指示）：カテゴリーのすぐ下に、スイッチを1つだけ置く。選んだカテゴリーの初期設定
+          （買い物だけオン）に合わせて向きが変わり、押して選んだ後はカテゴリーを変えても保つ */}
+      {recurringSupported && (
+        <div>
+          <button
+            type="button"
+            id="is_recurring"
+            role="switch"
+            aria-checked={recurring}
+            aria-describedby="is_recurring-help is_recurring-error"
+            disabled={busy}
+            onClick={() => {
+              setRecurringChoice(pressedRecurring(recurring, recurringDefault));
+              fieldErrors.clear("is_recurring");
+            }}
+            className="group flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+          >
+            <span className="font-bold">くり返し使うリスト</span>
+            <SwitchIndicator on={recurring} />
+          </button>
+          <p id="is_recurring-help" className="text-sm text-muted">
+            チェックの履歴から、いつもの項目や、そろそろ必要な項目を提案します。
+          </p>
+          <FieldError
+            id="is_recurring-error"
+            message={fieldErrors.errors.is_recurring}
+          />
+        </div>
+      )}
+
       <div>
         <label htmlFor="description" className="mb-1 block font-bold">
           説明文（任意）
@@ -268,9 +334,14 @@ export function ListForm({ categories, list, returnHref, onSaved }: Props) {
  */
 function changedFields(
   list: EditableList,
-  current: { title: string; categoryId: number | null; description: string },
-): Record<string, string | number | null> {
-  const changes: Record<string, string | number | null> = {};
+  current: {
+    title: string;
+    categoryId: number | null;
+    description: string;
+    recurringChoice: boolean | null;
+  },
+): Record<string, string | number | boolean | null> {
+  const changes: Record<string, string | number | boolean | null> = {};
 
   if (trimLikeLaravel(current.title) !== list.title) {
     changes.title = current.title;
@@ -281,6 +352,10 @@ function changedFields(
   // 空欄は Laravel が null にするので、null と空文字を同じに扱う
   if (normalizeDescription(current.description) !== (list.description ?? "")) {
     changes.description = current.description;
+  }
+  // D-286：スイッチを押して選んだときだけ送る（押していない・押して元の向きへ戻したときは null で、送らない）
+  if (current.recurringChoice !== null) {
+    changes.is_recurring = current.recurringChoice;
   }
 
   return changes;

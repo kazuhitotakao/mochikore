@@ -71,7 +71,7 @@ type Props = {
   trailingInSplit?: boolean;
   // D-161：名前の欄に2行以上を貼り付けたとき。貼り付けは止め、呼び出し側が「まとめて追加」のダイアログを開く
   onPasteLines?: (text: string) => void;
-  // D-277：買い物のリストだけ。名前を打っている間、合うこのリストの項目を入力欄の上に出す。
+  // D-277・D-286：くり返し使うリストだけ。名前を打っている間、合うこのリストの項目を入力欄の上に出す。
   // 候補を押したときだけ、その項目のチェックを外して戻す（onReturn）。Enter・欄外での確定は、今までどおり新しい項目を足す
   purchases?: {
     suggest: (input: string) => PurchaseSuggestion[];
