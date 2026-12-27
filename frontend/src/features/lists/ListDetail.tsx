@@ -60,6 +60,7 @@ import type {
   PackingListGroup,
   PackingListItem,
   PasteItemsResult,
+  ReusedItem,
 } from "@/types/api";
 import { PasteItemsDialog } from "./PasteItemsDialog";
 import { asOneLine } from "./pasteText";
@@ -82,7 +83,7 @@ import { AnimatedItemList } from "./AnimatedItemList";
 import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
 import { HiddenEntriesButton, type HiddenEntry } from "./HiddenEntriesButton";
-import { shownContents } from "./shownContents";
+import { reusableContents, shownContents } from "./shownContents";
 import { unsentGroupItems, unsentGroupItemsNotes } from "./unsentGroupItems";
 import {
   rememberInvitation,
@@ -376,6 +377,12 @@ export function ListDetail({
     () => shownContents(allGroups, allItems),
     [allGroups, allItems],
   );
+  // D-285（利用者の指示）：買い物のリストの「いつもの」・追加欄の候補には、項目だけを非表示にしたものも出す
+  // （選ぶと、非表示を解除して今日のリストへ戻す）。非表示のグループとその中の項目は出さない
+  const reusable = useMemo(
+    () => reusableContents(allGroups, allItems),
+    [allGroups, allItems],
+  );
   // D-250・D-252：下の帯の「非表示」の一覧を開いているか。画面の中だけで持ち、開き直したら閉じて始める（D-238 と同じ）
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const hiddenToggleId = useId();
@@ -433,14 +440,14 @@ export function ListDetail({
   const moderatedNoticeId = useId();
   // 画面下の結果の通知。コピー・移動の後は移し先を「開く」リンクを添える（D-118）。
   // D-255：項目1件を削除した後は「元に戻す」を添え、消した項目（restore）を持つ。
-  // D-271：「いつもの」から戻した後も「元に戻す」を添え、戻した項目のID（recheck）を持つ。
+  // D-271：「いつもの」から戻した後も「元に戻す」を添え、戻した項目と戻す前の状態（recheck。Laravel が返した、D-285）を持つ。
   // D-230：公開リスト詳細（SC-11）で公開リストを削除して戻ったときは、その結果から始める。
   // D-256：公開リスト・限定公開のリストをコピーして移ってきたときも同じ
   const [notice, setNotice] = useState<
     | string
     | { text: string; href: string }
     | { text: string; restore: PackingListItem }
-    | { text: string; recheck: number[] }
+    | { text: string; recheck: ReusedItem[] }
     | null
   >(carried?.text ?? null);
   const [reordering, setReordering] = useState(false);
@@ -942,19 +949,25 @@ export function ListDetail({
   // D-270：「いつもの」から戻した（チェックを外した）持ち物を、保存できた値で一覧へ戻す。
   // 隠れるのを待っている・下へ動くのを待っている分はやめる。
   // D-272：戻した後のチェックは、すぐでも新しい購入として記録する。外した時刻は覚えない（1分以内の付け直しにしない、D-245）。
-  // ここで外れた（画面でチェック済みだった）項目（returned）を、行と同じ名前で返す。ほかの人が先に外していた分は入れない。
-  // D-280：見た後に買われていて Laravel が戻さなかった項目（bought）は、チェック済みのまま新しい記録に替え、別に返す
-  function applyUnchecked(saved: PackingListItem[]): {
+  // Laravel がこの通信で戻した項目（returned）を、行と同じ名前で返す。ほかの人が先に戻していた分は入れない。
+  // D-280：見た後に買われていて Laravel が戻さなかった項目（bought）は、チェック済みのまま新しい記録に替え、別に返す。
+  // D-285：非表示を解除して戻した項目は、一覧に出る。ほかのメンバーが非表示にしていて戻さなかった項目（hidden）も別に返す
+  function applyUnchecked({
+    unchecked_items: saved,
+    reused_items: reused = [],
+  }: Pick<BulkAddResult, "unchecked_items" | "reused_items">): {
     returned: PackingListItem[];
     bought: PackingListItem[];
+    hidden: PackingListItem[];
   } {
-    if (saved.length === 0) return { returned: [], bought: [] };
+    if (saved.length === 0) return { returned: [], bought: [], hidden: [] };
     const savedById = new Map(saved.map((item) => [item.id, item]));
     const result = splitReturned(
-      items.map((item) =>
+      allItems.map((item) =>
         withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
       ),
       saved,
+      reused,
     );
     for (const item of saved) {
       if (item.is_checked) continue;
@@ -962,6 +975,10 @@ export function ListDetail({
       cancelSink(item.id);
       groupCheckUndo.current.delete(item.group_id);
       recentUnchecks.current.delete(item.id);
+    }
+    // D-106：非表示を解除した項目が、空に見えていたグループに入るので、空のときのチェックの記録を外す（Laravel も外す）
+    for (const { id, was_hidden } of reused) {
+      if (was_hidden) clearEmptyGroupCheck(savedById.get(id)?.group_id ?? null);
     }
     setItems((current) =>
       current.map((existing) => {
@@ -993,20 +1010,42 @@ export function ListDetail({
 
   // D-271・D-272（利用者が案から選んだ）：戻した項目を、チェック済みに戻す。1件ずつ押したチェックと同じ順番で API-11 を送るが、
   // undo_reuse を添えるので、前回のチェックと履歴は変わらない（新しい購入にしない）。画面も記録を変えずにチェックだけ付ける。
-  // 戻した後にチェックした項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
-  function handleRecheckUsual(ids: number[]) {
+  // D-285（利用者の指示）：項目ごとに、戻す前の状態（Laravel が返した reused）へ戻す。非表示だった項目は非表示へ、
+  // チェック済みだった項目はチェック済みへ。非表示で未チェックだった項目は、非表示へ戻すだけ。
+  // 戻した後にチェックした・非表示にした・消した項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
+  function handleRecheckUsual(reused: ReusedItem[]) {
     setNotice(null);
     if (!pointerInput.current) pendingFocusId.current = savedItemsButtonId;
     setGroupCheckError(null);
-    for (const item of items) {
-      if (!ids.includes(item.id) || item.is_checked) continue;
+    for (const { id, was_checked, was_hidden } of reused) {
+      const item = items.find((candidate) => candidate.id === id);
+      if (!item || item.is_checked) continue;
+      if (!was_checked) {
+        if (was_hidden) undoUnhide(item);
+        continue;
+      }
       recentUnchecks.current.delete(item.id);
-      handleChanged({ ...item, is_checked: true });
+      if (was_hidden) {
+        // 非表示へ戻る行は一覧から外れるので、隠す・下へ動かすのを待たない
+        cancelHide(item.id);
+        cancelSink(item.id);
+        groupCheckUndo.current.delete(item.group_id);
+        setItems((current) =>
+          current.map((existing) =>
+            existing.id === item.id
+              ? { ...existing, is_checked: true, is_hidden: true }
+              : existing,
+          ),
+        );
+      } else {
+        handleChanged({ ...item, is_checked: true });
+      }
       const pending = pendingItemChecks.current.get(item.id);
       if (pending) {
         pending.wanted = true;
         pending.shownCheckedAt = item.last_checked_at;
         pending.undoReuse = true;
+        pending.undoHidden = was_hidden;
         continue;
       }
       pendingItemChecks.current.set(item.id, {
@@ -1014,9 +1053,46 @@ export function ListDetail({
         before: item,
         shownCheckedAt: item.last_checked_at,
         undoReuse: true,
+        undoHidden: was_hidden,
       });
       enqueueItemSave(list.id, () => saveItemCheck(item.id));
     }
+  }
+
+  // D-285：非表示を解除して戻した未チェックの項目を、非表示へ戻す（「元に戻す」）。チェックは変えない。
+  // undo_reuse を添えるので、ほかのメンバーが先に変えていたら Laravel は非表示にしない。そのときは行を出したまま知らせる
+  function undoUnhide(item: PackingListItem) {
+    const setHidden = (hidden: boolean) =>
+      setItems((current) =>
+        current.map((existing) =>
+          existing.id === item.id
+            ? { ...existing, is_hidden: hidden }
+            : existing,
+        ),
+      );
+    setHidden(true);
+    enqueueItemSave(list.id, async () => {
+      try {
+        const saved = await clientApi<PackingListItem>(`/items/${item.id}`, {
+          method: "PATCH",
+          body: { is_hidden: true, undo_reuse: true },
+        });
+        if (saved.is_hidden) return;
+        setItems((current) =>
+          current.map((existing) =>
+            existing.id === item.id
+              ? keepOmittedFields(saved, existing)
+              : existing,
+          ),
+        );
+        setGroupCheckError(UNDO_REUSE_REFUSED_MESSAGE);
+      } catch (failure) {
+        setHidden(false);
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) router.refresh();
+        else setGroupCheckError(hiddenErrorMessage(failure));
+      }
+    });
   }
 
   // D-277（利用者が案から選んだ）：追加欄の候補を押した。新しい項目を作らずに、その項目のチェックを外して戻す
@@ -1024,9 +1100,10 @@ export function ListDetail({
   // D-281（利用者の指示）：足せたときは何も出さない（続けて打つ邪魔をしない）。足せなかった理由だけを返し、
   // 追加欄の上に出す（入力中は画面下の通知がキーボードに隠れる）。
   // D-146：付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）
+  // D-285：非表示にした項目の候補は、非表示も解除する（unhide_item_ids）
   async function handleReturnPurchase(itemId: number): Promise<string | null> {
-    const shownCheckedAt =
-      items.find((item) => item.id === itemId)?.last_checked_at ?? null;
+    const shown = allItems.find((item) => item.id === itemId);
+    const shownCheckedAt = shown?.last_checked_at ?? null;
     setReturningIds((current) => new Set(current).add(itemId));
     try {
       await waitForItemSaves(list.id);
@@ -1043,13 +1120,14 @@ export function ListDetail({
             // D-280：候補に出していた前回のチェックも送る（その後に買われていたら、Laravel が戻さない）。
             // 付けたばかりで保存の前だった項目は、上で保存を待ったので、保存できた日時を送る
             item_last_checked_ats: [savedCheckedAt(itemId, shownCheckedAt)],
+            unhide_item_ids: shown?.is_hidden ? [itemId] : [],
             base_revision: 0,
           },
         },
       );
-      const { bought } = applyUnchecked(result.unchecked_items);
-      // 戻さなかった理由（見た後に買われていた、D-280）は、失敗の理由と同じ場所に出す
-      return reuseNotice([], bought) || null;
+      const { bought, hidden } = applyUnchecked(result);
+      // 戻さなかった理由（見た後に買われていた D-280・ほかのメンバーが非表示にしていた D-285）は、失敗の理由と同じ場所に出す
+      return reuseNotice([], bought, 0, hidden) || null;
     } catch (failure) {
       if (redirectIfAuthError(failure)) return null;
       if (isNotFound(failure)) {
@@ -1068,15 +1146,16 @@ export function ListDetail({
     }
   }
 
-  // D-277：買い物のリストだけ、追加欄に候補を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で比べる。
+  // D-277：買い物のリストだけ、追加欄に候補を出す。保存中・失敗した名前の編集は行と同じく書いた内容で比べる。
+  // D-285：項目だけを非表示にしたものも出す（非表示のグループの中は除く）。
   // 戻している途中の項目は出さない（2回押して送らない）
   const purchases =
     meta.category.name === SHOPPING_CATEGORY_NAME
       ? {
           suggest: (input: string) =>
             purchaseSuggestions(
-              groups,
-              items
+              reusable.groups,
+              reusable.items
                 .filter((item) => !returningIds.has(item.id))
                 .map((item) =>
                   withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
@@ -1086,6 +1165,7 @@ export function ListDetail({
               id: item.id,
               name: item.name,
               memo: item.memo,
+              hidden: item.is_hidden,
               groupName,
               lastChecked: lastChecked(item.last_checked_at, today),
               added,
@@ -2113,6 +2193,8 @@ export function ListDetail({
         // 保存の間に画面へ出している前回のチェックの日時（付けたばかりなら端末の時刻）。保存できた日時との組を覚える（D-280）
         shownCheckedAt: string | null;
         undoReuse?: boolean;
+        // D-285：「元に戻す」で、非表示へも戻す（非表示を解除して戻した、チェック済みだった項目）
+        undoHidden?: boolean;
       }
     >(),
   );
@@ -2135,6 +2217,7 @@ export function ListDetail({
       pending.wanted = checked;
       pending.shownCheckedAt = shown.last_checked_at;
       pending.undoReuse = false;
+      pending.undoHidden = false;
       return;
     }
     pendingItemChecks.current.set(item.id, {
@@ -2154,14 +2237,20 @@ export function ListDetail({
       const saved = await clientApi<PackingListItem>(`/items/${itemId}`, {
         method: "PATCH",
         body: pending.undoReuse
-          ? { is_checked: true, undo_reuse: true }
+          ? {
+              is_checked: true,
+              ...(pending.undoHidden && { is_hidden: true }),
+              undo_reuse: true,
+            }
           : { is_checked: pending.wanted },
       });
       // D-272：「元に戻す」より先にほかのメンバーが変えていたら、Laravel はチェックを付けない（新しい購入にもしない）。
-      // その後にまた押していなければ、行を外れたままに戻して知らせる
+      // その後にまた押していなければ、行を外れたままに戻して知らせる。
+      // D-285：非表示へも戻すはずだった項目は、非表示・チェック済みの両方になっていなければ断られている。
+      // 画面で先に隠した行を、今の状態に直す
       if (
         pending.undoReuse &&
-        !saved.is_checked &&
+        !(saved.is_checked && (!pending.undoHidden || saved.is_hidden)) &&
         !pendingItemChecks.current.has(itemId)
       ) {
         cancelHide(itemId);
@@ -2211,7 +2300,15 @@ export function ListDetail({
         }
         setItems((current) =>
           current.map((item) =>
-            item.id === itemId ? restoreCheck(item, previous) : item,
+            item.id === itemId
+              ? {
+                  ...restoreCheck(item, previous),
+                  // D-285：「元に戻す」で先に隠していた行は、出し直す
+                  is_hidden: pending.undoHidden
+                    ? previous.is_hidden
+                    : item.is_hidden,
+                }
+              : item,
           ),
         );
       }
@@ -3188,12 +3285,13 @@ export function ListDetail({
               listId={list.id}
               listCategoryId={meta.category.id}
               categories={categories}
-              // D-270・D-273・D-278：買い物のリストだけ「いつもの」を出す。非表示（D-250）は除き、保存中・失敗した名前の編集は行と同じく書いた内容で出す
+              // D-270・D-273・D-278：買い物のリストだけ「いつもの」を出す。保存中・失敗した名前の編集は行と同じく書いた内容で出す。
+              // D-285：項目だけを非表示にしたものも出す（非表示のグループの中は除く）
               usual={
                 meta.category.name === SHOPPING_CATEGORY_NAME
                   ? usualShopping(
-                      groups,
-                      items.map((item) =>
+                      reusable.groups,
+                      reusable.items.map((item) =>
                         withUnsavedEdit(
                           item,
                           unsavedChanges.edits.get(item.id),
@@ -3210,19 +3308,19 @@ export function ListDetail({
                 const intoHiddenGroup =
                   result.items.filter(inHiddenGroup).length;
                 applyAddedWithGroups(result);
-                const { returned, bought } = applyUnchecked(
-                  result.unchecked_items,
-                );
+                const { returned, bought, hidden } = applyUnchecked(result);
                 setPanelOpen(false);
                 // D-271：戻した項目は「元に戻す」を添えて知らせる（お気に入り・グループから足した分は戻さない）。
                 // D-280：見た後に買われていて戻さなかった項目も知らせる。
+                // D-285：ほかのメンバーが非表示にしていて戻さなかった項目も知らせる。
                 // D-250：非表示のグループに入った項目は見えないので、知らせる
-                const text = `${reuseNotice(returned, bought, result.items.length)}${hiddenGroupNotice(intoHiddenGroup)}`;
+                const text = `${reuseNotice(returned, bought, result.items.length, hidden)}${hiddenGroupNotice(intoHiddenGroup)}`;
                 if (returned.length > 0) {
                   setRestoreError(null);
+                  // 「元に戻す」は、Laravel が返した戻す前の状態へ戻す（D-285）
                   setNotice({
                     text,
-                    recheck: returned.map((item) => item.id),
+                    recheck: result.reused_items ?? [],
                   });
                 } else if (text !== "") {
                   setNotice(text);

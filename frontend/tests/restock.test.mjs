@@ -172,6 +172,31 @@ test("同じ商品が今のリストにあれば出さない。メモが違う�
   );
 });
 
+test("非表示にした項目も候補に出す。非表示の同じ商品の項目は、今のリストにあると数えない（D-285）", () => {
+  // チェック済みで非表示・チェックを外して非表示のどちらも、今のリストにはない
+  assert.deepEqual(
+    candidates(
+      bought("小麦粉", 4, 4, { is_hidden: true }),
+      bought("片栗粉", 4, 4, { is_hidden: true, is_checked: false }),
+    ),
+    ["小麦粉", "片栗粉"],
+  );
+  // 同じ商品の項目が非表示でチェックが外れていても、見えている項目の候補を止めない
+  const hiddenLoose = bought("牛乳", 9, null, {
+    is_hidden: true,
+    is_checked: false,
+  });
+  assert.deepEqual(candidates(bought("牛乳", 4, 4), hiddenLoose), ["牛乳"]);
+  // 見えていてチェックが外れている同じ商品の項目があれば、非表示の項目も候補に出さない
+  assert.deepEqual(
+    candidates(
+      bought("小麦粉", 4, 4, { is_hidden: true }),
+      bought("小麦粉", 0, null, { is_checked: false, last_checked_at: null }),
+    ),
+    [],
+  );
+});
+
 test("20件まで", () => {
   const items = Array.from({ length: 25 }, (_, index) =>
     bought(`品${index + 1}`, 4, 4),
@@ -298,6 +323,7 @@ test("選んだ後に、ほかのメンバーが戻した・買った・足し�
   const picked = (item, restock) => ({
     id: item.id,
     lastCheckedAt: item.last_checked_at,
+    hidden: false,
     restock,
   });
   const selections = [picked(yogurt, false), picked(milk, true)];
@@ -363,7 +389,9 @@ test("保存の前に選んだ項目は、自分のチェックが保存でき�
   const shown = "2026-12-25T03:00:02.345Z";
   const saved = "2026-12-25T03:00:05.000000Z";
   const egg = bought("卵", 0, 7, { last_checked_at: shown });
-  const selections = [{ id: egg.id, lastCheckedAt: shown, restock: false }];
+  const selections = [
+    { id: egg.id, lastCheckedAt: shown, hidden: false, restock: false },
+  ];
   const selected = (item) =>
     selectedUsualIds(usualShopping([], [item], TODAY), selections);
 

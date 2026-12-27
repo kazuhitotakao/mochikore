@@ -5,6 +5,7 @@ import {
   purchaseKey,
   sameItemKey,
 } from "./sameItems";
+import { isOnList } from "./shownContents";
 
 // D-277：追加欄に出す候補の数
 export const PURCHASE_SUGGESTIONS_MAX = 3;
@@ -13,7 +14,7 @@ export type PurchaseCandidate = {
   item: PackingListItem;
   // 同じ名前の項目を見分けるための、入っているグループの名前。グループの外なら null
   groupName: string | null;
-  // 今日のリストにある（この項目か、見分けのつかない同じ項目のチェックが外れている）。「追加済み」として出し、押せない
+  // 今日のリストにある（この項目か、見分けのつかない同じ項目が、見えていてチェックが外れている）。「追加済み」として出し、押せない
   added: boolean;
 };
 
@@ -28,8 +29,9 @@ function matchRank(key: string, input: string): number | null {
  * D-277（利用者が案から選んだ）：買い物のリストの追加欄に出す、入力に合うこのリストの項目。3件まで。
  * チェック済みの項目（買って、今日のリストにないもの）は、押すとチェックを外して戻す（新しい項目を作らず、チェックの履歴を
  * 同じ項目に続ける）。チェックが外れている項目は「追加済み」として出し、同じ項目をもう1つ作る前に気づけるようにする。
+ * 非表示にした項目（D-285）は、チェックが外れていても今日のリストにないので、押すと非表示を解除して戻す。
  * 名前の一部が合えば出し、同じ名前・前から合う・途中に含むの順。同じ順の中では、戻せる項目を先に、前回のチェックが新しい順に並べる。
- * 渡すのは非表示を除いた項目・グループ（D-250、「いつもの」と同じ）。
+ * 渡すのは、非表示のグループとその中を除いた項目・グループ（reusableContents、「いつもの」と同じ）。
  * D-284：見分けのつかない同じ項目（グループ・名前・メモが同じ）は、最後にチェックした1行にまとめる。その中に今日のリストに
  * あるものがあれば「追加済み」。同じ合い方・同じ状態の中では、同じ名前（メモ・グループが違うもの）を隣に寄せる
  */
@@ -44,9 +46,7 @@ export function purchaseSuggestions(
   const matched = items.filter(
     (item) => matchRank(purchaseKey(item.name), wanted) !== null,
   );
-  const inList = new Set(
-    matched.filter((item) => !item.is_checked).map(sameItemKey),
-  );
+  const inList = new Set(matched.filter(isOnList).map(sameItemKey));
   const sorted = mergeSameItems(matched)
     .map((item, index) => ({
       // matchRank は上で確かめてある
@@ -82,6 +82,8 @@ export type PurchaseSuggestion = {
   name: string;
   // D-284：同じ名前の項目を見分けるためのメモ
   memo: string | null;
+  // D-285：非表示にした項目（押すと、非表示を解除して戻す）。名前の後ろに目に斜線の印を出す
+  hidden: boolean;
   groupName: string | null;
   lastChecked: string | null;
   added: boolean;
