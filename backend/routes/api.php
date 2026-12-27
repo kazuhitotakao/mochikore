@@ -9,6 +9,7 @@ use App\Http\Controllers\CombinedViewController;
 use App\Http\Controllers\ConvertGroupToItemController;
 use App\Http\Controllers\ConvertItemToGroupController;
 use App\Http\Controllers\CopyPublicPackingListController;
+use App\Http\Controllers\DeleteItemCheckController;
 use App\Http\Controllers\DuplicatePackingListController;
 use App\Http\Controllers\EmailChangeController;
 use App\Http\Controllers\EmailVerificationNotificationController;
@@ -177,6 +178,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/items/{item}', [PackingListItemController::class, 'destroy'])->middleware(NotifyListChange::class);
         // API-91・D-249：チェックの履歴。読むだけなので配信しない
         Route::get('/items/{item}/check-history', ItemCheckHistoryController::class);
+        // API-97・D-283：チェックの履歴を1件消す。前回の日時・チェックが変わるので、ほかのメンバーへ知らせる
+        Route::delete('/items/{item}/check-history/{check}', DeleteItemCheckController::class)
+            ->whereNumber('check')->middleware(NotifyListChange::class);
         // 削除済みの持ち物を読み込めるよう withTrashed を付ける。完全に削除されたものは404
         Route::post('/items/{item}/restore', RestorePackingListItemController::class)->withTrashed()->middleware(NotifyListChange::class);
         // API-75・D-166：項目の名前で空のグループを作り、項目は見出しに変わる

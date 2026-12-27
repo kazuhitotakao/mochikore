@@ -106,9 +106,11 @@ class CheckHistoryTest extends ListApiTestCase
         $this->at('2026-12-05 07:15:00');
         $this->check($this->milk);
 
+        // D-283：1件ずつ消すための行の番号と、見ている人が消せるかも返す
+        [$first, $second] = $this->milk->checks()->orderBy('id')->pluck('id')->all();
         $this->history($this->milk)->assertOk()->assertExactJson(['data' => [
-            ['checked_at' => '2026-12-04T22:15:00.000000Z', 'checked_by' => null],
-            ['checked_at' => '2026-12-01T00:00:00.000000Z', 'checked_by' => null],
+            ['id' => $second, 'checked_at' => '2026-12-04T22:15:00.000000Z', 'checked_by' => null, 'can_delete' => true],
+            ['id' => $first, 'checked_at' => '2026-12-01T00:00:00.000000Z', 'checked_by' => null, 'can_delete' => true],
         ]]);
         // 外しただけでは増えない。記録は項目ごと
         $this->assertSame(2, PackingListItemCheck::count());

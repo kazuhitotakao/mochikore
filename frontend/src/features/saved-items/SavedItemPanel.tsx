@@ -104,6 +104,10 @@ type Props = {
   onAdded: (result: BulkAddResult) => void;
   // 409 で読み直した、このリストの最新の持ち物
   onListReloaded: (items: PackingListItem[]) => void;
+  // D-283：チェックの履歴を消した後の項目。親が一覧へ反映し、「いつもの」などを出し直す
+  onHistoryChanged: (item: PackingListItem) => void;
+  // D-283：消そうとした履歴が、ほかの端末・メンバーの操作で変わっていた。親がリストを読み直す
+  onHistoryOutOfDate: () => void;
 };
 
 // 読み込んだ結果。どの読み込みの結果かを key で区別し、古い結果を表示しない
@@ -123,6 +127,8 @@ export function SavedItemPanel({
   onClose,
   onAdded,
   onListReloaded,
+  onHistoryChanged,
+  onHistoryOutOfDate,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const router = useRouter();
@@ -701,6 +707,21 @@ export function SavedItemPanel({
               (item) => item.id === historyItem.id,
             )?.purchase_interval_days
           }
+          // 履歴を消して候補から外れた項目（履歴が0件・「最近買ったもの」の20件より後）は、最後に受け取った値で出す
+          isChecked={
+            (usual ? usualRows(usual) : []).find(
+              (item) => item.id === historyItem.id,
+            )?.is_checked ?? historyItem.is_checked
+          }
+          onChanged={(saved) => {
+            setHistoryItem((current) =>
+              current?.id === saved.id
+                ? { ...current, is_checked: saved.is_checked }
+                : current,
+            );
+            onHistoryChanged(saved);
+          }}
+          onOutOfDate={onHistoryOutOfDate}
           onClose={() => setHistoryItem(null)}
         />
       )}

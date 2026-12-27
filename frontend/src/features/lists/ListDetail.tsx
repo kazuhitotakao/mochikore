@@ -976,6 +976,25 @@ export function ListDetail({
     return result;
   }
 
+  // D-283（利用者の指示）：チェックの履歴を消した後の項目（API-97）を、一覧へ反映する。
+  // チェックを取り消したときは行が未チェックへ戻るので、隠れるのを待っている・下へ動くのを待っている分はやめる。
+  // 前回の日時・1つ前・普段の購入間隔が変わり、「いつもの」「最近買ったもの」「買い足し候補」・追加欄の候補も、この値から出し直される
+  function applyHistoryChange(saved: PackingListItem) {
+    if (!saved.is_checked) {
+      cancelHide(saved.id);
+      cancelSink(saved.id);
+      groupCheckUndo.current.delete(saved.group_id);
+      recentUnchecks.current.delete(saved.id);
+    }
+    setItems((current) =>
+      current.map((existing) =>
+        existing.id === saved.id
+          ? keepOmittedFields(saved, existing)
+          : existing,
+      ),
+    );
+  }
+
   // D-271・D-272（利用者が案から選んだ）：戻した項目を、チェック済みに戻す。1件ずつ押したチェックと同じ順番で API-11 を送るが、
   // undo_reuse を添えるので、前回のチェックと履歴は変わらない（新しい購入にしない）。画面も記録を変えずにチェックだけ付ける。
   // 戻した後にチェックした項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
@@ -3296,6 +3315,8 @@ export function ListDetail({
                   setNotice(text);
                 }
               }}
+              onHistoryChanged={applyHistoryChange}
+              onHistoryOutOfDate={() => syncNow()}
               onListReloaded={(latest) => {
                 // SC-08-6：409 で読み直した最新の持ち物を表示する。表示切替は残す。
                 // API-29 が返さない値（チェックした人・普段の購入間隔など）は前のまま。
@@ -3355,6 +3376,12 @@ export function ListDetail({
                 allItems.find((item) => item.id === historyItem.id)
                   ?.purchase_interval_days
               }
+              isChecked={
+                allItems.find((item) => item.id === historyItem.id)
+                  ?.is_checked ?? historyItem.is_checked
+              }
+              onChanged={applyHistoryChange}
+              onOutOfDate={() => syncNow()}
               onClose={() => cancelRowMenuDialog(() => setHistoryItem(null))}
             />
           )}
