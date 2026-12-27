@@ -192,6 +192,51 @@ class PackingListItemService
     }
 
     /**
+     * API-97 チェックの履歴を1件消す（D-283、利用者の指示）。チェックだけの変更なので、版も親の更新日時も変えない（D-25）。
+     * 消す履歴は行の番号で決める（日時・順番では決めない）。見つからなければ404（ほかの端末で先に消したときも）。
+     * いちばん新しい履歴で、項目が今チェック済みなら「チェックの取り消し」として、チェックも外す。
+     * 画面がチェックを外すと確かめた（$uncheck）ときだけ外し、そうでなければ何も変えずに断る
+     * （古い画面の「履歴を削除」で、チェックを外さない）。ほかの人が後からチェックしていれば、いちばん新しい履歴ではないので、
+     * その人のチェックは外れない。
+     */
+    public function deleteCheck(User $user, PackingListItem $item, int $checkId, bool $uncheck): PackingListItem
+    {
+        return DB::transaction(function () use ($user, $item, $checkId, $uncheck) {
+            // チェック（API-11・37）と同じ親リストのロックで、同じ項目のチェック・ほかの履歴の削除と混ざらないようにする
+            $list = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
+            abort_unless($list->isAccessibleBy($user), 404);
+            $item = $list->items()->visibleTo($user)->with('group')->findOrFail($item->id);
+            $item->setRelation('packingList', $list);
+
+            $this->checkHistory->ensureRecorded($item);
+            // ほかの項目・ほかのリストの履歴の番号は、ないものと同じ404
+            $check = $item->checks()->findOrFail($checkId);
+
+            $members = $list->members()->pluck('user_id');
+            $memberIds = $members->isEmpty() ? $members : $members->push($list->user_id);
+            if (! CheckHistoryService::canDelete($check, $user, $memberIds->toBase())) {
+                throw ValidationException::withMessages(['_form' => [__('validation.check_history.not_yours')]]);
+            }
+
+            $latest = $this->checkHistory->latestOf($item)?->is($check) === true;
+            if ($latest && $item->is_checked && ! $uncheck) {
+                throw ValidationException::withMessages(['uncheck' => [__('validation.check_history.checked')]]);
+            }
+
+            $check->delete();
+            $this->checkHistory->syncItem($item);
+            if ($latest) {
+                $item->is_checked = false;
+                // D-245：外した時刻は消した履歴のものなので覚えない。この後のチェックは、すぐでも新しい購入として記録する
+                $item->unchecked_at = null;
+            }
+            $item->save();
+
+            return $item;
+        });
+    }
+
+    /**
      * API-12 持ち物の削除。D-35：同じ内容画面の間は同じidのまま戻せるよう一時削除にする。
      * ほかの持ち物の番号は詰めない（D-31）。
      *
@@ -686,11 +731,15 @@ class PackingListItemService
             || $existing->whereIn('id', $groupIds)->contains(fn (PackingListGroup $group) => ! $group->isPrivate());
         $this->privateGroups->recordChange($locked, $user, $sharedChanged);
 
+        // is_checked・last_checked_at などのDBの既定値も返すため、足した順（sort_order）で読み直す
+        $added = $locked->items()->where('sort_order', '>=', $firstSortOrder)->orderBy('sort_order')->get();
+        // D-283：チェック済みで足した項目（API-74、D-163）も、履歴に行を残す（1件ずつ番号で消せるようにする）
+        $this->checkHistory->record($added, $user->id);
+
         return [
             'grouping_revision' => $this->privateGroups->revisionFor($locked, $user),
             'groups' => $createdGroups->map(fn (PackingListGroup $group) => $group->refresh()),
-            // is_checked・last_checked_at などのDBの既定値も返すため、足した順（sort_order）で読み直す
-            'items' => $locked->items()->where('sort_order', '>=', $firstSortOrder)->orderBy('sort_order')->get(),
+            'items' => $added,
         ];
     }
 

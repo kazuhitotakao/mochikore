@@ -222,8 +222,12 @@ export type PackingListItem = {
 // API-91・D-249・D-264：項目のチェックの履歴の1件（新しい順に10件まで）。checked_at は UTC。
 // checked_by はメンバーがいる共同編集のリストで、今の所有者・メンバーが付けたときだけ（D-130 と同じ）。それ以外は null
 export type ItemCheck = {
+  // D-283：1件ずつ消すための番号。最後のチェックから補った行のない履歴は null（消せない）
+  id: number | null;
   checked_at: string;
   checked_by: MemberName | null;
+  // D-283：見ている人が消せるか。共同編集のリストで、今のメンバーのほかの人が付けた履歴は false
+  can_delete: boolean;
 };
 
 // D-130・D-223：チェックした人・追加・変えた人の表示名。自分の分も返す。利用者のIDは返さない（D-119）

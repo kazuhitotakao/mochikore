@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\PackingListItem;
 use App\Models\PackingListItemCheck;
+use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
@@ -11,6 +12,7 @@ use Illuminate\Support\Collection;
  * D-249（利用者が案から選んだ）：項目のチェックの履歴。D-264 で繰り返し利用の設定をやめ、すべての項目で記録する。
  * チェックを付けたとき（API-11・37）に記録し、項目ごとに新しい順で PackingListItemCheck::MAX_PER_ITEM 件まで残す。
  * 親リストをロックしたトランザクションの中で呼ぶ（同じ項目のチェックが同時に届いても混ざらない）。
+ * D-283：利用者が1件ずつ消せる（API-97）。消した後は、項目の最後のチェックとその1つ前を、残った履歴に合わせる。
  */
 class CheckHistoryService
 {
@@ -85,6 +87,64 @@ class CheckHistoryService
 
         return $checks->sortByDesc(fn (PackingListItemCheck $check) => $check->checked_at->getTimestamp())
             ->take(PackingListItemCheck::MAX_PER_ITEM)->values();
+    }
+
+    /**
+     * D-283：項目の最後のチェックとその1つ前（last_checked_at・previous_checked_at）が履歴になければ、行として足す。
+     * 履歴を番号で1件消す前に呼ぶ。消した後に残りの履歴から入れ直しても、行のないチェックを失わない。
+     */
+    public function ensureRecorded(PackingListItem $item): void
+    {
+        $recorded = $item->checks()->get(['checked_at'])
+            ->map(fn (PackingListItemCheck $check) => $check->checked_at->getTimestamp())->all();
+
+        $rows = [];
+        // 古いほう（1つ前）から足し、番号の順を日時の順にそろえる
+        foreach ([[$item->previous_checked_at, $item->previous_checked_by], [$item->last_checked_at, $item->checked_by]] as [$at, $by]) {
+            if ($at !== null && ! in_array($at->getTimestamp(), $recorded, true)) {
+                $rows[] = ['packing_list_item_id' => $item->id, 'checked_at' => $at, 'checked_by' => $by];
+                $recorded[] = $at->getTimestamp();
+            }
+        }
+        if ($rows !== []) {
+            PackingListItemCheck::insert($rows);
+        }
+    }
+
+    /**
+     * D-283：いちばん新しい履歴。同じ日時なら、後から記録したほう（API-91 の先頭と同じ）。
+     */
+    public function latestOf(PackingListItem $item): ?PackingListItemCheck
+    {
+        return $item->checks()->orderByDesc('checked_at')->orderByDesc('id')->first();
+    }
+
+    /**
+     * D-283：履歴を消した後、項目の最後のチェックとその1つ前を、残った履歴の新しい2件に合わせる（保存は呼ぶ側）。
+     * 残っていなければ空にする（一度もチェックしていない項目と同じになる）。
+     * 消した履歴が、1分以内の押し間違いの戻し（D-122）で戻ってこないようにするため、1つ前も必ず入れ直す。
+     */
+    public function syncItem(PackingListItem $item): void
+    {
+        $newest = $item->checks()->orderByDesc('checked_at')->orderByDesc('id')->limit(2)->get();
+
+        $item->last_checked_at = $newest->get(0)?->checked_at;
+        $item->checked_by = $newest->get(0)?->checked_by;
+        $item->previous_checked_at = $newest->get(1)?->checked_at;
+        $item->previous_checked_by = $newest->get(1)?->checked_by;
+    }
+
+    /**
+     * D-283：この人が消せる履歴か。今の所有者・メンバーのうち、ほかの人が付けた履歴だけは消せない。
+     * 自分の履歴と、持ち主が今のリストにいない履歴（抜けた・外された・退会した人、付けた人の記録がないもの）は消せる。
+     * 行のない履歴（API-91 が最後のチェックから補ったもの）は、番号で指定できないので消せない。
+     *
+     * @param  Collection<int, int>  $memberIds  今の所有者とメンバーの利用者ID。個人用のリストでは空
+     */
+    public static function canDelete(PackingListItemCheck $check, User $user, Collection $memberIds): bool
+    {
+        return $check->exists
+            && ($check->checked_by === null || $check->checked_by === $user->id || ! $memberIds->contains($check->checked_by));
     }
 
     /**
