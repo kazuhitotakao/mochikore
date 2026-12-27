@@ -99,6 +99,8 @@ class UsualShoppingTest extends ListApiTestCase
                     // D-130・D-223：個人用のリストでは、チェックした人・足した人を返さない
                     'checked_by' => null, 'edited_by' => null,
                 ]],
+                // D-285：実際に戻した持ち物と、戻す前の状態
+                'reused_items' => [['id' => $this->milk->id, 'was_checked' => true, 'was_hidden' => false]],
             ],
         ]);
 

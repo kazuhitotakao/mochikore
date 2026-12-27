@@ -68,6 +68,7 @@ class BulkAddItemsTest extends ListApiTestCase
                 ],
                 // D-270：「いつもの買い物」から戻した持ち物はない
                 'unchecked_items' => [],
+                'reused_items' => [],
             ],
         ]);
 

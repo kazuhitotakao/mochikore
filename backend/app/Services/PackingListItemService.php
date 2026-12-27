@@ -83,6 +83,7 @@ class PackingListItemService
     /**
      * API-11 項目の名前・メモ・チェック・非表示の変更。
      * D-272：undo_reuse が true のチェックは、「戻す」（API-34 の item_ids）の取り消し。記録を変えずにチェック済みへ戻す。
+     * D-285：非表示を解除して戻した項目の取り消しは、undo_reuse と一緒に is_hidden: true も受け取り、非表示へ戻す。
      *
      * @param  array{name?: string, memo?: string|null, is_checked?: bool, is_hidden?: bool, undo_reuse?: bool}  $attributes
      */
@@ -100,9 +101,10 @@ class PackingListItemService
             unset($attributes['undo_reuse']);
             if ($undoReuse) {
                 // D-272：取り消せないときは、チェックを付けない（新しい購入として記録しない）。
-                // 取り消せるときは、日時・付けた人・履歴を変えずにチェックだけ戻す
-                if (! $this->canUndoReuse($user, $item)) {
-                    unset($attributes['is_checked']);
+                // 取り消せるときは、日時・付けた人・履歴を変えずにチェックだけ戻す。
+                // D-285：非表示へ戻すのも、取り消せるときだけ（取り消せないときは、チェックも非表示も変えない）
+                if (! $this->canUndoReuse($user, $item, ($attributes['is_checked'] ?? false) === true)) {
+                    unset($attributes['is_checked'], $attributes['is_hidden']);
                 }
             } elseif (array_key_exists('is_checked', $attributes)) {
                 $this->recordCheck($user, $item, $attributes['is_checked']);
@@ -181,11 +183,14 @@ class PackingListItemService
      * 記録を変えずにチェック済みへ戻す。戻した本人が、まだ外れたままの項目を取り消すときだけ。
      * ほかのメンバーが先に戻した・名前を変えた（edited_by が別の人）、1件ずつ外し直した（unchecked_at がある）、
      * すでにチェックされた、一度もチェックしていない項目は、何も変えない（ほかの人の操作を上書きしない）。
+     * D-285：戻した後に非表示にされた項目も、何も変えない。非表示の解除だけを取り消す（チェックは戻さない）ときは、
+     * チェックしたことがない項目でもよい（$restoresCheck が false）。
      */
-    private function canUndoReuse(User $user, PackingListItem $item): bool
+    private function canUndoReuse(User $user, PackingListItem $item, bool $restoresCheck): bool
     {
         return ! $item->is_checked
-            && $item->last_checked_at !== null
+            && ! $item->is_hidden
+            && (! $restoresCheck || $item->last_checked_at !== null)
             && $item->unchecked_at === null
             && $item->edited_by === $user->id;
     }
@@ -480,9 +485,10 @@ class PackingListItemService
      * @param  list<int>  $savedGroupIds
      * @param  list<int>  $itemIds
      * @param  list<string|null>  $seenCheckedAts  D-280：画面が見ていた、$itemIds の前回のチェックの日時（同じ順）。送らなければ []
-     * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>, unchecked_items: Collection<int, PackingListItem>}
+     * @param  list<int>  $unhideItemIds  D-285：$itemIds のうち、画面が非表示と見ていて、非表示を解除して戻す項目。送らなければ []
+     * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>, unchecked_items: Collection<int, PackingListItem>, reused_items: list<array{id: int, was_checked: bool, was_hidden: bool}>}
      */
-    public function addFromSaved(PackingList $list, User $user, array $savedItemIds, array $savedGroupIds, array $itemIds, int $baseRevision, array $seenCheckedAts = []): array
+    public function addFromSaved(PackingList $list, User $user, array $savedItemIds, array $savedGroupIds, array $itemIds, int $baseRevision, array $seenCheckedAts = [], array $unhideItemIds = []): array
     {
         // V-12：本人の、今ある候補だけ。他人の候補・削除済み・存在しない候補が1つでもあれば全体を拒否する。
         // D-97 で数える件数にグループの中の項目も入るので、数える前に読む（候補を変えられるのは本人だけ）
@@ -512,7 +518,7 @@ class PackingListItemService
         ], $savedGroupIds);
 
         // D-97：足す項目の件数（グループの中も）を、足した本人の1時間の件数に数える。超えるときは1件も追加しない
-        return $this->additionLimiter->attempt($user->id, $this->countItems($items, $groups), fn () => DB::transaction(function () use ($user, $list, $items, $groups, $itemIds, $baseRevision, $seenCheckedAts) {
+        return $this->additionLimiter->attempt($user->id, $this->countItems($items, $groups), fn () => DB::transaction(function () use ($user, $list, $items, $groups, $itemIds, $baseRevision, $seenCheckedAts, $unhideItemIds) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
             $adding = $items !== [] || $groups !== [];
 
@@ -523,12 +529,12 @@ class PackingListItemService
                 throw new ApiException(ApiErrorCode::GroupingConflict, 'リストが変更されています。読み直してください。');
             }
 
-            $unchecked = $this->uncheckForReuse($locked, $user, $itemIds, $seenCheckedAts);
+            $reused = $this->uncheckForReuse($locked, $user, $itemIds, $seenCheckedAts, $unhideItemIds);
             $result = $adding
                 ? $this->insertWithGroups($user, $locked, $items, $groups)
                 : ['grouping_revision' => $locked->grouping_revision, 'groups' => new Collection, 'items' => new Collection];
 
-            return [...$result, 'unchecked_items' => $unchecked];
+            return [...$result, 'unchecked_items' => $reused['items'], 'reused_items' => $reused['reused']];
         }));
     }
 
@@ -544,20 +550,33 @@ class PackingListItemService
      * ほかの項目はそのまま戻す（1件のために全体を断らない）。見ていた日時を送らない旧画面は、今までどおり比べない。
      * 比べるのは API が返した日時どうしなので、幅を持たせずにそのまま比べる（幅があると、その間の購入を戻してしまう）。
      * 画面は、自分のチェックの保存が終わってから、保存できた日時を送る（端末の時刻は送らない）。
+     * D-285（利用者の指示）：項目だけを非表示にしたものも戻せる。画面が非表示と見ていた項目（$unhideItemIds）は、非表示を解除し、
+     * チェック済みならチェックも外す（未チェックなら解除だけ）。新しいチェックの記録は作らない。
+     * 非表示なのに解除を頼まれていない項目は、何も変えない（ほかのメンバーが非表示にしたのを、古い画面から解除しない。
+     * 見えないままチェックだけ外すこともしない）。非表示のグループの中の項目は戻せない（グループを見せない・所属を変えない）。
+     * 戻した項目と、戻す前の状態（reused）も返す。画面の「元に戻す」は、画面が見ていた古い状態ではなく、この状態へ戻す。
      *
      * @param  list<int>  $itemIds
      * @param  list<string|null>  $seenCheckedAts  $itemIds と同じ順。送らなければ []
-     * @return Collection<int, PackingListItem>
+     * @param  list<int>  $unhideItemIds
+     * @return array{items: Collection<int, PackingListItem>, reused: list<array{id: int, was_checked: bool, was_hidden: bool}>}
      */
-    private function uncheckForReuse(PackingList $locked, User $user, array $itemIds, array $seenCheckedAts): Collection
+    private function uncheckForReuse(PackingList $locked, User $user, array $itemIds, array $seenCheckedAts, array $unhideItemIds): array
     {
         if ($itemIds === []) {
-            return new Collection;
+            return ['items' => new Collection, 'reused' => []];
         }
 
         // このリストの削除していない持ち物だけ
-        $current = $locked->items()->whereKey($itemIds)->get(['id', 'last_checked_at'])->keyBy('id');
+        $current = $locked->items()->whereKey($itemIds)->get(['id', 'group_id', 'is_checked', 'is_hidden', 'last_checked_at'])->keyBy('id');
         if ($current->count() !== count($itemIds)) {
+            throw ValidationException::withMessages([
+                'item_ids' => [__('validation.custom.saved_item_ids.list')],
+            ]);
+        }
+        // D-285：非表示のグループの中の項目は、画面に出していない。届いたら選び直してもらう（何も変えない）
+        $groupIds = $current->pluck('group_id')->filter()->unique();
+        if ($groupIds->isNotEmpty() && $locked->groups()->whereKey($groupIds)->where('is_hidden', true)->exists()) {
             throw ValidationException::withMessages([
                 'item_ids' => [__('validation.custom.saved_item_ids.list')],
             ]);
@@ -571,10 +590,34 @@ class PackingListItemService
             }
         }
 
-        $locked->items()->whereKey(array_diff($itemIds, $boughtSince))->where('is_checked', true)
-            ->update(['is_checked' => false, 'unchecked_at' => null, 'edited_by' => $user->id]);
+        $reused = [];
+        foreach ($itemIds as $id) {
+            $item = $current[$id];
+            if (in_array($id, $boughtSince, true)
+                || ($item->is_hidden && ! in_array($id, $unhideItemIds, true))
+                // すでに今日のリストにある（ほかのメンバーが先に戻したなど）
+                || (! $item->is_checked && ! $item->is_hidden)) {
+                continue;
+            }
+            $reused[] = ['id' => $id, 'was_checked' => $item->is_checked, 'was_hidden' => $item->is_hidden];
+        }
 
-        return $locked->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get();
+        if ($reused !== []) {
+            $locked->items()->whereKey(array_column($reused, 'id'))
+                ->update(['is_checked' => false, 'is_hidden' => false, 'unchecked_at' => null, 'edited_by' => $user->id]);
+
+            // D-106・D-250：非表示の項目を戻すと、空に見えていたグループに項目が入るので、空のときのチェックの記録を外す（API-11 と同じ）
+            $filledGroupIds = collect($reused)->where('was_hidden', true)
+                ->map(fn (array $entry) => $current[$entry['id']]->group_id)->filter()->unique();
+            if ($filledGroupIds->isNotEmpty()) {
+                $locked->groups()->whereKey($filledGroupIds)->update(['is_checked' => false]);
+            }
+        }
+
+        return [
+            'items' => $locked->items()->whereKey($itemIds)->orderBy('sort_order')->orderBy('id')->get(),
+            'reused' => $reused,
+        ];
     }
 
     /**

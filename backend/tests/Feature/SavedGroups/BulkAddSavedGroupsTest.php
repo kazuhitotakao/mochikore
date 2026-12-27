@@ -109,6 +109,7 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
                     $item(2, $created[1]->id, 7),
                 ],
                 'unchecked_items' => [],
+                'reused_items' => [],
             ],
         ]);
         $this->assertSame(['ハンカチ', '歯ブラシ', 'タオル'], $added->pluck('name')->all());

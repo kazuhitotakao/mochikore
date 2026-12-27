@@ -38,11 +38,11 @@ class UpdatePackingListItemRequest extends FormRequest
             'is_repeating' => ['bail', 'sometimes', 'required', 'boolean:strict'],
             // V-44・D-250：非表示。JSON の true/false だけ
             'is_hidden' => ['bail', 'sometimes', 'required', 'boolean:strict'],
-            // V-09・D-272：「戻す」の取り消し（画面の「元に戻す」）。JSON の true/false だけで、is_checked と一緒に送る。
-            // true はチェックを付けるとき（is_checked が true）だけ
+            // V-09・D-272：「戻す」の取り消し（画面の「元に戻す」）。JSON の true/false だけで、is_checked か is_hidden と一緒に送る。
+            // true は、戻す前の状態へ戻すとき（チェックを付ける is_checked: true・非表示へ戻す is_hidden: true、D-285）だけ
             'undo_reuse' => ['bail', 'sometimes', 'required', 'boolean:strict', function (string $attribute, mixed $value, \Closure $fail) {
-                $checked = $this->input('is_checked');
-                if (! is_bool($checked) || ($value === true && ! $checked)) {
+                $sent = array_filter([$this->input('is_checked'), $this->input('is_hidden')], is_bool(...));
+                if ($sent === [] || ($value === true && in_array(false, $sent, true))) {
                     $fail(__('validation.custom.undo_reuse.boolean'));
                 }
             }],
