@@ -19,7 +19,7 @@ class ResetChecksController extends Controller
 
         // 削除済みの持ち物は対象にせず、チェックを保つ（SoftDeletes の範囲外）。
         // D-25：チェックだけでは親リストの更新日時を変えず、構造も変えないので revision も増やさない
-        $service->resetChecks($request->user(), $list);
+        $service->resetChecks($list);
 
         return response()->noContent();
     }

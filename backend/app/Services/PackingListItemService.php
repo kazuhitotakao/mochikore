@@ -24,7 +24,6 @@ class PackingListItemService
 {
     public function __construct(
         private ItemAdditionLimiter $additionLimiter,
-        private PrivateGroupService $privateGroups,
         private CheckHistoryService $checkHistory,
     ) {}
 
@@ -40,7 +39,7 @@ class PackingListItemService
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
             $this->ensureRoom($locked, 1);
 
-            $anchor = $position === null ? null : $this->makeRoomAfter($locked, $user, $position);
+            $anchor = $position === null ? null : $this->makeRoomAfter($locked, $position);
             // 末尾に足す場合は削除済みの番号を詰めない（D-31）。
             $item = $locked->items()->make([
                 'name' => $name,
@@ -54,18 +53,19 @@ class PackingListItemService
             $item->edited_by = $user->id;
             $item->save();
 
-            $this->privateGroups->recordChange($locked, $user, $anchor === null || ! $anchor->isPrivate());
+            // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
+            $locked->increment('grouping_revision');
 
-            // DB の既定値を読み直し、通知判定に使うグループの公開範囲はロック中の値を保つ。
-            return $item->refresh()->setRelation('group', $anchor?->group);
+            // DB の既定値を読み直す
+            return $item->refresh();
         }));
     }
 
     /** @param array{group_id: int, item_id: int} $position */
-    private function makeRoomAfter(PackingList $locked, User $user, array $position): PackingListItem
+    private function makeRoomAfter(PackingList $locked, array $position): PackingListItem
     {
         $groupItems = $locked->items()->where('group_id', $position['group_id']);
-        $anchor = (clone $groupItems)->visibleTo($user)->with('group')->find($position['item_id']);
+        $anchor = (clone $groupItems)->find($position['item_id']);
         if ($anchor === null) {
             throw ValidationException::withMessages([
                 'insert_after' => [__('validation.item_insert_position')],
@@ -92,7 +92,7 @@ class PackingListItemService
             // API-38 が削除対象を確かめている間は、チェックを変えない。
             $list = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
             abort_unless($list->isAccessibleBy($user), 404);
-            $item = $list->items()->visibleTo($user)->with('group')->findOrFail($item->id);
+            $item = $list->items()->findOrFail($item->id);
             $item->setRelation('packingList', $list);
 
             $lastCheckedAt = $item->last_checked_at;
@@ -130,9 +130,8 @@ class PackingListItemService
                 }
             }
 
-            // D-24・D-25：名前・メモ（D-141）を変えたリストは一覧の上に戻す。チェックだけでは親の日時を変えない。
-            // D-236：「自分だけ」のグループの項目は、ほかのメンバーの一覧の順番を動かさないよう、親の日時を変えない
-            if ($renamed && ! $item->isPrivate()) {
+            // D-24・D-25：名前・メモ（D-141）を変えたリストは一覧の上に戻す。チェックだけでは親の日時を変えない
+            if ($renamed) {
                 $list->touch();
             }
 
@@ -205,7 +204,7 @@ class PackingListItemService
             // チェック（API-11・37）と同じ親リストのロックで、同じ項目のチェック・ほかの履歴の削除と混ざらないようにする
             $list = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
             abort_unless($list->isAccessibleBy($user), 404);
-            $item = $list->items()->visibleTo($user)->with('group')->findOrFail($item->id);
+            $item = $list->items()->findOrFail($item->id);
             $item->setRelation('packingList', $list);
 
             $this->checkHistory->ensureRecorded($item);
@@ -242,21 +241,19 @@ class PackingListItemService
      *
      * @return bool 親リストの is_public（D-136：削除しても公開内容は変わらない）
      */
-    public function delete(User $user, PackingListItem $item): bool
+    public function delete(PackingListItem $item): bool
     {
-        return DB::transaction(function () use ($user, $item) {
+        return DB::transaction(function () use ($item) {
             $locked = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
 
-            // 同じ持ち物の削除が同時に届いても、2回目は削除済みとして404にし、revision を二重に増やさない。
-            // D-236：ロックを待つ間にほかのメンバーの「自分だけ」のグループへ入った項目も、存在しない項目と同じ404にする
-            $target = $locked->items()->visibleTo($user)->whereKey($item->id)->first()
+            // 同じ持ち物の削除が同時に届いても、2回目は削除済みとして404にし、revision を二重に増やさない
+            $target = $locked->items()->whereKey($item->id)->first()
                 ?? throw (new ModelNotFoundException)->setModel(PackingListItem::class);
             $target->delete();
 
             // updated_at も新しくなり、削除したリストは一覧の上に戻る（D-24）。
-            // D-136：公開内容は写しなので、0件になっても自動で非公開にしない（D-51をやめた）。
-            // D-236：「自分だけ」のグループの項目なら、本人の版だけを進める
-            $this->privateGroups->recordChange($locked, $user, ! $target->isPrivate());
+            // D-136：公開内容は写しなので、0件になっても自動で非公開にしない（D-51をやめた）
+            $locked->increment('grouping_revision');
 
             return $locked->is_public;
         });
@@ -266,22 +263,20 @@ class PackingListItemService
      * API-38 選んだ持ち物とグループをまとめて削除する（F-26、D-100）。確認してから消すので、画面は戻す候補にしない。
      * 持ち物は1件ずつの削除と同じく一時削除（deleted_at）にし、定期処理で完全に消す（D-35）。
      * 選んだグループに画面で見えていなかった持ち物（別の端末で足したもの）は消さず、DB の SET NULL で未分類へ移る。
-     * D-236：「自分だけ」のグループは、見えていなかった持ち物も未分類（みんなで共有）へ移さず、一緒に完全に消す。
      *
      * @param  list<int>  $itemIds
      * @param  list<int>  $groupIds
      * @return bool 親リストの is_public（D-136：削除しても公開内容は変わらない）
      */
-    public function bulkDelete(User $user, PackingList $list, array $itemIds, array $groupIds, bool $checkedOnly = false): bool
+    public function bulkDelete(PackingList $list, array $itemIds, array $groupIds, bool $checkedOnly = false): bool
     {
-        return DB::transaction(function () use ($user, $list, $itemIds, $groupIds, $checkedOnly) {
+        return DB::transaction(function () use ($list, $itemIds, $groupIds, $checkedOnly) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // V-20：ロックした後で、同じリストの削除していない持ち物と、同じリストのグループか確かめる。
-            // 1件でも違えば、何も消さずに全体を拒否する。
-            // D-236：ほかのメンバーの「自分だけ」のグループと中の項目は、存在しないものと同じに断る
-            $groups = $locked->groups()->visibleTo($user)->whereKey($groupIds)->get();
-            $items = $locked->items()->visibleTo($user)->whereKey($itemIds);
+            // 1件でも違えば、何も消さずに全体を拒否する
+            $validGroups = $locked->groups()->whereKey($groupIds)->count() === count($groupIds);
+            $items = $locked->items()->whereKey($itemIds);
             // D-265：画面の「チェック済みを削除」はなくした。開いたままの旧画面が送る checked_only だけを受け、
             // 確認画面を出した後でチェックが変わっても、未チェックの項目は削除しない。
             // D-264：繰り返し利用の設定（is_repeating）はもう使わないので、対象から外さない
@@ -290,24 +285,23 @@ class PackingListItemService
                 $items->shown()->where('is_checked', true);
             }
             $validItems = $items->count() === count($itemIds);
-            if (! $validItems || $groups->count() !== count($groupIds)) {
+            if (! $validItems || ! $validGroups) {
                 throw ValidationException::withMessages([
                     'item_ids' => [__('validation.bulk_delete.items')],
                 ]);
             }
-            // D-236：みんなに見える項目・グループを1つでも消すときだけ、みんなの版を進める
-            $sharedChanged = $locked->items()->shared()->whereKey($itemIds)->exists()
-                || $groups->contains(fn (PackingListGroup $group) => ! $group->isPrivate());
 
             if ($itemIds !== []) {
                 // SoftDeletes の範囲で delete すると、deleted_at を入れる一時削除になる
                 $locked->items()->whereKey($itemIds)->delete();
             }
-            $this->privateGroups->deleteGroups($groups);
+            if ($groupIds !== []) {
+                $locked->groups()->whereKey($groupIds)->delete();
+            }
 
             // updated_at も新しくなり、削除したリストは一覧の上に戻る（D-24・D-59）。
             // D-136：公開内容は写しなので、0件になっても自動で非公開にしない（D-51をやめた）
-            $this->privateGroups->recordChange($locked, $user, $sharedChanged);
+            $locked->increment('grouping_revision');
 
             return $locked->is_public;
         });
@@ -319,12 +313,11 @@ class PackingListItemService
      */
     public function restore(User $user, PackingListItem $item): PackingListItem
     {
-        $restore = fn () => DB::transaction(function () use ($user, $item) {
+        $restore = fn () => DB::transaction(function () use ($item) {
             $locked = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
 
-            // ロックした後で読み直す。この間に完全に削除されていたら404。
-            // D-236：ほかのメンバーの「自分だけ」のグループの項目も、存在しない項目と同じ404にする
-            $target = $locked->items()->withTrashed()->visibleTo($user)->whereKey($item->id)->first()
+            // ロックした後で読み直す。この間に完全に削除されていたら404
+            $target = $locked->items()->withTrashed()->whereKey($item->id)->first()
                 ?? throw (new ModelNotFoundException)->setModel(PackingListItem::class);
 
             // 応答が届かずに送り直されたときなど、すでに戻っていれば件数も revision も増やさずに成功にする
@@ -344,8 +337,8 @@ class PackingListItemService
             }
 
             // 構造が変わったので revision を増やす。updated_at も新しくなり一覧の上に戻る（D-24・D-59）。
-            // 公開内容（写し）は変えない（D-136）。D-236：「自分だけ」のグループの項目なら、本人の版だけを進める
-            $this->privateGroups->recordChange($locked, $user, ! $target->isPrivate());
+            // 公開内容（写し）は変えない（D-136）
+            $locked->increment('grouping_revision');
 
             return $target;
         });
@@ -363,15 +356,14 @@ class PackingListItemService
      * @param  list<int>  $itemIds  同じリストの削除していない持ち物すべてのID（新しい順）
      * @param  array{item_id: int, group_id: int|null}|null  $move
      */
-    public function reorder(User $user, PackingList $list, array $itemIds, ?array $move = null): void
+    public function reorder(PackingList $list, array $itemIds, ?array $move = null): void
     {
-        DB::transaction(function () use ($user, $list, $itemIds, $move) {
+        DB::transaction(function () use ($list, $itemIds, $move) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // V-10：ロックした後で、削除していない持ち物すべてを1回ずつ含むか確かめる。
-            // 不足・他リスト・存在しない・削除済みのIDがあれば、何も変えずに全体を拒否する。
-            // D-236：ほかのメンバーの「自分だけ」のグループの項目は、この人の画面にないので含めない
-            $activeIds = $locked->items()->visibleTo($user)->pluck('id')->sort()->values()->all();
+            // 不足・他リスト・存在しない・削除済みのIDがあれば、何も変えずに全体を拒否する
+            $activeIds = $locked->items()->pluck('id')->sort()->values()->all();
             $sentIds = collect($itemIds)->sort()->values()->all();
             if ($sentIds !== $activeIds) {
                 throw ValidationException::withMessages([
@@ -379,25 +371,13 @@ class PackingListItemService
                 ]);
             }
 
-            $sharedBefore = $this->privateGroups->hasPrivateGroups($locked, $user) ? $this->privateGroups->sharedShape($locked) : null;
-
-            // V-17：動かした持ち物は並べ替える持ち物の中にあり、移動先は同じリストのグループ（または未分類）だけ。
-            // D-236：本人の「自分だけ」のグループから「みんなで共有」へは動かせる（逆は D-282 で断る）
+            // V-17：動かした持ち物は並べ替える持ち物の中にあり、移動先は同じリストのグループ（または未分類）だけ
             if ($move !== null) {
                 $validTarget = $move['group_id'] === null
-                    || $locked->groups()->visibleTo($user)->whereKey($move['group_id'])->exists();
+                    || $locked->groups()->whereKey($move['group_id'])->exists();
                 if (! in_array($move['item_id'], $itemIds, true) || ! $validTarget) {
                     throw ValidationException::withMessages([
                         'move' => [__('validation.custom.move.list')],
-                    ]);
-                }
-                // D-282：みんなで共有の項目（グループに入っていない項目も）は、「自分だけ」のグループへ移せない。
-                // ほかのメンバーの項目を見えなくし、抜ける・外す・退会のときに一緒に消してしまうため。「自分だけ」どうしの移動は今までどおり
-                if ($move['group_id'] !== null
-                    && $locked->groups()->whereKey($move['group_id'])->whereNotNull('private_user_id')->exists()
-                    && $locked->items()->shared()->whereKey($move['item_id'])->exists()) {
-                    throw ValidationException::withMessages([
-                        'move' => [__('validation.private_group.move_in')],
                     ]);
                 }
                 // group_id は Fillable に入れていないので、クエリで直接変える
@@ -408,13 +388,10 @@ class PackingListItemService
                 }
             }
 
-            // D-236：見えない項目（ほかのメンバーの「自分だけ」のグループの中）は、今の順のまま後ろに付ける
-            $hiddenIds = $locked->items()->whereKeyNot($itemIds)->orderBy('sort_order')->orderBy('id')->pluck('id')->all();
-            $this->writeOrder($locked, [...$itemIds, ...$hiddenIds]);
+            $this->writeOrder($locked, $itemIds);
 
-            // D-24・D-59：並べ替えたリストは一覧の上に戻り、revision も増える。
-            // D-236：本人の「自分だけ」のグループの中だけを動かしたときは、本人の版だけを進める
-            $this->privateGroups->recordChange($locked, $user, $sharedBefore === null || $sharedBefore !== $this->privateGroups->sharedShape($locked));
+            // D-24・D-59：並べ替えたリストは一覧の上に戻り、revision も増える
+            $locked->increment('grouping_revision');
         });
     }
 
@@ -454,9 +431,8 @@ class PackingListItemService
             // D-249：今回付けた持ち物を確かめてから履歴に残すので、1件ずつのチェック（API-11）と同じく親リストをロックする
             // （同時に付けても、同じチェックを二重に記録しない）。チェックだけなので revision・更新日時は変えない（D-25）
             $list = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
-            // V-19：同じリストの削除していない持ち物だけ。1件でも違えば、何も変えずに全体を拒否する。
-            // D-236：ほかのメンバーの「自分だけ」のグループの項目は、存在しないものと同じに断る
-            if ($list->items()->visibleTo($user)->whereKey($itemIds)->count() !== count($itemIds)) {
+            // V-19：同じリストの削除していない持ち物だけ。1件でも違えば、何も変えずに全体を拒否する
+            if ($list->items()->whereKey($itemIds)->count() !== count($itemIds)) {
                 throw ValidationException::withMessages([
                     'item_ids' => [__('validation.bulk_check.items')],
                 ]);
@@ -542,16 +518,15 @@ class PackingListItemService
 
             // V-13：パネルを開いた後にリストが変わっていたら上書きしない。応答が届かずに同じ値で送り直されたときも、
             // 前回の追加で revision が増えているので、ここで止まって二重に追加しない
-            // D-236：比べるのは、この人に返した版（みんなの版＋本人の版）
             // D-270：チェックを外して戻すだけなら構造は変わらないので、ほかのメンバーの追加などで版が進んでいても断らない
-            if ($adding && $this->privateGroups->revisionFor($locked, $user) !== $baseRevision) {
+            if ($adding && $locked->grouping_revision !== $baseRevision) {
                 throw new ApiException(ApiErrorCode::GroupingConflict, 'リストが変更されています。読み直してください。');
             }
 
             $unchecked = $this->uncheckForReuse($locked, $user, $itemIds, $seenCheckedAts);
             $result = $adding
                 ? $this->insertWithGroups($user, $locked, $items, $groups)
-                : ['grouping_revision' => $this->privateGroups->revisionFor($locked, $user), 'groups' => new Collection, 'items' => new Collection];
+                : ['grouping_revision' => $locked->grouping_revision, 'groups' => new Collection, 'items' => new Collection];
 
             return [...$result, 'unchecked_items' => $unchecked];
         }));
@@ -580,8 +555,8 @@ class PackingListItemService
             return new Collection;
         }
 
-        // このリストの削除していない持ち物だけ。ほかのメンバーの「自分だけ」のグループの項目は、存在しないものと同じに断る（D-236）
-        $current = $locked->items()->visibleTo($user)->whereKey($itemIds)->get(['id', 'last_checked_at'])->keyBy('id');
+        // このリストの削除していない持ち物だけ
+        $current = $locked->items()->whereKey($itemIds)->get(['id', 'last_checked_at'])->keyBy('id');
         if ($current->count() !== count($itemIds)) {
             throw ValidationException::withMessages([
                 'item_ids' => [__('validation.custom.saved_item_ids.list')],
@@ -644,17 +619,14 @@ class PackingListItemService
      */
     private function insertWithGroups(User $user, PackingList $locked, array $items, array $groups): array
     {
-        // V-14：同名は照合順序に頼らず、PHP で完全一致を比べる（API-30・44・45 と同じ）。
-        // D-236：この人に見えるグループ（「みんなで共有」と本人の「自分だけ」）だけから探す。
-        // 同じ名前が両方にあれば、表示順で先のグループへ入れる。新しく作るグループは「みんなで共有」なので、その数だけ数える
-        $existing = $locked->groups()->visibleTo($user)->orderBy('sort_order')->orderBy('id')->get(['id', 'name', 'private_user_id']);
+        // V-14：同名は照合順序に頼らず、PHP で完全一致を比べる（API-30・44・45 と同じ）
+        $existing = $locked->groups()->get(['id', 'name']);
         $findExisting = fn (string $name) => $existing->first(fn (PackingListGroup $group) => $group->name === $name);
         $newNames = array_values(array_unique(array_filter(
             array_map(fn (array $group) => $group['name'], $groups),
             fn (string $name) => $findExisting($name) === null,
         )));
-        $sharedCount = $existing->reject(fn (PackingListGroup $group) => $group->isPrivate())->count();
-        if ($sharedCount + count($newNames) > PackingListGroup::MAX_PER_LIST) {
+        if ($existing->count() + count($newNames) > PackingListGroup::MAX_PER_LIST) {
             throw ValidationException::withMessages([
                 '_form' => [__('validation.paste_items.group_limit')],
             ]);
@@ -725,11 +697,8 @@ class PackingListItemService
             $locked->groups()->whereKey($filledGroupIds)->update(['is_checked' => false]);
         }
 
-        // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）。
-        // D-236：本人の「自分だけ」のグループにだけ足したときは、本人の版だけを進める
-        $sharedChanged = $items !== [] || $createdGroups->isNotEmpty()
-            || $existing->whereIn('id', $groupIds)->contains(fn (PackingListGroup $group) => ! $group->isPrivate());
-        $this->privateGroups->recordChange($locked, $user, $sharedChanged);
+        // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
+        $locked->increment('grouping_revision');
 
         // is_checked・last_checked_at などのDBの既定値も返すため、足した順（sort_order）で読み直す
         $added = $locked->items()->where('sort_order', '>=', $firstSortOrder)->orderBy('sort_order')->get();
@@ -737,7 +706,7 @@ class PackingListItemService
         $this->checkHistory->record($added, $user->id);
 
         return [
-            'grouping_revision' => $this->privateGroups->revisionFor($locked, $user),
+            'grouping_revision' => $locked->grouping_revision,
             'groups' => $createdGroups->map(fn (PackingListGroup $group) => $group->refresh()),
             'items' => $added,
         ];

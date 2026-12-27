@@ -23,8 +23,6 @@ class PackingListGroupingResource extends JsonResource
             // 共同編集では、ほかのメンバーの変更を下書きへ取り込む
             'is_owner' => $this->user_id === $request->user()->id,
             'member_count' => $this->members_count,
-            // D-236：共同編集中（メンバーがいる・有効な招待リンクがある）か。SC-09 は共同編集中だけ「自分だけ」を選べる
-            'is_collaborative' => $this->members_count > 0 || $this->hasValidInvite(),
             // D-102：SC-09 がこのリストのカテゴリーのよく使うグループ（API-39）を読むときに使う
             'category' => [
                 'id' => $this->category->id,
@@ -36,8 +34,6 @@ class PackingListGroupingResource extends JsonResource
                 'sort_order' => $group->sort_order,
                 // D-122：チェックの動き（normal・repeat）。SC-09 のダイアログで選び、API-30 で保存する
                 'check_mode' => $group->check_mode,
-                // D-236：本人の「自分だけ」のグループか（ほかのメンバーの「自分だけ」は返さない）
-                'is_private' => $group->isPrivate(),
                 // D-250：非表示にしたグループか。SC-09 は見出しも中の項目も出さず、保存では今までどおり送る
                 'is_hidden' => $group->is_hidden,
             ]),

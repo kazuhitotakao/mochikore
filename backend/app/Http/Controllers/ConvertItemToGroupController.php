@@ -20,7 +20,7 @@ class ConvertItemToGroupController extends Controller
         // D-43：項目が入っているリストの所有者・メンバーでなければ、存在しない項目と同じ404（D-119）
         Gate::authorize('editContents', $item);
 
-        $group = $service->convertItemToGroup($request->user(), $item);
+        $group = $service->convertItemToGroup($item);
 
         return response()->json([
             'data' => [

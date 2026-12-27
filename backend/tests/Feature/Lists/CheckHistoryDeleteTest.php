@@ -3,7 +3,6 @@
 namespace Tests\Feature\Lists;
 
 use App\Models\PackingList;
-use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
 use App\Models\PackingListItemCheck;
 use App\Models\User;
@@ -472,18 +471,6 @@ class CheckHistoryDeleteTest extends ListApiTestCase
         $this->actingAsUser($this->owner)->deleteJson("/api/items/{$this->egg->id}")->assertOk();
         $this->remove($this->egg, $this->checkId($this->egg, 0), true)->assertNotFound();
         $this->assertSame(1, $this->egg->checks()->count());
-    }
-
-    public function test_ほかのメンバーの自分だけの項目の履歴は404(): void
-    {
-        $this->list->members()->create(['user_id' => $this->member->id]);
-        $group = PackingListGroup::factory()->for($this->list)->create(['private_user_id' => $this->member->id]);
-        $secret = $this->item('ないしょ', 3);
-        $secret->forceFill(['group_id' => $group->id])->save();
-        $this->check($secret, true, $this->member);
-
-        $this->remove($secret, $this->checkId($secret, 0), true)->assertNotFound();
-        $this->remove($secret, $this->checkId($secret, 0), true, $this->member)->assertOk();
     }
 
     public function test_uncheck_は真偽値だけを受け取り、未定義の項目は断る(): void

@@ -17,7 +17,7 @@ class ItemCheckHistoryController extends Controller
      */
     public function __invoke(PackingListItem $item, CheckHistoryService $service): AnonymousResourceCollection
     {
-        // D-43・D-119・D-236：所有者と共同編集のメンバーだけ。ほかの人・ほかのメンバーの「自分だけ」の項目は404
+        // D-43・D-119：所有者と共同編集のメンバーだけ。ほかの人には、存在しない項目と同じ404
         Gate::authorize('view', $item);
 
         $names = PackingListItemResource::memberNames($item->packingList->loadMemberNames());

@@ -94,44 +94,6 @@ class PackingListItem extends Model
     }
 
     /**
-     * D-236：「自分だけ」のグループの項目か。グループに入っていない項目は「みんなで共有」。
-     */
-    public function isPrivate(): bool
-    {
-        return $this->group_id !== null && $this->loadMissing('group')->group?->isPrivate() === true;
-    }
-
-    /**
-     * D-236：この人に見える項目か。ほかのメンバーの「自分だけ」のグループの項目は、ないものとして扱う。
-     */
-    public function isVisibleTo(User $user): bool
-    {
-        return $this->group_id === null || $this->loadMissing('group')->group?->isVisibleTo($user) !== false;
-    }
-
-    /**
-     * D-236：グループに入っていない項目と、この人に見えるグループの項目に絞る。
-     *
-     * @param  Builder<$this>  $query
-     */
-    public function scopeVisibleTo(Builder $query, User $user): void
-    {
-        $query->whereDoesntHave('group', fn (Builder $group) => $group
-            ->whereNotNull('private_user_id')
-            ->where('private_user_id', '!=', $user->id));
-    }
-
-    /**
-     * D-236：グループに入っていない項目と、「みんなで共有」のグループの項目に絞る。
-     *
-     * @param  Builder<$this>  $query
-     */
-    public function scopeShared(Builder $query): void
-    {
-        $query->whereDoesntHave('group', fn (Builder $group) => $group->whereNotNull('private_user_id'));
-    }
-
-    /**
      * D-250：非表示にしていない項目で、非表示のグループにも入っていないもの（画面に見えている分）に絞る。
      * 公開・限定公開のリンク・未チェックの数・チェック済みの削除は、見えている分だけを扱う。
      *

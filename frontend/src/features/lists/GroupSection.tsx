@@ -50,10 +50,6 @@ type Props = {
   // D-109：見出しの名前を押して変える。同じリストのほかのグループ名は、同名の確認（V-14）に使う
   otherGroupNames?: readonly string[];
   onRenamed?: (group: PackingListGroup) => void;
-  // D-236：「自分だけ」のグループ。名前の後ろに鍵の印を出し、同じメニュー・左スワイプでみんなで共有に戻せる。
-  // D-282：新しく「自分だけ」にはできない（ほかのメンバーの項目が見えなくなり、抜ける・外す・退会で消えるため）
-  isPrivate?: boolean;
-  onMakeShared?: () => void;
   // D-166：同じメニューの「項目にする」。見出しを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
   onConvertToItem?: () => void;
   // D-172：同じメニューの「グループを保存」。名前と中の項目を保存するダイアログ（SC-07-27）を開く
@@ -97,8 +93,6 @@ function SortableGroupSection({
   onDelete = () => {},
   otherGroupNames = [],
   onRenamed = () => {},
-  isPrivate = false,
-  onMakeShared = () => {},
   onConvertToItem = () => {},
   onSaveAsFavorite = () => {},
   onHide,
@@ -221,41 +215,20 @@ function SortableGroupSection({
   // スワイプから開いたときは開き直さない
   function headingActions(backToMenu: () => void): RowMenuItem[] {
     return [
-      // D-236：押すとすぐ切り替える。言葉は押した後の状態を示す。D-282：「自分だけにする」は出さない
-      ...(isPrivate
-        ? [
-            {
-              key: "privacy",
-              label: "みんなで共有にする",
-              icon: "people",
-              swipe: {
-                label: "共有",
-                ariaLabel: `${title}をみんなで共有にする`,
-                tone: "deep",
-              },
-              onSelect: onMakeShared,
-            } satisfies RowMenuItem,
-          ]
-        : []),
-      // D-236：「自分だけ」のグループは項目にできない（項目はグループの外へ出て、ほかのメンバーにも見えるため）
-      ...(isPrivate
-        ? []
-        : [
-            {
-              key: "item",
-              label: "項目にする",
-              icon: "item",
-              // D-190：スワイプのボタンは短く（利用者の指示）。項目の「グループ」と対にする
-              swipe: {
-                label: "項目",
-                ariaLabel: `${title}を項目にする`,
-                tone: "brand",
-              },
-              // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
-              disabled: sortDisabled,
-              onSelect: onConvertToItem,
-            } satisfies RowMenuItem,
-          ]),
+      {
+        key: "item",
+        label: "項目にする",
+        icon: "item",
+        // D-190：スワイプのボタンは短く（利用者の指示）。項目の「グループ」と対にする
+        swipe: {
+          label: "項目",
+          ariaLabel: `${title}を項目にする`,
+          tone: "brand",
+        },
+        // 並べ替え・グループの変更を保存している間は、続けて構成を変えない
+        disabled: sortDisabled,
+        onSelect: onConvertToItem,
+      },
       {
         key: "save",
         label: "グループを保存",
@@ -375,14 +348,6 @@ function SortableGroupSection({
               className="min-w-0 cursor-grab text-left font-bold wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl"
             >
               {title}
-              {/* D-236：「自分だけ」のグループの印。名前の最後の文字に続けて置き、折り返しても名前から離さない */}
-              {isPrivate && (
-                <Icon
-                  name="lock"
-                  className="ml-1 inline-block size-4 -translate-y-px align-middle text-muted large:size-[1.125rem] xlarge:size-5"
-                />
-              )}
-              {isPrivate && <span className="sr-only">（自分だけ）</span>}
               <span className="sr-only">（名前を変更）</span>
             </button>
           )}

@@ -99,7 +99,7 @@ class GroupCheckModeTest extends ListApiTestCase
         $this->change($this->other, 'repeat')
             ->assertOk()
             ->assertExactJson(['data' => [
-                'id' => $this->other->id, 'name' => 'その他の買い物', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false,
+                'id' => $this->other->id, 'name' => 'その他の買い物', 'sort_order' => 1, 'check_mode' => 'normal', 'is_hidden' => false,
             ]]);
 
         $this->assertSame(GroupCheckMode::Normal, $this->other->fresh()->check_mode);
@@ -202,21 +202,6 @@ class GroupCheckModeTest extends ListApiTestCase
         $this->app['auth']->forgetGuards();
         $this->change($this->usual, 'repeat', User::factory()->unverified()->create())
             ->assertForbidden()->assertJsonPath('code', 'email_not_verified');
-        $this->assertNoRepeatingItems();
-    }
-
-    public function test_ほかのメンバーの自分だけのグループには送れない(): void
-    {
-        $member = User::factory()->create();
-        $this->list->members()->create(['user_id' => $member->id]);
-        $private = PackingListGroup::factory()->for($this->list)->create(['name' => 'ひみつ', 'sort_order' => 2, 'private_user_id' => $member->id]);
-        PackingListItem::factory()->for($this->list)->create(['name' => '手紙', 'sort_order' => 3, 'group_id' => $private->id]);
-
-        // D-236：存在しないグループと同じ404
-        $this->change($private, 'repeat')->assertNotFound()->assertJsonPath('code', 'not_found');
-
-        $this->app['auth']->forgetGuards();
-        $this->change($private, 'repeat', $member)->assertOk()->assertJsonPath('data.check_mode', 'normal');
         $this->assertNoRepeatingItems();
     }
 

@@ -42,16 +42,16 @@ class LegacyRepeatSettingTest extends ListApiTestCase
         $this->assertTrue($date->equalTo($list->updated_at));
     }
 
-    public function test_旧画面の全項目に繰り返しを設定も、ほかのメンバーの自分だけのグループには送れない(): void
+    public function test_旧画面の全項目に繰り返しを設定は、所有者とメンバーだけが送れる(): void
     {
         $list = PackingList::factory()->create();
         $member = User::factory()->create();
         $list->members()->create(['user_id' => $member->id]);
-        $group = PackingListGroup::factory()->for($list)->create(['private_user_id' => $member->id]);
+        $group = PackingListGroup::factory()->for($list)->create();
         $item = PackingListItem::factory()->for($list)->for($group, 'group')->create();
         $url = "/api/groups/{$group->id}/repeat-items";
 
-        $this->actingAsUser($list->user)->postJson($url)->assertNotFound();
+        $this->actingAsUser($list->user)->postJson($url)->assertOk()->assertJsonPath('data.item_ids', [$item->id]);
         $this->app['auth']->forgetGuards();
         $this->actingAsUser($member)->postJson($url)->assertOk()->assertJsonPath('data.item_ids', [$item->id]);
         $this->app['auth']->forgetGuards();

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Middleware\NotifyListChange;
 use App\Http\Requests\StorePackingListItemRequest;
 use App\Http\Requests\UpdatePackingListItemRequest;
 use App\Http\Resources\PackingListItemResource;
@@ -27,10 +26,6 @@ class PackingListItemController extends Controller
         $item = $service->add(
             $request->user(), $list, $request->validated('name'), $request->validated('memo'), $request->validated('insert_after'),
         );
-        // D-236：本人だけに見える追加は、共有リストが変わったという合図も出さない。
-        if ($item->isPrivate()) {
-            request()->attributes->set(NotifyListChange::PRIVATE_CHANGE, true);
-        }
 
         return (new PackingListItemResource($item))
             ->withMemberNames($list->loadMemberNames());
@@ -46,10 +41,6 @@ class PackingListItemController extends Controller
         Gate::authorize('editContents', $item);
 
         $item = $service->update($request->user(), $item, $request->safe()->except('is_repeating'));
-        // D-236：自分だけの項目を切り替えても、共有リストが変わったという合図を出さない。
-        if ($item->isPrivate()) {
-            request()->attributes->set(NotifyListChange::PRIVATE_CHANGE, true);
-        }
 
         // D-130・D-223：チェックした人・変えた人も返し、自分が付けた・変えた直後から表示名を出せるようにする
         return (new PackingListItemResource($item))
@@ -64,7 +55,7 @@ class PackingListItemController extends Controller
     public function destroy(Request $request, PackingListItem $item, PackingListItemService $service): JsonResource
     {
         Gate::authorize('editContents', $item);
-        $isPublic = $service->delete($request->user(), $item);
+        $isPublic = $service->delete($item);
 
         return new JsonResource(['is_public' => $isPublic && $item->packingList->isOwnedBy($request->user())]);
     }

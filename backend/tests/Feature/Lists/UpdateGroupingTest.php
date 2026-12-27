@@ -98,11 +98,10 @@ class UpdateGroupingTest extends ListApiTestCase
                 'grouping_revision' => 6,
                 'is_owner' => true,
                 'member_count' => 0,
-                'is_collaborative' => false,
                 'category' => ['id' => $this->list->category->id, 'name' => $this->list->category->name],
                 'groups' => [
-                    ['id' => $supermarket->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
-                    ['id' => $pharmacy->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
+                    ['id' => $supermarket->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_hidden' => false],
+                    ['id' => $pharmacy->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal', 'is_hidden' => false],
                 ],
                 'items' => [
                     ['id' => $this->items['A']->id, 'name' => 'A', 'memo' => null, 'group_id' => $supermarket->id, 'sort_order' => 1, 'is_checked' => true, 'is_hidden' => false, 'last_checked_at' => null, 'previous_checked_at' => null],

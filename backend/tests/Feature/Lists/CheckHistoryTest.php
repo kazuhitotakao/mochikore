@@ -3,7 +3,6 @@
 namespace Tests\Feature\Lists;
 
 use App\Models\PackingList;
-use App\Models\PackingListGroup;
 use App\Models\PackingListItem;
 use App\Models\PackingListItemCheck;
 use App\Models\User;
@@ -302,7 +301,7 @@ class CheckHistoryTest extends ListApiTestCase
         $this->assertSame(2, $this->milk->checks()->count());
     }
 
-    public function test_所有者とメンバーだけが読め、ほかの人・ほかのメンバーの自分だけの項目は404(): void
+    public function test_所有者とメンバーだけが読め、ほかの人は404(): void
     {
         $this->check($this->milk);
         $this->list->members()->create(['user_id' => $this->member->id]);
@@ -311,12 +310,6 @@ class CheckHistoryTest extends ListApiTestCase
         $this->history($this->milk, User::factory()->create())->assertNotFound();
         $this->history($this->milk, User::factory()->unverified()->create())->assertForbidden();
         $this->forgetGuardsAndGet("/api/items/{$this->milk->id}/check-history")->assertUnauthorized();
-
-        // D-236：ほかのメンバーの「自分だけ」のグループの項目は、あることも知らせない
-        $private = PackingListGroup::factory()->for($this->list)->create(['name' => '自分の', 'private_user_id' => $this->owner->id]);
-        $this->milk->forceFill(['group_id' => $private->id])->save();
-        $this->history($this->milk, $this->member)->assertNotFound();
-        $this->history($this->milk)->assertOk();
 
         // 削除した項目・ない項目も404
         $this->milk->delete();

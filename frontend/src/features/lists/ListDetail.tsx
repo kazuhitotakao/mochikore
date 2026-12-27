@@ -33,7 +33,6 @@ import { Icon } from "@/components/Icon";
 import { PinnedTopRow } from "@/components/PinnedTopRow";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { listPagePath } from "@/features/combined-views/returnPath";
-import { PRIVATE_MOVE_MESSAGE } from "@/features/grouping/validation";
 import {
   clientApi,
   mutationSnapshot,
@@ -633,9 +632,6 @@ export function ListDetail({
     hideLater: sinkLater,
     cancelHide: cancelSink,
   } = useDelayedHide(handleSinkDelayEnd);
-  const isPrivateGroup = (groupId: number | null) =>
-    groupId !== null &&
-    groups.some((group) => group.id === groupId && group.is_private);
   const isCheckedHidden = (item: PackingListItem) =>
     item.is_checked && !showChecked;
   // D-254：チェック済みを表示している間、グループ（未分類も）の下（チェック済みの側）に並べる項目か。
@@ -1559,16 +1555,6 @@ export function ListDetail({
     ) {
       return;
     }
-    // D-282：みんなで共有の項目（グループに入っていない項目も）は、自分だけのグループへ移せない。
-    // ほかのメンバーの項目が見えなくなり、抜ける・外す・退会で消えるため。送らずに元の場所へ戻し、理由を出す
-    if (
-      changedGroup &&
-      isPrivateGroup(targetGroupId) &&
-      !isPrivateGroup(original.group_id)
-    ) {
-      setReorderError(PRIVATE_MOVE_MESSAGE);
-      return;
-    }
     await saveItemOrder(
       withHiddenItems(moved).map((item, index) => ({
         ...item,
@@ -1744,52 +1730,6 @@ export function ListDetail({
     });
   }
 
-  // D-236・D-282：見出しの「…」・左スワイプで、自分だけのグループをみんなで共有に戻す（新しく自分だけにはできない）。
-  // 押した瞬間に鍵の印を外して画面下に知らせ、保存（API-44）は同じ列で裏で送る。失敗したら押す前に戻して理由を出す
-  function handleMakeShared(groupId: number) {
-    const group = groups.find((candidate) => candidate.id === groupId);
-    if (!group || !group.is_private) return;
-    setGroupCheckError(null);
-    // 「自分だけのグループへ移せません」は、みんなで共有に戻したら当てはまらないので消す
-    setReorderError((current) =>
-      current === PRIVATE_MOVE_MESSAGE ? null : current,
-    );
-    setGroups((current) =>
-      current.map((candidate) =>
-        candidate.id === groupId
-          ? { ...candidate, is_private: false }
-          : candidate,
-      ),
-    );
-    setNotice(madeSharedNotice(group.name));
-    enqueueItemSave(list.id, () => saveMadeShared(groupId, group.name));
-  }
-
-  async function saveMadeShared(groupId: number, name: string) {
-    try {
-      await clientApi<PackingListGroup>(`/groups/${groupId}`, {
-        method: "PATCH",
-        body: { is_private: false },
-      });
-    } catch (failure) {
-      if (redirectIfAuthError(failure)) return;
-      if (isNotFound(failure)) {
-        router.refresh();
-        return;
-      }
-      setGroups((current) =>
-        current.map((candidate) =>
-          candidate.id === groupId
-            ? { ...candidate, is_private: true }
-            : candidate,
-        ),
-      );
-      const changed = madeSharedNotice(name);
-      setNotice((current) => (current === changed ? null : current));
-      setGroupCheckError(privacyErrorMessage(failure));
-    }
-  }
-
   // 名前付きグループの中だけ1段下げ、末尾の持ち物は見出しと同じ列にそろえる（利用者の指示）。
   // pl-7 はチェック欄（size-5）と見出しとのすき間（gap-2）を合わせた幅
   function renderItems(
@@ -1802,8 +1742,6 @@ export function ListDetail({
         : null;
     const afterId =
       placement && (placement.shownAfter ?? savedAnchorId(placement.after));
-    const placementGroupName =
-      placement && groups.find((group) => group.id === placement.groupId)?.name;
     const rowsByAnchor = new Map<number, UnsavedItem[]>();
     if (groupId !== null) {
       for (const row of pendingAdds) {
@@ -1825,13 +1763,9 @@ export function ListDetail({
           pinned={false}
           purchases={purchases}
           // D-247（利用者が案から選んだ）：グループの中の追加欄でも、2行以上を貼り付けたら「まとめて追加」を開き、
-          // このグループに入れる。API-74 は入れ先を名前で探すので、見えているグループに同じ名前が2つあるとき
-          // （みんなで共有と自分だけ、D-236）は開かず、今までどおり1行で貼る（別のグループに入れないため）
-          onPasteLines={
-            allGroups.filter((group) => group.name === placementGroupName)
-              .length === 1
-              ? (text) => setPasted({ text, groupId: placement.groupId })
-              : undefined
+          // このグループに入れる
+          onPasteLines={(text) =>
+            setPasted({ text, groupId: placement.groupId })
           }
           inline={{
             ...placement,
@@ -2357,12 +2291,12 @@ export function ListDetail({
     .map((item) => item.id);
 
   // D-100：選んだグループの中の項目も含め、実際に削除する対象を伝える。
-  // D-259：選んだグループの中の非表示の項目は送らないので、残る（「自分だけ」のグループでは一緒に消える）ことを添える
+  // D-259：選んだグループの中の非表示の項目は送らないので、残ることを添える
   function bulkDeleteConfirmation() {
     const itemCount = targetItemIds.length;
     const groupCount = selectedGroupIds.size;
     const notes = unsentGroupItemsNotes(
-      unsentGroupItems(allItems, allGroups, targetItemIds, selectedGroupIds),
+      unsentGroupItems(allItems, targetItemIds, selectedGroupIds),
     );
     const withNotes = (message: ReactNode) =>
       notes.length === 0 ? message : [message, ...notes];
@@ -2401,21 +2335,13 @@ export function ListDetail({
     const removedGroups = new Set(groupIds);
     // D-150：消した持ち物の、まだ送っていない名前・メモの編集は送らない
     for (const itemId of itemIds) discardItemEdit(list.id, itemId);
-    // D-250：消したグループに残った項目（送っていない非表示の項目）は、Laravel と同じく未分類へ移す。
-    // D-236：「自分だけ」のグループに残った項目は、Laravel が一緒に消す
-    const privateRemoved = new Set(
-      allGroups
-        .filter((group) => removedGroups.has(group.id) && group.is_private)
-        .map((group) => group.id),
-    );
+    // D-250：消したグループに残った項目（送っていない非表示の項目）は、Laravel と同じく未分類へ移す
     setItems((current) =>
       current.flatMap((item) => {
         if (removedItems.has(item.id)) return [];
         if (item.group_id === null || !removedGroups.has(item.group_id))
           return [item];
-        return privateRemoved.has(item.group_id)
-          ? []
-          : [{ ...item, group_id: null }];
+        return [{ ...item, group_id: null }];
       }),
     );
     setGroups((current) =>
@@ -2499,13 +2425,12 @@ export function ListDetail({
 
   function swipeDeleteMessage(): string | string[] {
     if (!swipeDeleteGroup) return "";
-    // D-259：中の非表示の項目は送らないので、残る（「自分だけ」のグループでは一緒に消える）ことを添える
+    // D-259：中の非表示の項目は送らないので、残ることを添える
     return [
       ...groupDeleteMessage(swipeDeleteGroup.name, swipeDeleteItemIds.length),
       ...unsentGroupItemsNotes(
         unsentGroupItems(
           allItems,
-          allGroups,
           swipeDeleteItemIds,
           new Set([swipeDeleteGroup.id]),
         ),
@@ -2601,14 +2526,9 @@ export function ListDetail({
           setBulkDeleteError(null);
           setSwipeDeleteGroup({ id: groupId, name: title, reopenMenu });
         }}
-        // D-109：名前を変えたら、保存できた名前で見出しを書き換える。同名の確認には隠したグループも含める。
-        // D-236：同名はみんなで共有どうし・自分だけどうしで確かめる
+        // D-109：名前を変えたら、保存できた名前で見出しを書き換える。同名の確認には隠したグループも含める
         otherGroupNames={allGroups
-          .filter(
-            (group) =>
-              group.id !== groupId &&
-              group.is_private === isPrivateGroup(groupId),
-          )
+          .filter((group) => group.id !== groupId)
           .map((group) => group.name)}
         onRenamed={(saved) =>
           setGroups((current) =>
@@ -2617,11 +2537,6 @@ export function ListDetail({
             ),
           )
         }
-        // D-236：「自分だけ」のグループの鍵の印と、みんなで共有に戻す操作
-        isPrivate={isPrivateGroup(groupId)}
-        onMakeShared={() => {
-          if (groupId !== null) handleMakeShared(groupId);
-        }}
         // D-166：同じボタンのメニューの「項目にする」。未分類には見出しがないので使わない
         onConvertToItem={() => {
           if (groupId !== null) handleConvertToItem(groupId);
@@ -3250,9 +3165,6 @@ export function ListDetail({
               }
               // D-250：同じ名前の非表示のグループにも入る（Laravel が名前で探す）ので、名前・数・件数は全部で数える
               groupNames={allGroups.map((group) => group.name)}
-              sharedGroupCount={
-                allGroups.filter((group) => !group.is_private).length
-              }
               itemCount={allItems.length}
               onAdded={handlePasted}
               onPasteAsOne={() => {
@@ -3604,34 +3516,12 @@ export function ListDetail({
   );
 }
 
-// V-10・V-17：並べ替えの送信が正しくないのは、ほかの画面で持ち物やグループが変わったときなので、読み直しを案内する。
-// D-282：移動先を断った理由（自分だけのグループへは移せない）は、Laravel の文を出す
+// V-10・V-17：並べ替えの送信が正しくないのは、ほかの画面で持ち物やグループが変わったときなので、読み直しを案内する
 function reorderErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
-    return (
-      error.errors.move?.[0] ??
-      "並べ替える項目の情報が正しくありません。リストを読み直してください。"
-    );
+    return "並べ替える項目の情報が正しくありません。リストを読み直してください。";
   }
 
-  return NETWORK_ERROR_MESSAGE;
-}
-
-// D-236：みんなで共有に戻したときの画面下の知らせ。押し間違えてほかのメンバーに見せたときに気づけるようにする
-function madeSharedNotice(name: string): string {
-  return `「${name}」をみんなで共有にしました。`;
-}
-
-// D-236：同じ名前のグループ・グループの数の上限は、Laravel の文を出す
-function privacyErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.code === "validation_error") {
-    return (
-      error.errors.is_private?.[0] ??
-      error.errors.name?.[0] ??
-      error.errors._form?.[0] ??
-      error.message
-    );
-  }
   return NETWORK_ERROR_MESSAGE;
 }
 
@@ -3694,25 +3584,18 @@ function groupCheckErrorMessage(error: unknown): string {
 
 /**
  * D-198：リストの中身の印。サーバーがリストの更新日時を新しくする変更（リスト名・説明・カテゴリー・グループ・項目の名前・メモ・並び・所属・追加・削除）
- * だけを入れ、チェックは入れない（D-25：チェックだけでは更新日時を変えない）。
- * D-236：「自分だけ」のグループとその中の項目も入れない（ほかのメンバーに見えない変更では更新日時を変えない）
+ * だけを入れ、チェックは入れない（D-25：チェックだけでは更新日時を変えない）
  */
 function contentMarkOf(
   meta: Pick<PackingListDetail, "title" | "description" | "category">,
   groups: PackingListGroup[],
   items: PackingListItem[],
 ): string {
-  const shared = groups.filter((group) => !group.is_private);
-  const privateIds = new Set<number | null>(
-    groups.filter((group) => group.is_private).map((group) => group.id),
-  );
   return JSON.stringify([
     meta.title,
     meta.description,
     meta.category.id,
-    shared.map((group) => [group.id, group.name]),
-    items
-      .filter((item) => !privateIds.has(item.group_id))
-      .map((item) => [item.id, item.name, item.memo, item.group_id]),
+    groups.map((group) => [group.id, group.name]),
+    items.map((item) => [item.id, item.name, item.memo, item.group_id]),
   ]);
 }

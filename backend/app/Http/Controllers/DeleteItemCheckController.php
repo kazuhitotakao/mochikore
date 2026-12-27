@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Middleware\NotifyListChange;
 use App\Http\Requests\DeleteItemCheckRequest;
 use App\Http\Resources\PackingListItemResource;
 use App\Models\PackingListItem;
@@ -22,10 +21,6 @@ class DeleteItemCheckController extends Controller
         Gate::authorize('editContents', $item);
 
         $item = $service->deleteCheck($request->user(), $item, (int) $check, $request->validated('uncheck'));
-        // D-236：自分だけの項目の履歴を消しても、共有リストが変わったという合図を出さない
-        if ($item->isPrivate()) {
-            request()->attributes->set(NotifyListChange::PRIVATE_CHANGE, true);
-        }
 
         return (new PackingListItemResource($item))
             ->withMemberNames($item->packingList->loadMemberNames())

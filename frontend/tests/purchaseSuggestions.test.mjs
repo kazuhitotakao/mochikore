@@ -11,7 +11,6 @@ const group = (id, name) => ({
   sort_order: id,
   check_mode: "normal",
   is_checked: false,
-  is_private: false,
   is_hidden: false,
 });
 // checkedAt：最後にチェックした日時（null なら一度もチェックしていない）

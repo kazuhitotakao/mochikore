@@ -33,12 +33,11 @@ class ShowGroupingTest extends ListApiTestCase
                     // F-35・D-119：共同編集のリストかを見分ける。自分のリストで、メンバーはいない
                     'is_owner' => true,
                     'member_count' => 0,
-                    'is_collaborative' => false,
                     // D-102：SC-09 がこのカテゴリーのよく使うグループを読むのに使う
                     'category' => ['id' => $this->categoryId('買い物'), 'name' => '買い物'],
                     'groups' => [
-                        ['id' => $first->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
-                        ['id' => $second->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal', 'is_private' => false, 'is_hidden' => false],
+                        ['id' => $first->id, 'name' => 'スーパー', 'sort_order' => 0, 'check_mode' => 'normal', 'is_hidden' => false],
+                        ['id' => $second->id, 'name' => '薬局', 'sort_order' => 1, 'check_mode' => 'normal', 'is_hidden' => false],
                     ],
                     'items' => [
                         ['id' => $milk->id, 'name' => '牛乳', 'memo' => null, 'group_id' => null, 'sort_order' => 2, 'is_checked' => false, 'is_hidden' => false, 'last_checked_at' => null, 'previous_checked_at' => null],

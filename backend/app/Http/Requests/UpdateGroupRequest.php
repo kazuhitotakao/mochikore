@@ -21,9 +21,9 @@ class UpdateGroupRequest extends FormRequest
      * V-14・D-57：前後の空白は標準の TrimStrings が削り、残りで1〜100文字。予約名「未分類」は使えない。
      * 同じリストのほかのグループとの同名は、親リストをロックしてから GroupingService で確かめる。
      * V-29・D-122：check_mode は normal・repeat だけ。小文字化などの変換はしない（C-02）。
-     * D-236：is_private は「自分だけ」にするか。JSON の true/false だけ。
-     * D-250：is_hidden は非表示にするか。JSON の true/false だけ。
-     * どちらも送られたときだけ変える（C-03）。
+     * D-250：is_hidden は非表示にするか。JSON の true/false だけ。送られたときだけ変える（C-03）。
+     * D-282：is_private（「自分だけ」にするか）は、開いたままの旧画面のために false だけを受け取る。
+     * true は、非公開のつもりの内容をみんなに見せないよう入力エラーにする。
      *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
@@ -35,8 +35,8 @@ class UpdateGroupRequest extends FormRequest
                 Rule::notIn([PackingListGroup::RESERVED_NAME]),
             ],
             'check_mode' => ['bail', 'sometimes', 'required', 'string', Rule::in(GroupCheckMode::values())],
-            // D-236：「自分だけ」か。JSON の true/false だけ（C-02）
-            'is_private' => ['bail', 'sometimes', 'required', 'boolean:strict'],
+            // D-282：旧画面用。JSON の false だけ（C-02）
+            'is_private' => ['bail', 'sometimes', 'required', 'boolean:strict', 'declined'],
             // V-44・D-250：非表示。JSON の true/false だけ（C-02）
             'is_hidden' => ['bail', 'sometimes', 'required', 'boolean:strict'],
         ];
@@ -60,6 +60,7 @@ class UpdateGroupRequest extends FormRequest
             'check_mode.in' => __('validation.check_mode'),
             'is_private.required' => __('validation.private_group.boolean'),
             'is_private.boolean' => __('validation.private_group.boolean'),
+            'is_private.declined' => __('validation.private_group.retired'),
         ];
     }
 
