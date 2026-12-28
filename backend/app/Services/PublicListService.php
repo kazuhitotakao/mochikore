@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  */
 class PublicListService
 {
-    public function __construct(private TagService $tags) {}
+    public function __construct(private TagService $tags, private UngroupedPlacementService $placements) {}
 
     /**
      * @param  list<string>  $tags  D-82：付けるタグ（任意、5個まで）。送り直しで今ある公開内容を返すときは変えない
@@ -224,11 +224,13 @@ class PublicListService
         }
 
         // 持ち物は最大2,000件（D-97）なので、まとめて入れる
-        $items = $list->items()->shown()->orderBy('sort_order')->orderBy('id')->get(['name', 'memo', 'group_id', 'sort_order']);
+        $items = $list->items()->shown()->orderBy('sort_order')->orderBy('id')->get(['name', 'memo', 'group_id', 'above_group_id', 'sort_order']);
+        $this->placements->withoutHiddenGroups($list, $items);
         foreach ($items->chunk(500) as $chunk) {
             $public->items()->insert($chunk->map(fn ($item) => [
                 'public_list_id' => $public->id,
                 'group_id' => $item->group_id === null ? null : $groupIds[$item->group_id],
+                'above_group_id' => $item->above_group_id === null ? null : $groupIds[$item->above_group_id],
                 'name' => $item->name,
                 // D-141：メモも写す。公開した後に元のメモを変えても、写しは変わらない
                 'memo' => $item->memo,

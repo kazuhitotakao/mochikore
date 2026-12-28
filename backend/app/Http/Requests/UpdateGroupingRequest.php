@@ -64,6 +64,8 @@ class UpdateGroupingRequest extends FormRequest
             'assignments.*' => ['bail', 'required', 'array'],
             'assignments.*.item_id' => ['bail', 'required', 'integer:strict', 'min:1', 'distinct:strict'],
             'assignments.*.group_key' => ['bail', 'present', 'nullable', 'string', Rule::in($this->groupKeys())],
+            // D-295：未分類の項目を、どのグループのすぐ上に置くか。null はいちばん下、省略は今のまま（開いたままの旧画面も保存できる）
+            'assignments.*.above_group_key' => ['bail', 'sometimes', 'nullable', 'string', Rule::in($this->groupKeys())],
 
             // D-183：グループ整理で足した項目。数字のIDはまだないので key で示し、group_key が null なら未分類。
             // 1リストの安全上限・1時間の件数（D-97）は、親リストをロックした後に GroupingService で確かめる
@@ -73,6 +75,7 @@ class UpdateGroupingRequest extends FormRequest
             // V-08：項目名は追加（API-10）と同じ。同じ名前も別の項目として足す（D-29）
             'new_items.*.name' => ['bail', 'required', 'string', 'max:100', 'not_regex:'.self::LINE_BREAK_OR_TAB],
             'new_items.*.group_key' => ['bail', 'present', 'nullable', 'string', Rule::in($this->groupKeys())],
+            'new_items.*.above_group_key' => ['bail', 'sometimes', 'nullable', 'string', Rule::in($this->groupKeys())],
 
             // D-186：グループ整理で消した項目。今ある項目のIDで送り、assignments・item_ids には入れない。
             // このリストの削除していない項目か・所属と重ならないかは、親リストをロックした後に GroupingService で確かめる
@@ -127,6 +130,8 @@ class UpdateGroupingRequest extends FormRequest
             'new_items.*.group_key.present' => $reload,
             'new_items.*.group_key.string' => $reload,
             'new_items.*.group_key.in' => $reload,
+            'new_items.*.above_group_key.string' => $reload,
+            'new_items.*.above_group_key.in' => $reload,
             'deleted_item_ids.array' => $reload,
             'deleted_item_ids.list' => $reload,
             'deleted_item_ids.*.integer' => $reload,

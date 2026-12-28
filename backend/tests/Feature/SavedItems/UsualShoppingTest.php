@@ -92,7 +92,7 @@ class UsualShoppingTest extends ListApiTestCase
                 'groups' => [],
                 'items' => [],
                 'unchecked_items' => [[
-                    'id' => $this->milk->id, 'name' => '牛乳', 'memo' => '低脂肪', 'group_id' => $this->dairy->id,
+                    'id' => $this->milk->id, 'name' => '牛乳', 'memo' => '低脂肪', 'group_id' => $this->dairy->id, 'above_group_id' => null,
                     'sort_order' => $before->sort_order, 'is_checked' => false, 'is_hidden' => false,
                     'last_checked_at' => $before->last_checked_at->toJSON(),
                     'previous_checked_at' => null,

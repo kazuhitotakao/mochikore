@@ -181,6 +181,8 @@ class ItemTransferService
                 PackingListItem::whereKey($items->modelKeys())->update([
                     'packing_list_id' => $to->id,
                     'group_id' => $groupId,
+                    // D-295：グループの間・上の置き場所は元のリストのものなので、移し先では今までどおり最後に置く
+                    'above_group_id' => null,
                     'sort_order' => DB::raw("CASE id {$cases} END"),
                     // D-223：移し先のリストには、移した本人が足したことになるので、最後に追加・変えた人にする
                     'edited_by' => $user->id,

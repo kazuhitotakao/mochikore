@@ -29,10 +29,12 @@ class ReorderPackingListItemsRequest extends FormRequest
             'item_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
             // V-17・D-98：別のグループ・未分類へ動かしたときだけ、動かした持ち物と移動先を送る。
             // item_ids に含まれるか・同じリストのグループかは、ロックした後に PackingListItemService で確かめる
-            'move' => ['bail', 'sometimes', 'array:item_id,group_id'],
+            'move' => ['bail', 'sometimes', 'array:item_id,group_id,above_group_id'],
             'move.item_id' => ['bail', 'required_with:move', 'integer:strict', 'min:1'],
             // null は未分類へ移すとき
             'move.group_id' => ['bail', 'present_with:move', 'nullable', 'integer:strict', 'min:1'],
+            // D-295：未分類の項目を、どのグループのすぐ上に置いたか。省略・null はいちばん下
+            'move.above_group_id' => ['bail', 'sometimes', 'nullable', 'integer:strict', 'min:1'],
         ];
     }
 

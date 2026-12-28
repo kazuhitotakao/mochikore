@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 
 class PackingListService
 {
-    public function __construct(private PublicListService $publicLists, private PublicReactionService $reactions) {}
+    public function __construct(private PublicListService $publicLists, private PublicReactionService $reactions, private UngroupedPlacementService $placements) {}
 
     /**
      * API-17 公開リストを自分用にコピーする。D-136：元のリストの今の内容ではなく、公開用の写しを写す。
@@ -129,6 +129,9 @@ class PackingListService
             $query->orderBy('sort_order')->orderBy('id');
         };
         $original->load(['groups' => $visible, 'items' => $visible]);
+        if ($original instanceof PackingList && ! $ownDuplicate) {
+            $this->placements->withoutHiddenGroups($original, $original->items);
+        }
         // D-97：コピー先も安全上限を超えないようにする。コピーは1時間の件数には数えない
         if ($original->items->count() > PackingListItem::MAX_PER_LIST) {
             throw new ApiException(ApiErrorCode::ItemLimitReached, '1つのリストに入れられる項目は2,000件までです。');
@@ -167,6 +170,8 @@ class PackingListService
             // D-223：写した本人を、最後に追加・変えた人にする（元の項目の人は写さない）
             $newItem->edited_by = $user->id;
             $newItem->group_id = $item->group_id === null ? null : $groupIds[$item->group_id];
+            // D-295：グループの間・上に置いた未分類の項目は、写した先でも同じ場所に置く
+            $newItem->above_group_id = $item->above_group_id === null ? null : $groupIds[$item->above_group_id];
             $newItem->save();
         }
 

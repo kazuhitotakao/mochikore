@@ -27,6 +27,12 @@ class ReorderGroupsRequest extends FormRequest
             'group_ids' => ['bail', 'present', 'array', 'list'],
             // C-02：JSON の正の整数だけ。"1"・1.5 は変換せずに拒否する
             'group_ids.*' => ['bail', 'integer:strict', 'min:1', 'distinct:strict'],
+            // D-295：見出しが越えた未分類の項目の、新しい置き場所（どのグループのすぐ上か。null はいちばん下）。
+            // 同じリストの未分類の項目・グループかは、ロックした後に GroupingService で確かめる
+            'placements' => ['bail', 'sometimes', 'array', 'list'],
+            'placements.*' => ['bail', 'required', 'array:item_id,above_group_id'],
+            'placements.*.item_id' => ['bail', 'required', 'integer:strict', 'min:1', 'distinct:strict'],
+            'placements.*.above_group_id' => ['bail', 'present', 'nullable', 'integer:strict', 'min:1'],
         ];
     }
 
@@ -35,6 +41,6 @@ class ReorderGroupsRequest extends FormRequest
      */
     protected function editableFields(): array
     {
-        return ['group_ids'];
+        return ['group_ids', 'placements'];
     }
 }

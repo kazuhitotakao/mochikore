@@ -17,7 +17,7 @@ class ReorderGroupsController extends Controller
     {
         Gate::authorize('editContents', $list);
 
-        $service->reorderGroups($list, $request->validated('group_ids'));
+        $service->reorderGroups($list, $request->validated('group_ids'), $request->validated('placements', []));
 
         return response()->noContent();
     }

@@ -164,6 +164,8 @@ class PackingListItemResource extends JsonResource
             // D-141：補足のメモ（なければ null）
             'memo' => $this->memo,
             'group_id' => $this->group_id,
+            // D-295：未分類の項目の置き場所。どのグループのすぐ上か（null は全部のグループの下・グループの中の項目）
+            'above_group_id' => $this->above_group_id,
             'sort_order' => $this->sort_order,
             'is_checked' => $this->is_checked,
             // D-250：隠した項目か（グループを隠したかは groups の is_hidden）
