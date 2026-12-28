@@ -17,7 +17,7 @@ test("D-259：グループで送らない項目は残る", () => {
   const kept = unsentGroupItems(items, [11], new Set([1]));
   assert.equal(kept, 1);
   assert.deepEqual(unsentGroupItemsNotes(kept), [
-    "非表示の項目（1件）は残ります。",
+    "隠した項目（1件）は残ります。",
   ]);
 });
 
@@ -29,6 +29,6 @@ test("D-259：全部送るとき・グループの外の項目は数えない", 
 test("D-259：グループをいくつか選んだときは、残る数をまとめて出す", () => {
   const kept = unsentGroupItems(items, [11, 21], new Set([1, 2]));
   assert.deepEqual(unsentGroupItemsNotes(kept), [
-    "非表示の項目（2件）は残ります。",
+    "隠した項目（2件）は残ります。",
   ]);
 });

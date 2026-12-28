@@ -259,11 +259,11 @@ test("同じ合い方の中で、同じ名前の項目を隣に寄せる（D-284
   );
 });
 
-test("非表示にした項目は、チェックが外れていても「追加済み」にせず、戻せる候補として出す（D-285）", () => {
+test("隠した項目は、チェックが外れていても「追加済み」にせず、戻せる候補として出す（D-285）", () => {
   const rows = purchaseSuggestions(
     [],
     [
-      // 一度もチェックしていない非表示の項目も、名前が合えば出す
+      // 一度もチェックしていない隠した項目も、名前が合えば出す
       { ...item(1, "片栗粉", { checked: false }), is_hidden: true },
       {
         ...item(2, "片栗粉", { memo: "大袋", at: "2026-12-10T01:00:00Z" }),
@@ -283,7 +283,7 @@ test("非表示にした項目は、チェックが外れていても「追加�
   );
 });
 
-test("見えている項目と非表示にした項目が同じなら、見えている項目を候補に出す（D-285）", () => {
+test("見えている項目と隠した項目が同じなら、見えている項目を候補に出す（D-285）", () => {
   const shown = item(1, "バター", { at: "2026-12-01T01:00:00Z" });
   const hidden = {
     ...item(2, "バター", { at: "2026-12-20T01:00:00Z" }),
@@ -297,13 +297,13 @@ test("見えている項目と非表示にした項目が同じなら、見え�
   assert.deepEqual(rows(shown, hidden), [[1, false]]);
   // 見えているほうが今日のリストにあれば「追加済み」
   assert.deepEqual(rows({ ...shown, is_checked: false }, hidden), [[1, true]]);
-  // 非表示のほうだけチェックが外れていても、今日のリストにはない
+  // 隠したほうだけチェックが外れていても、今日のリストにはない
   assert.deepEqual(rows(shown, { ...hidden, is_checked: false }), [[1, false]]);
-  // どちらも非表示なら、最後にチェックしたほう
+  // どちらも隠れているなら、最後にチェックしたほう
   assert.deepEqual(rows({ ...shown, is_hidden: true }, hidden), [[2, false]]);
 });
 
-test("くり返し使うリストでなければ、非表示にした項目だけを候補にする（D-290）", () => {
+test("くり返し使うリストでなければ、隠した項目だけを候補にする（D-290）", () => {
   const hidden = (...args) => ({ ...item(...args), is_hidden: true });
   const ids = (items) => hiddenToReturn(items).map((row) => row.id);
   assert.deepEqual(
@@ -329,5 +329,38 @@ test("くり返し使うリストでなければ、非表示にした項目だ�
       hidden(4, "水着"),
     ]),
     [2, 4],
+  );
+});
+
+test("隠したグループの中の項目も、グループの名前を添えて候補に出す。設定がオフのリストでも同じ（D-293）", async () => {
+  const { reusableItems } =
+    await import("../src/features/lists/shownContents.ts");
+  const groups = [
+    { id: 1, name: "赤ちゃん用品", is_hidden: true },
+    { id: 2, name: "自宅用", is_hidden: false },
+  ];
+  const items = reusableItems(groups, [
+    { ...item(1, "おしりふき", { memo: "厚手" }), group_id: 1 },
+    { ...item(2, "おしりふき", { checked: false }), group_id: 1 },
+    { ...item(3, "おしりふき"), group_id: 2 },
+  ]);
+  const rows = (candidates) =>
+    purchaseSuggestions(groups, candidates, "おしり").map((row) => [
+      row.item.id,
+      row.groupName,
+      row.item.is_hidden,
+      row.added,
+    ]);
+  const hiddenRows = [
+    [1, "赤ちゃん用品", true, false],
+    [2, "赤ちゃん用品", true, false],
+  ];
+  assert.deepEqual(
+    rows(items).sort((a, b) => a[0] - b[0]),
+    [...hiddenRows, [3, "自宅用", false, false]],
+  );
+  assert.deepEqual(
+    rows(hiddenToReturn(items)).sort((a, b) => a[0] - b[0]),
+    hiddenRows,
   );
 });

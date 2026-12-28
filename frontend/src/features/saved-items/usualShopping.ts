@@ -66,8 +66,8 @@ export function recentPurchases(items: PackingListItem[]): PackingListItem[] {
 /**
  * D-270（利用者の指示）：「いつもの」に並べる、2回以上チェックした項目（1つ前のチェックの日時がある＝チェックの履歴が2件以上）。
  * リストと同じ順（名前付きグループの順、その中は項目の順、未分類は最後）にする。SC-07 の displayOrder と同じく、
- * 画面が持つ配列の順をそのまま使う。渡すのは、非表示のグループとその中を除いた項目・グループ（reusableContents）。
- * 項目だけを非表示にしたものは入れる（D-285。選ぶと非表示を解除して戻す）。
+ * 画面が持つ配列の順をそのまま使う。渡すのは reusableItems を通した項目と、隠したものも含むグループ。
+ * 隠した項目（D-285）も、隠したグループの中の項目（D-293）も入れる（選ぶと再表示して戻す）。
  * 今チェックが外れている項目（今日のリストにある）も、「追加済み」として出すので残す。
  * D-284：グループの中で、見分けのつかない同じ項目は最後にチェックした1行にまとめ、同じ名前（メモが違うもの）は
  * 最初に出た位置の隣に寄せる。グループをまたいでは寄せない（グループの順を優先する）
@@ -121,12 +121,22 @@ export function usualShopping(
       (item) => item.group_id === null || !groupIds.has(item.group_id),
     ),
   ];
-  const restock = restockCandidates(inListOrder, todayKey);
+  // D-293（利用者の指示）：買い足し候補には、隠したグループの中の項目を出さない（グループごと今は要らないとしたもの）。
+  // 項目だけを隠したものは出す（D-285）
+  const hiddenGroupIds = new Set(
+    groups.filter((group) => group.is_hidden).map((group) => group.id),
+  );
+  const restock = restockCandidates(
+    inListOrder.filter(
+      (item) => item.group_id === null || !hiddenGroupIds.has(item.group_id),
+    ),
+    todayKey,
+  );
   const restockKeys = new Set(restock.map(sameItemKey));
   const rest = items.filter((item) => !restockKeys.has(sameItemKey(item)));
   const sections = usualSections(groups, rest);
   const recent = recentPurchases(rest);
-  // 今日のリストにある項目。チェックの履歴がない（足したばかりの）項目も数える。非表示にした項目は数えない（D-285）
+  // 今日のリストにある項目。チェックの履歴がない（足したばかりの）項目も数える。隠した項目は数えない（D-285）
   const inList = new Set(items.filter(isOnList).map(sameItemKey));
   return {
     restock,
@@ -166,7 +176,7 @@ function groupNamesToTell(
 export type UsualSelection = {
   id: number;
   lastCheckedAt: string | null;
-  // D-285：非表示にした項目として選んだか（「追加」で非表示も解除する）
+  // D-285・D-293：隠した項目（グループごと隠したものも）として選んだか（「追加」で再表示もする）
   hidden: boolean;
   // 買い足し候補として選んだか
   restock: boolean;
@@ -176,7 +186,7 @@ export type UsualSelection = {
  * D-270・D-278：選んだ項目のうち、今も追加してよいもののID（選んだ順）。開いている間にほかのメンバーが先に
  * リストへ戻した（「追加済み」）・買った（前回のチェックが新しくなった）・消した項目は外し、二重に買わないようにする。
  * 見分けのつかない同じ項目が足された・行の代表が替わったときも外す（D-284）。
- * 選んだ後に非表示にされた・非表示から戻された項目も外す（D-285。ほかのメンバーが隠したものを、気づかずに戻さない）。
+ * 選んだ後に隠された・再表示された項目も外す（D-285。ほかのメンバーが隠したものを、気づかずに戻さない）。
  * 買い足し候補として選んだ項目は、候補でなくなったとき（同じ商品＝名前とメモが同じ項目が足された・買われた）も外す。
  * 自分のチェックの保存で、端末の時刻が保存できた日時に替わっただけなら同じチェック（savedCheckedAt）。
  * 時間の幅では比べない（D-280。幅があると、その間のほかの人の購入を見落とす）
@@ -245,8 +255,8 @@ export function seenCheckedAts(
 }
 
 /**
- * D-285：選んだ項目（ids）のうち、非表示にした項目として選んだもの。API-34 の unhide_item_ids に送り、
- * 非表示を解除して戻す。送らなかった項目が非表示になっていたら、Laravel は何も変えない
+ * D-285・D-293：選んだ項目（ids）のうち、隠した項目として選んだもの。API-34 の unhide_item_ids に送り、
+ * 再表示して戻す。送らなかった項目が（グループごとでも）隠れていたら、Laravel は何も変えない
  */
 export function hiddenSelections(
   selections: UsualSelection[],
@@ -260,17 +270,18 @@ export function hiddenSelections(
 
 /**
  * D-270・D-280・D-285：「戻す」（API-34 の item_ids）の結果を分ける。項目は画面の今の項目（before。行と同じ名前）で返す。
- * returned：Laravel がこの通信で戻した項目（reused。チェックを外した・非表示を解除した）。「元に戻す」の対象。
+ * returned：Laravel がこの通信で戻した項目（reused。チェックを外した・再表示した）。「元に戻す」の対象。
  * 戻したかは、画面が見ていた状態ではなく Laravel の答えで決める（画面は古いかもしれない）。
+ * hidden：ほかのメンバーが項目かグループを隠していて、Laravel が戻さなかった項目（hiddenIds。API-34 の hidden_item_ids）。
+ * グループごと隠れた項目は、項目の is_hidden を見ても分からない（D-293）。
  * bought：見た後に買われていて、Laravel が戻さなかった（チェック済みのまま返した）項目。
- * hidden：画面では見えていたのに、ほかのメンバーが非表示にしていて、Laravel が戻さなかった（非表示のまま返した）項目。
- * 非表示と分かって選んだ項目が買われていたときは、非表示のままでも bought に入れる（戻さなかった理由を伝える）。
  * ほかのメンバーが先に戻していた（今日のリストにある）項目は、どれにも入れない
  */
 export function splitReturned<Item extends PackingListItem>(
   before: Item[],
   saved: PackingListItem[],
   reused: ReusedItem[],
+  hiddenIds: number[],
 ): { returned: Item[]; bought: Item[]; hidden: Item[] } {
   const savedById = new Map(saved.map((item) => [item.id, item]));
   const reusedIds = new Set(reused.map(({ id }) => id));
@@ -281,9 +292,8 @@ export function splitReturned<Item extends PackingListItem>(
     const latest = savedById.get(item.id);
     if (!latest) continue;
     if (reusedIds.has(item.id)) returned.push(item);
-    else if (latest.is_hidden && (!item.is_hidden || !latest.is_checked)) {
-      hidden.push(item);
-    } else if (latest.is_checked) bought.push(item);
+    else if (hiddenIds.includes(item.id)) hidden.push(item);
+    else if (latest.is_checked) bought.push(item);
   }
   return { returned, bought, hidden };
 }
@@ -294,7 +304,7 @@ export function splitReturned<Item extends PackingListItem>(
  * 「商品」を「項目」と書く（D-287。言葉は reuseWords で渡す）。画面では「戻す」と言わず「追加しました」と書く（D-281。
  * 「戻しました」に「元に戻す」が並ぶと分かりにくいため）。件数は「元に戻す」が効く項目（戻した項目）だけを数える。
  * added は、一緒に足したお気に入り・保存したグループの項目の数（すべて購入済みとは言えないので、件数で書く）。
- * D-285：ほかのメンバーが非表示にしていて戻さなかった項目（hidden）は、最後に「牛乳は非表示です。」と続ける
+ * D-285・D-293：ほかのメンバーが隠していて戻さなかった項目（hidden）は、最後に「牛乳は隠されています。」と続ける
  */
 export function reuseNotice(
   words: ReuseWords,
@@ -305,8 +315,8 @@ export function reuseNotice(
 ): string {
   if (hidden.length > 0) {
     const what = hidden.length === 1 ? hidden[0].name : `${hidden.length}件`;
-    // 非表示の項目も選んでいたので、「すべて購入済み」とは書かない
-    return `${reuseNotice(words, returned, bought, added + hidden.length)}${what}は非表示です。`;
+    // 隠れている項目も選んでいたので、「すべて購入済み」とは書かない
+    return `${reuseNotice(words, returned, bought, added + hidden.length)}${what}は隠されています。`;
   }
   if (bought.length === 0) {
     if (returned.length === 0) return "";
