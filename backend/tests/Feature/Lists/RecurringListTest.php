@@ -317,7 +317,7 @@ class RecurringListTest extends ListApiTestCase
             $this->assertEquals($expected, $this->patchJson("/api/lists/{$list->id}/items/checks", ['item_ids' => [$item->id], 'is_checked' => false])
                 ->assertOk()->json('data.0.purchase_interval_days'));
             $oldest = PackingListItemCheck::where('packing_list_item_id', $item->id)->orderBy('checked_at')->value('id');
-            $this->assertEquals($expected, $this->deleteJson("/api/items/{$item->id}/check-history/{$oldest}", ['uncheck' => false])
+            $this->assertEquals($expected, $this->deleteJson("/api/items/{$item->id}/check-history/{$oldest}")
                 ->assertOk()->json('data.purchase_interval_days'));
         }
     }

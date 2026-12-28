@@ -149,6 +149,7 @@ class PackingListItemService
      * D-130：付けた人も日時と組で覚える。外しても残し（チェックの履歴に出す、D-266）、1分以内の戻しでは一緒に戻す。
      * D-245（利用者が案から選んだ）：外してから1分以内に付け直したら、外したのを取り消したとみなし、
      * 前の記録（日時と人）を残す（「3日前」が「今日」に変わらない）。経過の数え方は D-122 と同じ。
+     * D-288：履歴を全部消したチェック済みの項目には残す記録がないので、すぐの付け直しも新しいチェックとして記録する。
      */
     private function recordCheck(User $user, PackingListItem $item, bool $checked): void
     {
@@ -159,7 +160,7 @@ class PackingListItemService
 
         $since = now()->subSeconds(PackingListItem::CHECK_CORRECTION_SECONDS);
         if ($checked) {
-            if (! $item->unchecked_at?->gte($since)) {
+            if ($item->last_checked_at === null || ! $item->unchecked_at?->gte($since)) {
                 $item->previous_checked_at = $item->last_checked_at;
                 $item->previous_checked_by = $item->checked_by;
                 $item->last_checked_at = now();
@@ -198,14 +199,12 @@ class PackingListItemService
     /**
      * API-97 チェックの履歴を1件消す（D-283、利用者の指示）。チェックだけの変更なので、版も親の更新日時も変えない（D-25）。
      * 消す履歴は行の番号で決める（日時・順番では決めない）。見つからなければ404（ほかの端末で先に消したときも）。
-     * いちばん新しい履歴で、項目が今チェック済みなら「チェックの取り消し」として、チェックも外す。
-     * 画面がチェックを外すと確かめた（$uncheck）ときだけ外し、そうでなければ何も変えずに断る
-     * （古い画面の「履歴を削除」で、チェックを外さない）。ほかの人が後からチェックしていれば、いちばん新しい履歴ではないので、
-     * その人のチェックは外れない。
+     * D-288（利用者の指示）：どの履歴を消しても、項目のチェックは変えない。なかったことにしたいチェックの履歴を消したのに、
+     * 未チェックに戻って一覧に出てくると、またチェックが要り、新しい履歴が付くため。
      */
-    public function deleteCheck(User $user, PackingListItem $item, int $checkId, bool $uncheck): PackingListItem
+    public function deleteCheck(User $user, PackingListItem $item, int $checkId): PackingListItem
     {
-        return DB::transaction(function () use ($user, $item, $checkId, $uncheck) {
+        return DB::transaction(function () use ($user, $item, $checkId) {
             // チェック（API-11・37）と同じ親リストのロックで、同じ項目のチェック・ほかの履歴の削除と混ざらないようにする
             $list = PackingList::whereKey($item->packing_list_id)->lockForUpdate()->firstOrFail();
             abort_unless($list->isAccessibleBy($user), 404);
@@ -223,14 +222,9 @@ class PackingListItemService
             }
 
             $latest = $this->checkHistory->latestOf($item)?->is($check) === true;
-            if ($latest && $item->is_checked && ! $uncheck) {
-                throw ValidationException::withMessages(['uncheck' => [__('validation.check_history.checked')]]);
-            }
-
             $check->delete();
             $this->checkHistory->syncItem($item);
             if ($latest) {
-                $item->is_checked = false;
                 // D-245：外した時刻は消した履歴のものなので覚えない。この後のチェックは、すぐでも新しい購入として記録する
                 $item->unchecked_at = null;
             }
