@@ -787,20 +787,7 @@ export function SavedItemPanel({
               (item) => item.id === historyItem.id,
             )?.purchase_interval_days
           }
-          // 履歴を消して候補から外れた項目（履歴が0件・「最近買ったもの」の20件より後）は、最後に受け取った値で出す
-          isChecked={
-            (usual ? usualRows(usual) : []).find(
-              (item) => item.id === historyItem.id,
-            )?.is_checked ?? historyItem.is_checked
-          }
-          onChanged={(saved) => {
-            setHistoryItem((current) =>
-              current?.id === saved.id
-                ? { ...current, is_checked: saved.is_checked }
-                : current,
-            );
-            onHistoryChanged(saved);
-          }}
+          onChanged={onHistoryChanged}
           onOutOfDate={onHistoryOutOfDate}
           onClose={() => setHistoryItem(null)}
         />

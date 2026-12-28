@@ -6,13 +6,14 @@ const CHECK_CORRECTION_MS = 60_000;
 
 /**
  * 1件ずつ外したとき、外した時刻を覚えるか。付けてから1分以内に外したのは付け間違いの取り消しで（D-122）、
- * サーバーが付ける前の記録に戻す。その後の付け直しは新しいチェックなので、覚えない
+ * サーバーが付ける前の記録に戻す。その後の付け直しは新しいチェックなので、覚えない。
+ * D-288：履歴を全部消した項目には残す記録がないので、すぐの付け直しも新しいチェックとして出す
  */
 export function opensRecheckWindow(
   lastCheckedAt: string | null,
   now: number,
 ): boolean {
-  if (lastCheckedAt === null) return true;
+  if (lastCheckedAt === null) return false;
   return now - new Date(lastCheckedAt).getTime() > CHECK_CORRECTION_MS;
 }
 
