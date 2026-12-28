@@ -34,7 +34,8 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
   const combinedViewId = combinedViewIdOf(searchParams);
   // D-148：描くたびに作る印。手元に残した画面を使い回したときに、ListDetail が最後に見ていた状態で始めて裏で読み直す
   const renderId = crypto.randomUUID();
-  // D-279：上の買い足し候補の行（SC-07-30）を、端末がサーバーの描いたとおりに引き継げるよう、描いた日を渡す
+  // D-279：上の買い足し候補の行（SC-07-30）と項目の行の「n日前」を、端末がサーバーの描いたとおりに引き継げるよう、
+  // 描いた日を渡す
   const renderedDay = tokyoDayKey(new Date());
 
   return (

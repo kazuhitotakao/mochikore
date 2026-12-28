@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { readAsUser } from "@/features/auth/requireUser";
 import { CombinedViewDetail } from "@/features/combined-views/CombinedViewDetail";
+import { tokyoDayKey } from "@/features/lists/lastChecked";
 import { ApiError } from "@/lib/api/errors";
 import { serverApi } from "@/lib/api/server";
 import { realtimeConfig } from "@/lib/realtime/config";
@@ -46,6 +47,8 @@ export default async function CombinedViewPage(
 
   // D-148：描くたびに作る印。手元に残した画面を使い回したときに、各リスト（ListDetail）が最後に見ていた状態で始めて裏で読み直す
   const renderId = crypto.randomUUID();
+  // 項目の行の「n日前」を、端末がサーバーの描いたとおりに引き継げるよう、描いた日を渡す（SC-07 と同じ）
+  const renderedDay = tokyoDayKey(new Date());
 
   return (
     // D-124：画面幅が広いときは、リストを横に並べるため画面の幅を広げる（layout.tsx）
@@ -54,6 +57,7 @@ export default async function CombinedViewPage(
         view={view}
         lists={lists}
         renderId={renderId}
+        renderedDay={renderedDay}
         categories={categoryRead.value}
         // F-35・D-119：共同編集のリストでは、ほかのメンバーの変更をすぐ出す
         realtime={realtimeConfig()}

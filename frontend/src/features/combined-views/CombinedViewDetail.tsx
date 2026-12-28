@@ -52,6 +52,8 @@ type Props = {
   lists: PackingListDetail[];
   // D-148：ページが描くたびに作る印（各リストの ListDetail へ渡す）
   renderId: string;
+  // ページがこの画面を描いた日（日本時間）。項目の行の「n日前」を、サーバーが描いたとおりに引き継ぐ（useTokyoDay）
+  renderedDay: string;
   categories: Category[];
   realtime: RealtimeConfig | null;
 };
@@ -69,6 +71,7 @@ export function CombinedViewDetail({
   view,
   lists,
   renderId,
+  renderedDay,
   categories,
   realtime,
 }: Props) {
@@ -389,6 +392,7 @@ export function CombinedViewDetail({
                 <CombinedPane
                   list={list}
                   renderId={renderId}
+                  renderedDay={renderedDay}
                   categories={categories}
                   realtime={realtime}
                   viewId={view.id}
@@ -529,6 +533,7 @@ function swapErrorMessage(error: unknown): string {
 type CombinedPaneProps = {
   list: PackingListDetail;
   renderId: string;
+  renderedDay: string;
   categories: Category[];
   realtime: RealtimeConfig | null;
   viewId: number;
@@ -552,6 +557,7 @@ const CombinedPane = memo(
   function CombinedPane({
     list,
     renderId,
+    renderedDay,
     categories,
     realtime,
     viewId,
@@ -565,6 +571,7 @@ const CombinedPane = memo(
       <ListDetail
         list={list}
         renderId={renderId}
+        renderedDay={renderedDay}
         categories={categories}
         initialShowChecked={false}
         realtime={realtime}
@@ -582,6 +589,7 @@ const CombinedPane = memo(
   (prev, next) =>
     prev.list === next.list &&
     prev.renderId === next.renderId &&
+    prev.renderedDay === next.renderedDay &&
     prev.categories === next.categories &&
     prev.realtime === next.realtime &&
     prev.viewId === next.viewId &&
