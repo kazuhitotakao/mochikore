@@ -40,7 +40,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
-          最終更新日：<time dateTime="2026-12-27">2026年12月27日</time>
+          最終更新日：<time dateTime="2026-12-28">2026年12月28日</time>
         </p>
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
@@ -66,7 +66,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           </li>
           <li>
             <a href="#cookie-heading" className="text-link tap-target">
-              Cookieについて
+              Cookieと端末への保存
             </a>
           </li>
           <li>
@@ -194,15 +194,49 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           id="cookie-heading"
           className="scroll-mt-21 border-b border-line-soft pb-3 text-lg font-bold text-brand-deep"
         >
-          3. Cookieについて
+          3. Cookieと端末への保存
         </h2>
-        <p>
-          ログイン状態を保つために、Cookie（ブラウザに情報を保存する仕組み）を使います。
-        </p>
-        <ul className="flex list-disc flex-col gap-2 pl-5">
-          <li>有効期間は、ログインから最大1年です。</li>
-          <li>ログアウト・退会時には削除します。</li>
-        </ul>
+        <div className="flex flex-col gap-3">
+          <h3 className="font-bold">Cookie</h3>
+          <p>
+            ログイン状態を保つために、Cookie（ブラウザに情報を保存する仕組み）を使います。
+          </p>
+          <ul className="flex list-disc flex-col gap-2 pl-5">
+            <li>有効期間は、ログインから最大1年です。</li>
+            <li>ログアウト・退会時には削除します。</li>
+          </ul>
+          {/* D-220：閉じて開き直したときに移る先（lib/lastScreen.ts の mochikore_resume） */}
+          <p>
+            ホーム画面に追加したもちこれでは、閉じる前の画面から始められるよう、その画面のURLもCookieに保存します。次に開いたときに削除します（最長30日）。
+          </p>
+        </div>
+        {/* D-296（利用者の指示）：端末のブラウザ（localStorage）に覚えるものを、実際に保存している内容に合わせて書く。
+            覚えるものを足す・やめるときは、ここも直す（frontend/CLAUDE.md の「localStorage に覚えてよいもの」と同じ並び） */}
+        <div className="flex flex-col gap-3">
+          <h3 className="font-bold">端末に保存する設定</h3>
+          <p>
+            次に開いたときも同じ表示で使えるよう、次の設定をお使いの端末のブラウザに保存します。
+          </p>
+          <ul className="flex list-disc flex-col gap-2 pl-5">
+            <li>文字の大きさ</li>
+            <li>たたんだグループ・リスト</li>
+            <li>まとめ表示の表示方法と、上下の比率</li>
+            <li>「テキストでコピー」で前回選んだ形式</li>
+            <li>リスト一覧で、公開リストの入口を画面の下に表示していたか</li>
+            <li>
+              リストの上に出す「買い足し候補」「そろそろやること」の行を、見送ったことと、表示するかどうか
+            </li>
+            <li>
+              ホーム画面に追加したもちこれで、最後に開いていた画面とスクロールの位置
+            </li>
+          </ul>
+          <p>
+            保存するのは、設定の内容と、リスト・グループ・項目を見分ける番号、日時などです。リストや項目の名前は保存しません。サーバーへは送らず、ほかの端末や共同編集のメンバーには伝わりません。
+          </p>
+          <p className="text-sm text-muted">
+            ログアウトしても、文字の大きさなどの設定は端末に残ります。消したいときは、ブラウザのデータを削除してください。
+          </p>
+        </div>
       </section>
 
       <section
