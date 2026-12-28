@@ -25,14 +25,16 @@ export function Avatar({ src, size, label }: Props) {
 
   if (src) {
     return (
-      // data URL なので、Next.js の画像の変換は通さない
+      // data URL なので、Next.js の画像の変換は通さない。
+      // 利用者の報告：iPhone で長押しすると、丸く見せている写真が四角い枠で浮き上がる。写真は押すものではないので、
+      // 指を受けず（リンクの中なら、押した分はリンクへ届く）、端末のプレビュー・保存のメニュー・選択も出さない
       <Image
         src={src}
         alt={label ?? ""}
         width={pixels}
         height={pixels}
         unoptimized
-        className={`${className} shrink-0 rounded-full border border-line-soft object-cover`}
+        className={`${className} pointer-events-none shrink-0 rounded-full border border-line-soft object-cover select-none [-webkit-touch-callout:none]`}
       />
     );
   }

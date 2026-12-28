@@ -24,11 +24,12 @@ export default async function ListsPage(props: PageProps<"/lists">) {
     <main className="flex flex-col gap-6 py-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-medium">自分のリスト</h1>
+        {/* 写真の長押しで、iPhone のリンクのプレビュー（四角い枠）を出さない（Avatar と同じ理由） */}
         <AppLink
           href="/account"
           prefetch={false}
           aria-label="アカウント設定"
-          className="tap-target shrink-0 rounded-full transition-[filter] pressed:brightness-90 pressed:duration-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          className="tap-target shrink-0 rounded-full transition-[filter] select-none [-webkit-touch-callout:none] pressed:brightness-90 pressed:duration-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
           <Avatar src={avatar} size="md" />
         </AppLink>
