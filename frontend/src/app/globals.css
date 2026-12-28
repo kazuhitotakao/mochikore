@@ -803,6 +803,71 @@
   }
 }
 
+/*
+  D-279：リストの上の買い足し候補の行（SC-07-30、RestockBarRow）。
+  ページを読み込んだ直後は、端末に覚えた見送り・設定を React より先に読む文（restockBar.ts の restockBarScript）が
+  行に印を付ける。off は出さない行（描く前に隠す）、wait は一部を見送っている行（名前だけ隠し、高さは保つ）。
+  React が覚えた値で描き直したら印を外す。見送った候補が一瞬出る・行が後から割り込んで一覧が動くのを防ぐ
+*/
+[data-restock-bar="off"] {
+  display: none;
+}
+
+[data-restock-bar="wait"] [data-restock-names] {
+  visibility: hidden;
+}
+
+/*
+  D-279：行の中の項目名は、幅に収まる最初の形だけを見せる（2件の名前とほかn件 → 1件の名前とほかn件 → 件数だけ）。
+  幅を測る処理を持たず、折り返しで決める（サーバーで描いた時点から正しい形になり、後から切り替わらない）：
+  restock-fit は1行ぶんの高さだけを見せる入れ物。restock-fit-first（収まるなら出す形）が幅に収まらないと次の行へ回って隠れ、
+  restock-fit-rest（残りの形）が1行目を使う。収まったときは、first が広がって rest を幅0に押しのける
+*/
+@utility restock-fit {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+@utility restock-fit-first {
+  display: flex;
+  flex: 100000 0 auto;
+  white-space: nowrap;
+}
+
+@utility restock-fit-rest {
+  flex: 1 1 0px;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/*
+  D-279：行の中の項目名。長い名前は末尾を「…」で省く。幅の上限は、名前の欄（container）の幅から
+  「・」「ほかn件」の分（--restock-name-rest）を引いて、名前の数（--restock-name-count）で分けた幅。
+  2件を並べるときに片方が短ければ、その余りも使う（--restock-name-other は、もう片方のおおよその幅）。
+  欄が狭いときも --restock-name-min までは出し、それで収まらなければ restock-fit が次の形へ切り替える。
+  欄の幅の単位（cqw）を使えないブラウザでは、決まった幅（--restock-name-plain）で省く
+*/
+@utility restock-name {
+  overflow: hidden;
+  max-width: var(--restock-name-plain);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @supports (width: 1cqw) {
+    max-width: max(
+      var(--restock-name-min),
+      calc((100cqw - var(--restock-name-rest)) / var(--restock-name-count)),
+      calc(100cqw - var(--restock-name-rest) - var(--restock-name-other))
+    );
+  }
+}
+
 /* D-73：速い応答では仮の行も出さず、待つ場合だけ静かに表示する。点滅や繰り返す動きは付けない。 */
 @utility loading-rows {
   animation: show-loading-rows 120ms ease-out 180ms both;

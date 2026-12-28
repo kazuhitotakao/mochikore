@@ -58,6 +58,8 @@ class ShowPackingListTest extends ListApiTestCase
                     'public_list_id' => null,
                     // D-119：所有者で、共同編集のメンバーも招待リンクもない
                     'is_owner' => true,
+                    // D-279：見ている本人の利用者ID
+                    'viewer_id' => $user->id,
                     'member_count' => 0,
                     // D-268：個人用のリストでは空
                     'members' => [],
@@ -74,6 +76,26 @@ class ShowPackingListTest extends ListApiTestCase
                     ],
                 ],
             ]);
+    }
+
+    public function test_共同編集のメンバーには、所有者ではなくメンバー本人の利用者の番号を返す(): void
+    {
+        // D-279：リストの上の買い足し候補の見送りは、見ている本人ごとに端末へ覚える。所有者のIDを返すと、メンバーどうしで混ざる
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $list = PackingList::factory()->for($owner)->create();
+        $list->members()->create(['user_id' => $member->id]);
+
+        $this->actingAsUser($member)->getJson("/api/lists/{$list->id}")
+            ->assertOk()
+            ->assertJsonPath('data.is_owner', false)
+            ->assertJsonPath('data.viewer_id', $member->id);
+        // 同じテストの中で人を替えるので、前の人を覚えたままにしない
+        $this->app['auth']->forgetGuards();
+        $this->actingAsUser($owner)->getJson("/api/lists/{$list->id}")
+            ->assertOk()
+            ->assertJsonPath('data.is_owner', true)
+            ->assertJsonPath('data.viewer_id', $owner->id);
     }
 
     public function test_他人のリストは、公開中でも存在しないリストと同じ404(): void

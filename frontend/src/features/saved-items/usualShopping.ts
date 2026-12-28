@@ -102,16 +102,16 @@ export function usualSections(
 }
 
 /**
- * D-270・D-273・D-278：「いつもの」のタブに出す、買い足し候補・定番・「最近買ったもの」。
- * 買い足し候補に出した項目は、同じものが2か所に並ばないよう、下の定番・「最近買ったもの」から除く
- * （見分けのつかない同じ項目も除く、D-284）。出す件数の上限（20件）を超えた候補は、今までどおり定番に残る
+ * D-278：このリストの買い足し候補（20件まで）。「いつもの」のいちばん上と、リストの上の行（SC-07-30、D-279）で
+ * 同じものを使う（上の行は、ここから隠した項目と見送った項目を除く。restockBar.ts）。
+ * 渡すのは usualShopping と同じ、reusableItems を通した項目と、隠したものも含むグループ
  */
-export function usualShopping(
+export function restockOf(
   groups: PackingListGroup[],
   items: PackingListItem[],
   // 日本時間の今日（tokyoDayKey の形）
   todayKey: string,
-): UsualShopping {
+): PackingListItem[] {
   const groupIds = new Set(groups.map((group) => group.id));
   const inListOrder = [
     ...groups.flatMap((group) =>
@@ -126,12 +126,27 @@ export function usualShopping(
   const hiddenGroupIds = new Set(
     groups.filter((group) => group.is_hidden).map((group) => group.id),
   );
-  const restock = restockCandidates(
+  return restockCandidates(
     inListOrder.filter(
       (item) => item.group_id === null || !hiddenGroupIds.has(item.group_id),
     ),
     todayKey,
   );
+}
+
+/**
+ * D-270・D-273・D-278：「いつもの」のタブに出す、買い足し候補・定番・「最近買ったもの」。
+ * 買い足し候補に出した項目は、同じものが2か所に並ばないよう、下の定番・「最近買ったもの」から除く
+ * （見分けのつかない同じ項目も除く、D-284）。出す件数の上限（20件）を超えた候補は、今までどおり定番に残る
+ */
+export function usualShopping(
+  groups: PackingListGroup[],
+  items: PackingListItem[],
+  // 日本時間の今日（tokyoDayKey の形）
+  todayKey: string,
+  // D-279：リストの上の行のために、同じ groups・items・todayKey でもう選んであれば渡す（2回選ばない）
+  restock: PackingListItem[] = restockOf(groups, items, todayKey),
+): UsualShopping {
   const restockKeys = new Set(restock.map(sameItemKey));
   const rest = items.filter((item) => !restockKeys.has(sameItemKey(item)));
   const sections = usualSections(groups, rest);
