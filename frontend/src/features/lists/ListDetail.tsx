@@ -17,6 +17,7 @@ import {
 } from "@dnd-kit/sortable";
 import { getEventCoordinates } from "@dnd-kit/utilities";
 import { AppLink } from "@/components/AppLink";
+import { BackLink } from "@/components/BackLink";
 import { useRouter } from "next/navigation";
 import {
   Fragment,
@@ -365,8 +366,10 @@ type Props = {
   categories: Category[];
   // D-94：チェック済みを表示したまま SC-06・SC-09 へ行って戻ったときだけ true
   initialShowChecked: boolean;
-  // 共通2の「←」。SC-07-4・D-73：同じ行の右端に「…」を置く（SC-07 だけ）
-  backLink?: ReactNode;
+  // 共通2の「←」の行き先。SC-07-4・D-73：同じ行の右端に「…」を置く（SC-07 だけ）。
+  // 「←」の部品そのものは受け取らず、ここで作る。ページ（Server Component）で作った部品を渡すと、項目の多いリストでは
+  // React が後から別に届け、開発時のコンソールに key の警告（「←」は並びではないので、本当は要らない）が出るため
+  backHref?: string;
   // F-35・D-119：共同編集の配信の接続先。設定がなければ null（開き直すと最新になる）
   realtime: RealtimeConfig | null;
   // D-124：SC-07 をまとめ表示から開いたときの、そのまとめ表示のID。SC-06・SC-09 へ進むときにも渡す
@@ -387,7 +390,7 @@ export function ListDetail({
   renderedDay,
   categories,
   initialShowChecked,
-  backLink,
+  backHref,
   realtime,
   combinedViewId = null,
   combined,
@@ -3320,7 +3323,7 @@ export function ListDetail({
             上に残ったときの上下の余白（8px）は、今までの位置を変えないよう負の余白と組にする */}
             <PinnedTopRow
               className="-mt-2 items-start py-2"
-              back={backLink}
+              back={backHref !== undefined && <BackLink href={backHref} />}
               heading={{ id: pageHeadingId, title: meta.title }}
               middle={
                 // SC-07-2（利用者の指示）：カテゴリーと状態の印は「←」の横の空きに置き、リスト名の下に行を増やさない。

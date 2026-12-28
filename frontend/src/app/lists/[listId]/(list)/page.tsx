@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { BackLink } from "@/components/BackLink";
 import { readAsUser } from "@/features/auth/requireUser";
 import {
   combinedViewIdOf,
@@ -50,15 +49,10 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
         renderedDay={renderedDay}
         categories={categories}
         initialShowChecked={isShowChecked(searchParams.show_checked)}
-        // SC-07-4・D-73：「…」を「←」と同じ行に置くので、「←」と通知も ListDetail の中に並べる
-        backLink={
-          <BackLink
-            href={
-              combinedViewId === null
-                ? "/lists"
-                : combinedViewPath(combinedViewId)
-            }
-          />
+        // SC-07-4・D-73：「…」を「←」と同じ行に置くので、「←」と通知も ListDetail の中に並べる。
+        // 「←」の部品ではなく行き先だけを渡す（部品を渡すと、項目の多いリストで開発時に key の警告が出る）
+        backHref={
+          combinedViewId === null ? "/lists" : combinedViewPath(combinedViewId)
         }
         combinedViewId={combinedViewId}
         // F-35・D-119：共同編集のリストでは、ほかのメンバーの変更をすぐ出す。接続先は公開してよい値だけを渡す
