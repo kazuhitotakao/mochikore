@@ -114,7 +114,7 @@ import {
 } from "./savedChecks";
 import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
-import { purchaseSuggestions } from "./purchaseSuggestions";
+import { hiddenToReturn, purchaseSuggestions } from "./purchaseSuggestions";
 import { isRecurringList, reuseWords } from "./recurring";
 import {
   moveItemToGroup,
@@ -1156,32 +1156,33 @@ export function ListDetail({
     }
   }
 
-  // D-277・D-286：くり返し使うリストだけ、追加欄に候補を出す。保存中・失敗した名前の編集は行と同じく書いた内容で比べる。
+  // D-277・D-286：追加欄に出す候補。保存中・失敗した名前の編集は行と同じく書いた内容で比べる。
   // D-285：項目だけを非表示にしたものも出す（非表示のグループの中は除く）。
+  // D-290：くり返し使うリストでなければ、非表示にした項目だけを出す。
   // 戻している途中の項目は出さない（2回押して送らない）
-  const purchases = recurring
-    ? {
-        suggest: (input: string) =>
-          purchaseSuggestions(
-            reusable.groups,
-            reusable.items
-              .filter((item) => !returningIds.has(item.id))
-              .map((item) =>
-                withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
-              ),
-            input,
-          ).map(({ item, groupName, added }) => ({
-            id: item.id,
-            name: item.name,
-            memo: item.memo,
-            hidden: item.is_hidden,
-            groupName,
-            lastChecked: lastChecked(item.last_checked_at, today),
-            added,
-          })),
-        onReturn: handleReturnPurchase,
-      }
-    : undefined;
+  const purchases = {
+    suggest: (input: string) => {
+      const candidates = reusable.items
+        .filter((item) => !returningIds.has(item.id))
+        .map((item) =>
+          withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
+        );
+      return purchaseSuggestions(
+        reusable.groups,
+        recurring ? candidates : hiddenToReturn(candidates),
+        input,
+      ).map(({ item, groupName, added }) => ({
+        id: item.id,
+        name: item.name,
+        memo: item.memo,
+        hidden: item.is_hidden,
+        groupName,
+        lastChecked: lastChecked(item.last_checked_at, today),
+        added,
+      }));
+    },
+    onReturn: handleReturnPurchase,
+  };
 
   // API-74・D-161：貼り付けた文からまとめて追加できた。
   function handlePasted(result: PasteItemsResult) {
