@@ -3645,10 +3645,10 @@ export function ListDetail({
                 flushSync(() => setPasted(null));
                 row.current?.finishPaste(text);
               }}
-              onCancel={() => {
+              onCancel={(byEscape) => {
                 const row = pastedRowRef();
                 flushSync(() => setPasted(null));
-                row.current?.finishPaste();
+                row.current?.finishPaste(undefined, byEscape);
               }}
             />
           )}
