@@ -45,8 +45,8 @@ export function SelectionList({
                 aria-pressed={selected}
                 disabled={disabled || byGroup}
                 onClick={() => onToggleItem(item.id)}
-                // D-126：コンパクト表示では、選ぶ前の行（ItemRow）と同じ高さ・文字に詰める
-                className="flex min-h-12 w-full items-center gap-2 py-0.5 text-left disabled:cursor-default large:min-h-14 xlarge:min-h-16"
+                // D-135・D-291：文字の大きさに合わせ、選ぶ前の行（ItemRow）と同じ高さ・文字にする
+                className="flex min-h-12 w-full items-center gap-2 py-0.5 text-left disabled:cursor-default xsmall:min-h-10 large:min-h-14 xlarge:min-h-16"
               >
                 <SelectMark selected={selected} />
                 <span className="min-w-0 flex-1 wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl">

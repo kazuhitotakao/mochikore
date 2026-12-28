@@ -32,7 +32,7 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
       <div className="flex flex-col gap-1">
         {/* 行の高さは保存できた行と同じ（「…」の高さ。指の端末では「…」を出さないので行が持つ、D-190） */}
         <div
-          className={`flex min-h-12 gap-2 py-0.5 large:min-h-14 xlarge:min-h-16 ${memo ? "items-start" : "items-center"}`}
+          className={`flex min-h-12 gap-2 py-0.5 xsmall:min-h-10 large:min-h-14 xlarge:min-h-16 ${memo ? "items-start" : "items-center"}`}
         >
           <span className={memo ? FIRST_LINE : "contents"}>
             <input
@@ -45,12 +45,12 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
           </span>
           <div className="min-w-0 flex-1">
             <p
-              className={`wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${memo ? "pt-2.5 xsmall:pt-3 large:pt-3 xlarge:pt-4" : ""}`}
+              className={`wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${memo ? "pt-2.5 xsmall:pt-2 large:pt-3 xlarge:pt-4" : ""}`}
             >
               {name}
             </p>
             {memo && (
-              <p className="pb-2.5 text-sm whitespace-pre-wrap text-muted wrap-break-word large:pb-3 xlarge:pb-4 xsmall:text-xs large:text-base xlarge:text-lg">
+              <p className="pb-2.5 text-sm whitespace-pre-wrap text-muted wrap-break-word xsmall:pb-1.5 large:pb-3 xlarge:pb-4 xsmall:text-xs large:text-base xlarge:text-lg">
                 <span className="sr-only">メモ：</span>
                 {memo}
               </p>
@@ -60,7 +60,7 @@ export function UnsavedItemRow({ item, onRetry, onDiscard }: Props) {
               D-190：指の端末では保存できた行も「…」を出さないので、空けない */}
           <span
             aria-hidden="true"
-            className="min-h-11 min-w-11 large:min-h-13 xlarge:min-h-15 pointer-coarse:hidden"
+            className="min-h-11 min-w-11 xsmall:min-h-9 large:min-h-13 xlarge:min-h-15 pointer-coarse:hidden"
           />
         </div>
         {item.error !== null && (
