@@ -1,4 +1,4 @@
-import type { Draft } from "./draft";
+import { arrangedDraft, type Draft } from "./draft";
 
 // D-180：グループ整理（SC-09）で、項目を置く位置を決める。
 // 丸・未分類の欄は折り返して並ぶ項目（チップ）なので、指の位置から「どの欄の何番目の前か」を画面の位置で決める。
@@ -270,6 +270,8 @@ export type Placement = {
  * shown はその欄に出している項目のID（今の順番）。全体の順番では、置く位置の後ろにある最初の動かさない項目の前
  * （なければ前にある最後の動かさない項目の後ろ）に入れる。隠したチェック済みの位置は動かさない（D-95）。
  * 欄に動かさない項目がなければ（空のグループなど）、全体の順番は変えずに所属だけを変える（SC-07 と同じ）。
+ * D-295：未分類の欄では、SC-07 での場所（どのグループの上か）を、置く位置の後ろの項目にそろえる。欄の最後では、
+ * 未分類の中で動かしたなら前の項目にそろえ、グループから出したならいちばん下に置く。
  * 何も変わらなければ null。
  */
 export function placeItems(
@@ -310,6 +312,19 @@ export function placeItems(
     movingIds.some((id) => (draft.assignment[id] ?? null) !== groupKey);
   if (!changed) return null;
 
+  const above = { ...draft.above };
+  const wasUngrouped = (id: number) => (draft.assignment[id] ?? null) === null;
+  const neighbor =
+    after ?? (movingIds.every(wasUngrouped) ? before : undefined);
+  const alone = after === undefined && before === undefined;
+  for (const id of movingIds) {
+    // 欄にほかの項目がなければ、もともと未分類の項目は今の場所のまま
+    if (groupKey === null && alone && wasUngrouped(id)) continue;
+    const place = neighbor === undefined ? undefined : draft.above[neighbor];
+    if (groupKey === null && place !== undefined) above[id] = place;
+    else delete above[id];
+  }
+
   // すき間は、動かさない項目のすぐ前（後ろ）に出す。間にある動かしている項目（詰めた元の場所）はまたがない
   const gapIndex =
     after !== undefined
@@ -320,7 +335,7 @@ export function placeItems(
   return {
     groupKey,
     index: gapIndex,
-    draft: { ...draft, assignment, order },
+    draft: arrangedDraft({ ...draft, assignment, above, order }),
   };
 }
 

@@ -3,6 +3,7 @@ import type { PublicPackingListDetail } from "@/types/api";
 import { PublicBadge } from "./PublicBadge";
 import { SelectMark } from "./SelectionList";
 import { tagLabel } from "./tags";
+import { listSections } from "./ungroupedPlacement";
 
 type Item = PublicPackingListDetail["items"][number];
 
@@ -37,13 +38,6 @@ export function PublicListContent({
   titleAside,
   reactions,
 }: Props) {
-  const sections = list.groups.map((group) => ({
-    id: group.id,
-    name: group.name,
-    items: list.items.filter((item) => item.group_id === group.id),
-  }));
-  const unclassified = list.items.filter((item) => item.group_id === null);
-
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -90,44 +84,40 @@ export function PublicListContent({
           selection={selection}
         />
       ) : (
-        <>
-          {sections.map((section) => (
-            <section
-              key={section.id}
-              aria-label={section.name}
-              className="flex flex-col gap-1"
-            >
-              {/* D-73：SC-07と同じく、見出しを薄い緑の背景と太字にし、中の持ち物を1段右に下げる */}
-              <SectionHeading
-                name={section.name}
-                items={section.items}
-                className="bg-brand-soft"
-                selection={selection}
-              />
-              <PublicItems
-                items={section.items}
-                indented
-                selection={selection}
-              />
-            </section>
-          ))}
-          {unclassified.length > 0 && (
-            <section aria-label="未分類" className="flex flex-col gap-1">
-              {/* 名前付きグループと見分けられるよう、未分類の見出しは控えめな生成りの背景にする */}
-              <SectionHeading
-                name="未分類"
-                items={unclassified}
-                className="bg-sand"
-                selection={selection}
-              />
-              <PublicItems
-                items={unclassified}
-                indented
-                selection={selection}
-              />
-            </section>
-          )}
-        </>
+        listSections(list.groups, list.items).map(
+          ({ key, group, items }, index, sections) => {
+            // D-295：グループの間・上に置いた未分類の持ち物は、SC-07 と同じく見出しを置かず、下げずに並べる
+            if (!group && index < sections.length - 1) {
+              return (
+                <section key={key} aria-label="グループに入っていない項目">
+                  <PublicItems
+                    items={items}
+                    indented={false}
+                    selection={selection}
+                  />
+                </section>
+              );
+            }
+            const name = group?.name ?? "未分類";
+            return (
+              <section
+                key={key}
+                aria-label={name}
+                className="flex flex-col gap-1"
+              >
+                {/* D-73：SC-07と同じく、見出しを薄い緑の背景と太字にし、中の持ち物を1段右に下げる。
+                    名前付きグループと見分けられるよう、未分類の見出しは控えめな生成りの背景にする */}
+                <SectionHeading
+                  name={name}
+                  items={items}
+                  className={group ? "bg-brand-soft" : "bg-sand"}
+                  selection={selection}
+                />
+                <PublicItems items={items} indented selection={selection} />
+              </section>
+            );
+          },
+        )
       )}
     </>
   );

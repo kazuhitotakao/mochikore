@@ -1,9 +1,10 @@
 import { UNGROUPED_NAME } from "./pasteText";
+import { listSections } from "./ungroupedPlacement";
 
 // D-160（利用者の指示）：リストの中身を文字にして、LINE・メモ帳・メールなどへ貼れるようにする。
 // 形は3つ。箇条書き（初め）はリスト名・グループ名・項目名・メモ、チェック欄つきは箇条書きにチェックの状態を足したもの、
-// 名前だけは項目名を1行ずつ。並びは画面と同じ（グループの順、その中の項目の順、グループに入っていない項目は最後。
-// グループの見出しがあるときは、グループに入っていない項目の前に「【未分類】」を付ける）。
+// 名前だけは項目名を1行ずつ。並びは画面と同じ（グループの順、その中の項目の順、グループに入っていない項目は置いた場所、D-295。
+// グループの見出しの後に来る、グループに入っていない項目の前には「【未分類】」を付ける）。
 export type TextFormat = "bullets" | "checkboxes" | "names";
 
 export const TEXT_FORMATS: readonly TextFormat[] = [
@@ -32,6 +33,8 @@ export type TextSourceItem = {
   memo: string | null;
   is_checked: boolean;
   group_id: number | null;
+  // D-295：未分類の項目を、どのグループのすぐ上に出すか（null はいちばん下）。groups にあるグループにそろえて渡す
+  above_group_id: number | null;
 };
 
 export type TextSource = {
@@ -64,32 +67,38 @@ function itemLine(item: TextSourceItem, options: TextExportOptions): string {
 }
 
 type Section = {
-  // グループの見出し。null は見出しを付けない（グループが1つもないリストの、グループに入っていない項目）
+  // グループの見出し。null は見出しを付けない（前にグループの見出しがない、グループに入っていない項目）
   heading: string | null;
   items: TextSourceItem[];
 };
 
-/** 入れる項目を、画面と同じ並びの区切り（グループの順、グループに入っていない項目は最後）に分ける */
+/** 入れる項目を、画面と同じ並びの区切り（グループの順、グループに入っていない項目は置いた場所）に分ける */
 function sectionsOf(source: TextSource, options: TextExportOptions): Section[] {
   const items = source.items.filter(
     (item) => options.includeChecked || !item.is_checked,
   );
   const sections: Section[] = [];
-  for (const group of source.groups) {
-    const inGroup = items.filter((item) => item.group_id === group.id);
+  let previousIsGroup = false;
+  for (const { group, items: inSection } of listSections(
+    source.groups,
+    items,
+  )) {
     // 入れる項目がないグループは、見出しも出さない
-    if (inGroup.length > 0) {
-      sections.push({ heading: group.name, items: inGroup });
+    if (inSection.length === 0) continue;
+    if (group) {
+      sections.push({ heading: group.name, items: inSection });
+    } else if (previousIsGroup || sections.length === 0) {
+      // 利用者の指示：グループの見出しの後では「【未分類】」を付ける。見出しがないと、この文を別のリストに貼ったとき
+      // （D-161）に直前のグループへ入ってしまうため。前にグループの見出しが1つもないときは付けない
+      sections.push({
+        heading: previousIsGroup ? UNGROUPED_NAME : null,
+        items: inSection,
+      });
+    } else {
+      // 間のグループに入れる項目がなく、未分類が続くときは、1つにまとめる
+      sections[sections.length - 1].items.push(...inSection);
     }
-  }
-  const ungrouped = items.filter((item) => item.group_id === null);
-  if (ungrouped.length > 0) {
-    // 利用者の指示：グループの見出しがあるときは「【未分類】」を付ける。見出しがないと、この文を別のリストに貼ったとき
-    // （D-161）に直前のグループへ入ってしまうため。グループの見出しが1つもないときは付けない
-    sections.push({
-      heading: sections.length > 0 ? UNGROUPED_NAME : null,
-      items: ungrouped,
-    });
+    previousIsGroup = group !== null;
   }
   return sections;
 }

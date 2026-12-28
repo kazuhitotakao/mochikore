@@ -203,6 +203,8 @@ export type PackingListItem = {
   memo: string | null;
   // null は未分類（D-56）
   group_id: number | null;
+  // D-295：未分類の項目の置き場所。どのグループのすぐ上か（null は全部のグループの下・グループの中の項目）
+  above_group_id: number | null;
   sort_order: number;
   is_checked: boolean;
   // D-250：隠した項目。共同編集のメンバーにも同じに隠れる。公開・限定公開の内容には入れない

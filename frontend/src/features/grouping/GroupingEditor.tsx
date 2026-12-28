@@ -22,7 +22,6 @@ import {
   type UniqueIdentifier,
 } from "@dnd-kit/core";
 import {
-  arrayMove,
   rectSortingStrategy,
   SortableContext,
   sortableKeyboardCoordinates,
@@ -62,12 +61,16 @@ import type {
 } from "@/types/api";
 import {
   addedItemKey,
+  arrangedDraft,
   draftFrom,
   groupKey,
   isAddedItem,
+  placeInDraft,
   rebaseDraft,
   rebaseHistory,
   sameDraft,
+  withGroupMoved,
+  withoutGroup,
   withoutItems,
   type Draft,
 } from "./draft";
@@ -137,6 +140,7 @@ function addedItem(id: number, name: string): PackingListItem {
     name,
     memo: null,
     group_id: null,
+    above_group_id: null,
     sort_order: 0,
     is_checked: false,
     is_hidden: false,
@@ -785,14 +789,7 @@ export function GroupingEditor({
     const from = shownKeys.indexOf(fromKey);
     const to = shownKeys.indexOf(toKey);
     if (from < 0 || to < 0 || from === to) return;
-    const moved = arrayMove(shownGroups, from, to);
-    let next = 0;
-    changeDraft({
-      ...draft,
-      groups: draft.groups.map((group) =>
-        shownKeys.includes(group.key) ? moved[next++] : group,
-      ),
-    });
+    changeDraft(withGroupMoved(draft, shownKeys, from, to));
   }
 
   // SC-09-4・6・D-58：持ち物をドラッグして丸（または未分類）に置いたら移す。D-180：置いた位置に入れる
@@ -1052,18 +1049,19 @@ export function GroupingEditor({
       return next;
     });
     changeDraft(
-      withoutItems(
-        {
-          ...draft,
-          groups: draft.groups.filter((group) => group.key !== key),
-          assignment: Object.fromEntries(
-            Object.entries(draft.assignment).map(([itemId, value]) => [
-              itemId,
-              keptIds.has(Number(itemId)) ? null : value,
-            ]),
-          ),
-        },
-        itemIds,
+      arrangedDraft(
+        withoutItems(
+          {
+            ...withoutGroup(draft, key),
+            assignment: Object.fromEntries(
+              Object.entries(draft.assignment).map(([itemId, value]) => [
+                itemId,
+                keptIds.has(Number(itemId)) ? null : value,
+              ]),
+            ),
+          },
+          itemIds,
+        ),
       ),
     );
     setHistoryNotice(
@@ -1176,7 +1174,7 @@ export function GroupingEditor({
             // D-186：消した項目は所属・順番に入れず、deleted_item_ids で送る
             assignments: liveItems.map((item) => ({
               item_id: item.id,
-              group_key: draft.assignment[item.id] ?? null,
+              ...placeInDraft(draft, item.id),
             })),
             ...(draft.deleted.length > 0 && {
               deleted_item_ids: draft.deleted,
@@ -1188,7 +1186,7 @@ export function GroupingEditor({
                 .map((item) => ({
                   key: addedItemKey(item.id),
                   name: item.name,
-                  group_key: draft.assignment[item.id] ?? null,
+                  ...placeInDraft(draft, item.id),
                 })),
             }),
             // D-180：項目の全体の順番（全有効持ち物。隠したチェック済みも入れる）

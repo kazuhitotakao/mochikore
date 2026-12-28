@@ -25,7 +25,7 @@ import { clientApi } from "@/lib/api/client";
 import type { PackingListGroup } from "@/types/api";
 import { isNotFound, itemErrorMessage } from "./itemErrors";
 import { ITEM_NAME_FIELD } from "./ItemRow";
-import { sectionId } from "./itemSorting";
+import { sectionId, ungroupedSectionId } from "./itemSorting";
 import { SwipeDeleteRow, swipeActionsOf } from "./SwipeDeleteRow";
 
 type Props = {
@@ -66,9 +66,13 @@ type Props = {
 
 const HEADING = "font-bold wrap-break-word";
 
+// D-295：項目を動かして未分類の区切りが増えた・減ったときに、dnd-kit に区切りを前の位置から動かして見せさせない。
+// 移動先は区切りの画面の位置で決める（detectItemTarget）ので、途中の位置を読むと、移す・戻すを止まらずに繰り返す
+const neverAnimateSections = () => false;
+
 /**
  * SC-07-6：グループの見出しと、その中の持ち物。
- * グループは見出しをつかんで動かし、中の持ち物ごと順番を変える（D-98）。未分類は最後のまま動かさない。
+ * グループは見出しをつかんで動かし、中の持ち物ごと順番を変える（D-98）。いちばん下の未分類は最後のまま動かさない。
  * 利用者の指示で、一部チェックの横線は出さず、全件チェック直後の猶予中だけ元に戻せる（D-99を変更）。
  */
 export function GroupSection(props: Props) {
@@ -208,6 +212,7 @@ function SortableGroupSection({
     // 名前を入力している間は並べ替えない
     disabled: sortDisabled || editing,
     attributes: { role: "heading", roleDescription: "並べ替えできるグループ" },
+    animateLayoutChanges: neverAnimateSections,
   });
 
   // D-166・D-172：見出しの「…」の項目。D-190（利用者の指示）：指の端末では「…」を出さず、同じ項目を
@@ -409,6 +414,53 @@ function UngroupedSection({ children }: Pick<Props, "children">) {
       ref={setNodeRef}
       aria-label="グループに入っていない項目"
       className="-mt-3 flex flex-col gap-1 rounded pt-3"
+    >
+      {children}
+    </section>
+  );
+}
+
+/**
+ * D-295（利用者が案から選んだ）：グループのすぐ上（前のグループとの間・いちばん上）に置いた、未分類の項目。
+ * 項目がなくても、動かした項目を置けるよう区切りだけを置く（見出しの前の余白に重ね、見た目の間隔は変えない）。
+ * 項目があるときは、いちばん下の未分類と同じく先頭の前の余白も移動先に含める。見出しを動かしている間だけは、
+ * まとまりごとずらすので（D-98）、周りとの間隔が dnd-kit の測る位置に入るよう余白を外に出す（見た目は同じ）
+ */
+export function UngroupedAboveSection({
+  groupId,
+  empty,
+  draggingGroup,
+  children,
+}: {
+  // すぐ下のグループ
+  groupId: number;
+  empty: boolean;
+  draggingGroup: boolean;
+  children: ReactNode;
+}) {
+  const { setNodeRef, transform, transition } = useSortable({
+    id: ungroupedSectionId(groupId),
+    data: { empty },
+    // つかんで動かすのは中の項目だけ
+    disabled: { draggable: true },
+    animateLayoutChanges: neverAnimateSections,
+  });
+
+  if (empty) {
+    return (
+      <div
+        ref={setNodeRef}
+        aria-hidden="true"
+        className="pointer-events-none -my-3 h-3"
+      />
+    );
+  }
+  return (
+    <section
+      ref={setNodeRef}
+      aria-label="グループに入っていない項目"
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={`flex flex-col rounded bg-background ${draggingGroup ? "" : "-mt-3 pt-3"}`}
     >
       {children}
     </section>
