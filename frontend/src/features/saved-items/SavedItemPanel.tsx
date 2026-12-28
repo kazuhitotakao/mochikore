@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -45,6 +46,12 @@ import {
 import { useTokyoDay } from "@/features/lists/useTokyoDay";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import {
+  createRevisionReader,
+  readFailed,
+  shownCandidates,
+  type Loaded,
+} from "./panelReads";
 import {
   forgetSavedCandidate,
   forgetSavedCandidates,
@@ -133,9 +140,6 @@ type Props = {
   onReuseUndone: (item: UndoReuseResult, reopened?: ReopenedGroup) => void;
 };
 
-// 読み込んだ結果。どの読み込みの結果かを key で区別し、古い結果を表示しない
-type Loaded<T> = { key: string; rows: T[] } | { key: string; error: string };
-type Revision = { key: number; value: number } | { key: number; error: string };
 // 外すのを確かめている候補。よく使う項目（API-33）とよく使うグループ（API-41）で送り先が違う
 type DeleteTarget = { kind: SavedTab; id: number; name: string };
 
@@ -181,8 +185,25 @@ export function SavedItemPanel({
   const [loadedGroups, setLoadedGroups] = useState<Loaded<SavedGroup> | null>(
     null,
   );
-  const [revisionLoadCount, setRevisionLoadCount] = useState(0);
-  const [revision, setRevision] = useState<Revision | null>(null);
+  // D-298：通信が戻ったときの候補の読み直しか（自動の通信）と、読み直しを始めた読み込み（同じ合図で重ねて送らない）
+  const autoReload = useRef(false);
+  const autoReloadedKey = useRef<string | null>(null);
+  // SC-08-1：一括追加に使う grouping_revision（API-29、D-79）。画面には出さないので、state に持たない
+  const [revision] = useState(() =>
+    createRevisionReader((userActivity) =>
+      clientApi<GroupingState>(`/lists/${listId}/grouping`, {
+        userActivity,
+      }).then((state) => state.grouping_revision),
+    ),
+  );
+  // 閉じた後に届いた失敗では、画面を動かさない
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
   // SC-08-4：選んだ順に持つ。API-34 はこの順で末尾へ追加する（12_手動テスト 37-01）。
   // カテゴリー・タブを切り替えても残すので、違うカテゴリーの候補や項目とグループもまとめて追加できる（D-172）
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -224,26 +245,22 @@ export function SavedItemPanel({
   }, []);
 
   const requestKey = `${categoryId}-${reloadCount}`;
-  // 今のカテゴリーの読み込みが終わるまでは、前に読んだ候補があればそれを出し（D-176、裏で読み直して入れ替える）、
-  // なければ null（読み込み中）
+  // 今のカテゴリーの読み込みが終わるまで・読み直しに失敗したときは、前に読んだ候補があればそれを出し（D-176、裏で読み直して
+  // 入れ替える）、なければ null（読み込み中）か失敗の印
   const remembered = lastSavedCandidates(categoryId);
-  const currentItems =
-    loadedItems?.key === requestKey
-      ? loadedItems
-      : remembered?.items
-        ? { key: requestKey, rows: remembered.items }
-        : null;
-  const currentGroups =
-    loadedGroups?.key === requestKey
-      ? loadedGroups
-      : remembered?.groups
-        ? { key: requestKey, rows: remembered.groups }
-        : null;
-  const currentRevision = revision?.key === revisionLoadCount ? revision : null;
-  const baseRevision =
-    currentRevision && "value" in currentRevision
-      ? currentRevision.value
-      : null;
+  const currentItems = shownCandidates(
+    loadedItems,
+    requestKey,
+    remembered?.items,
+  );
+  const currentGroups = shownCandidates(
+    loadedGroups,
+    requestKey,
+    remembered?.groups,
+  );
+  // D-298：読めなかった候補がある（前に読んだ候補を出している間の読み直しの失敗も）。通信が戻ったら読み直す
+  const candidatesFailed =
+    readFailed(loadedItems, requestKey) || readFailed(loadedGroups, requestKey);
   // D-270・D-278：選んだ後にほかのメンバーが先に戻した・買った・消した項目は、選んだものに数えない
   const usualIds = usual ? selectedUsualIds(usual, usualSelections) : [];
   const selectedCount =
@@ -280,10 +297,16 @@ export function SavedItemPanel({
   // SC-08-1・3：開いたとき・カテゴリーを切り替えたときに、そのカテゴリーの候補を読む（API-31）。
   // D-172：よく使うグループ（API-39）も一緒に読み、タブを切り替えたらすぐ出せるようにする。
   // D-176：読めた候補は覚えておき、次に開いたときにすぐ出す。覚えた候補を出している間に読み直しに失敗したら、
-  // 出している候補のままにする（D-148 の使い回しの読み直しと同じ。自動では送り直さない）
+  // 出している候補のままにする（D-148 の使い回しの読み直しと同じ）。
+  // D-298：失敗は印だけ付け、何を出すかは shownCandidates が決める。ここでは送り直さない（通信が戻ったときに1回だけ読み直す）
   useEffect(() => {
     let ignore = false;
-    clientApi<SavedItem[]>(`/saved-items?category_id=${categoryId}`)
+    // 通信が戻ったときの読み直しは自動の通信なので、ログインの期限を延ばさない（D-36）
+    const userActivity = !autoReload.current;
+    autoReload.current = false;
+    clientApi<SavedItem[]>(`/saved-items?category_id=${categoryId}`, {
+      userActivity,
+    })
       .then((rows) => {
         if (ignore) return;
         rememberSavedItems(categoryId, rows);
@@ -291,10 +314,11 @@ export function SavedItemPanel({
       })
       .catch((failure: unknown) => {
         if (ignore || redirectIfAuthError(failure)) return;
-        if (lastSavedCandidates(categoryId)?.items) return;
-        setLoadedItems({ key: requestKey, error: NETWORK_ERROR_MESSAGE });
+        setLoadedItems({ key: requestKey, failed: true });
       });
-    clientApi<SavedGroup[]>(`/saved-groups?category_id=${categoryId}`)
+    clientApi<SavedGroup[]>(`/saved-groups?category_id=${categoryId}`, {
+      userActivity,
+    })
       .then((rows) => {
         if (ignore) return;
         rememberSavedGroups(categoryId, rows);
@@ -302,39 +326,50 @@ export function SavedItemPanel({
       })
       .catch((failure: unknown) => {
         if (ignore || redirectIfAuthError(failure)) return;
-        if (lastSavedCandidates(categoryId)?.groups) return;
-        setLoadedGroups({ key: requestKey, error: NETWORK_ERROR_MESSAGE });
+        setLoadedGroups({ key: requestKey, failed: true });
       });
     return () => {
       ignore = true;
     };
   }, [categoryId, requestKey, redirectIfAuthError]);
 
-  // SC-08-1：開いたときに、一括追加に使う最新の grouping_revision を読む（API-29、D-79）
+  // D-298：開いたとき・通信が戻ったときに版を読めなくても、エラーは出さない（「追加」を押したときに読み直す）
+  const afterQuietFailure = useCallback(
+    (failure: unknown) => {
+      if (closed.current || redirectIfAuthError(failure)) return;
+      // リストがほかの画面で削除されていたら、読み直して「ページが見つかりません」にする
+      if (failure instanceof ApiError && failure.status === 404) {
+        router.refresh();
+      }
+    },
+    [redirectIfAuthError, router],
+  );
+
+  // SC-08-1：開いたときに、一括追加に使う最新の grouping_revision を読む（API-29、D-79）。
+  // 読めている・読んでいる途中なら送らない（この処理がもう一度動いても、重ねて読まない）
   useEffect(() => {
-    let ignore = false;
-    clientApi<GroupingState>(`/lists/${listId}/grouping`)
-      .then((state) => {
-        if (!ignore) {
-          setRevision({
-            key: revisionLoadCount,
-            value: state.grouping_revision,
-          });
-        }
-      })
-      .catch((failure: unknown) => {
-        if (ignore || redirectIfAuthError(failure)) return;
-        // リストがほかの画面で削除されていたら、読み直して「ページが見つかりません」にする
-        if (failure instanceof ApiError && failure.status === 404) {
-          router.refresh();
-          return;
-        }
-        setRevision({ key: revisionLoadCount, error: NETWORK_ERROR_MESSAGE });
-      });
+    if (revision.needsRead()) revision.read(true).catch(afterQuietFailure);
+  }, [revision, afterQuietFailure]);
+
+  // D-298：通信が戻ったとき・画面へ戻ったときに、読めていないものだけを読み直す。選んだものは変えず、追加もしない。
+  // 合図1回につき1回だけ送り、失敗しても自分では送り直さない。読んでいる途中のものは重ねて送らない
+  useEffect(() => {
+    function rereadFailed() {
+      if (document.visibilityState !== "visible") return;
+      if (revision.needsRead()) revision.read(false).catch(afterQuietFailure);
+      if (candidatesFailed && autoReloadedKey.current !== requestKey) {
+        autoReloadedKey.current = requestKey;
+        autoReload.current = true;
+        setReloadCount((count) => count + 1);
+      }
+    }
+    window.addEventListener("online", rereadFailed);
+    document.addEventListener("visibilitychange", rereadFailed);
     return () => {
-      ignore = true;
+      window.removeEventListener("online", rereadFailed);
+      document.removeEventListener("visibilitychange", rereadFailed);
     };
-  }, [listId, revisionLoadCount, redirectIfAuthError, router]);
+  }, [revision, afterQuietFailure, candidatesFailed, requestKey]);
 
   function toggle(kind: SavedTab, id: number) {
     setAddError(null);
@@ -397,21 +432,21 @@ export function SavedItemPanel({
     tabRefs.current[next]?.focus();
   }
 
-  // SC-08-6：409 のときは最新の状態を読み直して表示する。新しい revision で自動では送り直さない
+  // SC-08-6：409 のときは最新の状態を読み直して表示する。新しい revision で自動では送り直さない。
+  // D-298：読み直せなかったら古い版のままにする（次の「追加」がもう一度 409 になり、そこで読み直す）
   async function reloadAfterConflict() {
     try {
       const state = await clientApi<GroupingState>(`/lists/${listId}/grouping`);
-      setRevision({ key: revisionLoadCount, value: state.grouping_revision });
+      revision.set(state.grouping_revision);
       onListReloaded(state.items);
     } catch (failure) {
-      if (redirectIfAuthError(failure)) return;
-      setRevision({ key: revisionLoadCount, error: NETWORK_ERROR_MESSAGE });
+      redirectIfAuthError(failure);
     }
   }
 
   // SC-08-6：選んだ候補（項目とグループ）をまとめて追加する（API-34）。送信中は押せない
   async function handleAdd() {
-    if (adding || selectedCount === 0 || baseRevision === null) return;
+    if (adding || selectedCount === 0) return;
 
     setAdding(true);
     setAddError(null);
@@ -428,6 +463,9 @@ export function SavedItemPanel({
       ) {
         return;
       }
+      // D-298：版が読めていなければ（開いたときに通信できなかった・まだ読んでいる）、読んでから送る。
+      // 読めなければ送らずにエラーを出し、選んだものは残す
+      const baseRevision = revision.known() ?? (await revision.read(true));
       const result = await clientApi<BulkAddResult>(
         `/lists/${listId}/items/bulk`,
         {
@@ -677,10 +715,11 @@ export function SavedItemPanel({
             />
           ) : current === null ? (
             <LoadingRows rows={4} withSelection />
-          ) : "error" in current ? (
+          ) : "failed" in current ? (
+            // D-298：出せる候補がないときだけ出す。開いただけなので赤いエラーにしない。通信が戻ると自分で読み直し、手でも読み直せる
             <div className="flex flex-col gap-2">
-              <p role="alert" className="text-danger">
-                {current.error}
+              <p role="status" className="text-muted">
+                候補を読み込めませんでした。
               </p>
               <button
                 type="button"
@@ -748,26 +787,13 @@ export function SavedItemPanel({
           )}
         </div>
 
-        {/* SC-08-6：選択件数（項目とグループの合計）と「追加」。1件以上選ぶと押せる（低い画面では候補の後ろに置き、ダイアログを動かして押す） */}
+        {/* SC-08-6：選択件数（項目とグループの合計）と「追加」。1件以上選ぶと押せる（低い画面では候補の後ろに置き、ダイアログを動かして押す）。
+            D-298：版（grouping_revision）が読めていなくても押せる（押したときに読む） */}
         <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-3">
           {addError && (
             <p role="alert" className="text-sm text-danger">
               {addError}
             </p>
-          )}
-          {currentRevision && "error" in currentRevision && (
-            <div className="flex items-center gap-3">
-              <p role="alert" className="text-sm text-danger">
-                {currentRevision.error}
-              </p>
-              <button
-                type="button"
-                onClick={() => setRevisionLoadCount((count) => count + 1)}
-                className="shrink-0 btn-outline btn-sm"
-              >
-                もう一度読み込む
-              </button>
-            </div>
           )}
           <div className="flex items-center justify-between gap-3">
             <p role="status" className="text-sm text-muted">
@@ -776,7 +802,7 @@ export function SavedItemPanel({
             <button
               type="button"
               onClick={() => void handleAdd()}
-              disabled={selectedCount === 0 || adding || baseRevision === null}
+              disabled={selectedCount === 0 || adding}
               className="btn-primary"
             >
               追加
