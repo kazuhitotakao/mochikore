@@ -358,8 +358,9 @@ type Props = {
   list: PackingListDetail;
   // D-148：ページ（Server Component）が描くたびに作る印。手元に残した画面を使い回したかを見分ける（lib/pageReuse.ts）
   renderId: string;
-  // D-279：ページ（Server Component）がこの画面を描いた日（日本時間）。上の行（SC-07-30）を、サーバーが描いたとおりに
-  // 引き継ぐために使う。0時をまたいで開いたとき・端末の時計がずれているときに、候補が食い違って画面を描き直さないため
+  // D-279：ページ（Server Component）がこの画面を描いた日（日本時間）。上の行（SC-07-30）と項目の行の「n日前」を、
+  // サーバーが描いたとおりに引き継ぐために使う。0時をまたいで開いたとき・端末の時計がずれているときに、候補・日数が
+  // 食い違わないようにするため（引き継いだ後に、端末の今日へ切り替える。useTokyoDay）
   renderedDay?: string;
   // SC-07-17：お気に入りに保存するときのカテゴリーの選択肢（API-18）
   categories: Category[];
@@ -712,7 +713,7 @@ export function ListDetail({
     item.is_checked &&
     !settlingIds.has(item.id) &&
     !delayedIds.has(item.id);
-  const today = useTokyoDay();
+  const today = useTokyoDay(renderedDay);
   // D-279（利用者の指示）：くり返し使うリスト（D-286）の SC-07 では、リスト名の下に買い足し候補を1行で出す（SC-07-30）。
   // まとめ表示（SC-20）には出さない。見送りと表示の設定は、見ている本人のIDごとにこの端末へ覚える（通信しない）。
   // API がまだ本人のIDを返していない間は、行も設定も出さない

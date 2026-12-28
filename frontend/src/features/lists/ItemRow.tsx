@@ -556,8 +556,7 @@ export function ItemRow({
             </div>
           )}
           {/* D-122・D-244・D-264：名前の右に前回のチェック（「今日」「2日前」）を小さく出す。
-                名前を入力している間は、入力欄を広く使うので出さない。
-                サーバーとブラウザで日付の境目がずれても、ブラウザの表示を使う */}
+                名前を入力している間は、入力欄を広く使うので出さない */}
           {lastChecked && !editing && (
             <span className={firstLine}>
               {onShowHistory ? (
@@ -572,7 +571,7 @@ export function ItemRow({
                 >
                   <span id={lastCheckedId}>
                     <span className="sr-only">前回のチェック：</span>
-                    <span suppressHydrationWarning>{lastChecked}</span>
+                    {lastChecked}
                   </span>
                 </button>
               ) : (
@@ -581,7 +580,7 @@ export function ItemRow({
                   className="shrink-0 text-xs whitespace-nowrap text-muted large:text-sm xlarge:text-base"
                 >
                   <span className="sr-only">前回のチェック：</span>
-                  <span suppressHydrationWarning>{lastChecked}</span>
+                  {lastChecked}
                 </span>
               )}
             </span>
