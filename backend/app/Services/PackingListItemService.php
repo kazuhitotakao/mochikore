@@ -235,6 +235,37 @@ class PackingListItemService
     }
 
     /**
+     * API-98 グループの中の隠した項目をまとめて再表示する（D-294、利用者が案から選んだ）。
+     * 1件ずつ送ると途中で止まったときに一部だけ残るので、1回のトランザクションで変える。
+     * 画面が見ていた項目（$itemIds）だけを変え、画面を開いた後にほかのメンバーが隠した項目は隠れたままにする。
+     * ほかのメンバーが先に消した・ほかのグループへ移した項目は飛ばし、残りを再表示する（全体は断らない）。
+     * グループごと隠されていたら、再表示しても見えないので何も変えない（ほかのメンバーの操作を残す）。
+     * API-11 の再表示と同じく、チェック・履歴・所属・順番・版・更新日時は変えない。
+     *
+     * @param  list<int>  $itemIds
+     * @return list<int> $itemIds のうち、今このグループに見えている項目（先に再表示されていた項目も入る）
+     */
+    public function unhideInGroup(User $user, PackingListGroup $group, array $itemIds): array
+    {
+        return DB::transaction(function () use ($user, $group, $itemIds) {
+            $list = PackingList::whereKey($group->packing_list_id)->lockForUpdate()->firstOrFail();
+            abort_unless($list->isAccessibleBy($user), 404);
+            $group = $list->groups()->findOrFail($group->id);
+            if ($group->is_hidden) {
+                return [];
+            }
+
+            $items = fn () => $list->items()->where('group_id', $group->id)->whereKey($itemIds);
+            if ($items()->where('is_hidden', true)->update(['is_hidden' => false]) > 0) {
+                // D-106：空に見えていたグループに項目が入るので、空のときのチェックの記録を外す
+                $group->forceFill(['is_checked' => false])->save();
+            }
+
+            return $items()->orderBy('sort_order')->orderBy('id')->pluck('id')->all();
+        });
+    }
+
+    /**
      * API-97 チェックの履歴を1件消す（D-283、利用者の指示）。チェックだけの変更なので、版も親の更新日時も変えない（D-25）。
      * 消す履歴は行の番号で決める（日時・順番では決めない）。見つからなければ404（ほかの端末で先に消したときも）。
      * D-288（利用者の指示）：どの履歴を消しても、項目のチェックは変えない。なかったことにしたいチェックの履歴を消したのに、

@@ -46,6 +46,7 @@ use App\Http\Controllers\SharedPackingListController;
 use App\Http\Controllers\ShareLinkController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\TransferItemsController;
+use App\Http\Controllers\UnhideGroupItemsController;
 use App\Http\Controllers\UpdateEmptyGroupCheckController;
 use App\Http\Controllers\UpdateGroupController;
 use App\Http\Controllers\UserController;
@@ -174,6 +175,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/groups/{group}/repeat-items', RepeatGroupItemsController::class);
         // API-76・D-166：グループを項目にし、中の項目と一緒にグループに入っていない項目の最後へ移す
         Route::post('/groups/{group}/convert-to-item', ConvertGroupToItemController::class)->middleware(NotifyListChange::class);
+        // API-98・D-294：グループの中の隠した項目を、まとめて再表示する
+        Route::post('/groups/{group}/unhide-items', UnhideGroupItemsController::class)->middleware(NotifyListChange::class);
         // 削除済み（SoftDeletes）の持ち物は見つからず、404 になる
         Route::patch('/items/{item}', [PackingListItemController::class, 'update'])->middleware(NotifyListChange::class);
         Route::delete('/items/{item}', [PackingListItemController::class, 'destroy'])->middleware(NotifyListChange::class);
