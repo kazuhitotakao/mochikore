@@ -32,7 +32,7 @@ class PackingListItemController extends Controller
     }
 
     /**
-     * API-11 項目の名前・メモ・チェック・非表示（D-250）の変更。送られた項目だけを変える（C-03）。
+     * API-11 項目の名前・メモ・チェック・隠す（D-250）の変更。送られた項目だけを変える（C-03）。
      * D-264：繰り返し利用の設定はやめた。開いたままの旧画面が送る is_repeating は、エラーにせず受け取って使わない。
      */
     public function update(UpdatePackingListItemRequest $request, PackingListItem $item, PackingListItemService $service, PurchaseIntervalService $purchaseIntervals): PackingListItemResource
@@ -43,9 +43,14 @@ class PackingListItemController extends Controller
         $item = $service->update($request->user(), $item, $request->safe()->except('is_repeating'));
 
         // D-130・D-223：チェックした人・変えた人も返し、自分が付けた・変えた直後から表示名を出せるようにする
-        return (new PackingListItemResource($item))
+        $resource = (new PackingListItemResource($item))
             ->withMemberNames($item->packingList->loadMemberNames())
             ->withPurchaseIntervals($purchaseIntervals->forItems($item->packingList, [$item]));
+
+        // D-293：再表示したグループの取り消し（reopened_group）では、グループごと隠れたかも返す
+        return $request->validated('reopened_group') === null
+            ? $resource
+            : $resource->withGroupHidden((bool) $item->group?->is_hidden);
     }
 
     /**

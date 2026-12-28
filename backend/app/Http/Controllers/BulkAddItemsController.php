@@ -17,7 +17,8 @@ class BulkAddItemsController extends Controller
      * API-34 よく使う項目・よく使うグループから一括追加（F-22・F-28、D-172）。
      * D-270：「いつもの」で選んだこのリストの持ち物は、チェックを外して戻す（F-49）。
      * D-280：画面が見た後に買われていた持ち物は戻さず、チェック済みのまま返す。
-     * D-285：画面が非表示と見ていた持ち物（unhide_item_ids）は、非表示も解除して戻す。
+     * D-285：画面が隠した項目と見ていた持ち物（unhide_item_ids）は、再表示して戻す。
+     * D-293：隠したグループの中の持ち物なら、グループを再表示し、残りの持ち物は個別に隠す。
      * 新しく作ったグループと、追加した持ち物と、戻した持ち物と、grouping_revision を返す。
      */
     public function __invoke(StoreBulkItemsRequest $request, PackingList $list, PackingListItemService $service): JsonResponse
@@ -55,6 +56,11 @@ class BulkAddItemsController extends Controller
                 // D-285：この通信で実際に戻した持ち物と、戻す前の状態。画面の「元に戻す」は、この状態へ戻す
                 // （画面が見ていた状態は古いかもしれないので、Laravel が見た状態を返す）
                 'reused_items' => $result['reused_items'],
+                // D-293：この通信で再表示したグループと、再表示する前の状態。画面は、戻した持ち物のほかを個別に隠したものとして出し、
+                // 取り消すときに API-11 の reopened_group でそのまま送り返す
+                'reopened_groups' => $result['reopened_groups'],
+                // D-285・D-293：隠れていて（ほかのメンバーがグループごと隠したときも）、戻さなかった持ち物
+                'hidden_item_ids' => $result['hidden_item_ids'],
             ],
         ], 201);
     }

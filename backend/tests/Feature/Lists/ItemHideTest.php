@@ -44,7 +44,7 @@ class ItemHideTest extends ListApiTestCase
             $this->patchJson("/api/items/{$item->id}", ['is_hidden' => $value])
                 ->assertUnprocessable()
                 ->assertJsonPath('code', 'validation_error')
-                ->assertJsonPath('errors.is_hidden.0', '非表示の設定が正しくありません。もう一度操作してください。');
+                ->assertJsonPath('errors.is_hidden.0', '隠す設定が正しくありません。もう一度操作してください。');
         }
         $this->assertFalse($item->refresh()->is_hidden);
 
@@ -81,7 +81,7 @@ class ItemHideTest extends ListApiTestCase
         foreach ([null, 0, 'false'] as $value) {
             $this->patchJson("/api/groups/{$group->id}", ['is_hidden' => $value])
                 ->assertUnprocessable()
-                ->assertJsonPath('errors.is_hidden.0', '非表示の設定が正しくありません。もう一度操作してください。');
+                ->assertJsonPath('errors.is_hidden.0', '隠す設定が正しくありません。もう一度操作してください。');
         }
 
         // 名前と一緒に変えたときは、今までどおり名前の変更として版を進める
