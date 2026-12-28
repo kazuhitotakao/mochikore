@@ -1,5 +1,5 @@
 import { arrayMove } from "@dnd-kit/sortable";
-import type { PackingListGroup, PackingListItem } from "@/types/api";
+import type { PackingListItem } from "@/types/api";
 
 // 表示中のものが占める位置だけを入れ替え、隠れているものの位置は動かさずに全体を返す
 function reorderWithinVisible<T extends { id: number }>(
@@ -40,49 +40,69 @@ export function reorderVisibleItems(
   );
 }
 
-/**
- * D-101：表示中のグループだけを並べ替え、全グループの順番を返す。
- * 全部チェック済みで隠したグループの位置は動かさない。API-36 は全グループのIDが必要なので全体を返す。
- */
-export function reorderVisibleGroups<T extends PackingListGroup>(
-  all: T[],
-  visible: T[],
-  activeId: number,
-  overId: number,
-): T[] {
-  return reorderWithinVisible(all, visible, activeId, overId);
-}
+// 項目の置き場所。グループの中（groupId）か、未分類のどこか（D-295。aboveGroupId はどのグループのすぐ上か、null はいちばん下）
+export type ItemPlace = { groupId: number | null; aboveGroupId: number | null };
 
 /**
- * D-98：持ち物を別のグループ（または未分類）へ動かしたときの全体の順番と所属を返す。
+ * D-98・D-295：持ち物を別のグループ・未分類の別の場所へ動かしたときの全体の順番と置き場所を返す。
  * 動かした持ち物を外して、目印の持ち物の前（before が true）か後ろに入れる。
- * 目印がないとき（中身が見えていないグループの見出しで離したとき）は、そのグループの最後の持ち物の後ろへ、
- * そのグループに持ち物がなければ元の位置のまま所属だけを変える。
+ * 目印がないとき（中身が見えていないグループの見出しで離したとき）は、その場所の最後の持ち物の後ろへ、
+ * その場所に持ち物がなければ元の位置のまま所属だけを変える。isInPlace は、その場所の持ち物か。
  * 隠れているチェック済みの位置はそのまま（D-95）。API-19 は全有効IDが必要なので全体を返す（番号は1から）。
  */
-export function moveItemToGroup(
+export function moveItemTo(
   all: PackingListItem[],
   activeId: number,
-  groupId: number | null,
+  place: ItemPlace,
+  isInPlace: (item: PackingListItem) => boolean,
   anchor: { id: number; before: boolean } | null,
 ): PackingListItem[] {
   const activeIndex = all.findIndex((item) => item.id === activeId);
   if (activeIndex < 0) return all;
 
-  const moved = { ...all[activeIndex], group_id: groupId };
+  const moved = {
+    ...all[activeIndex],
+    group_id: place.groupId,
+    above_group_id: place.aboveGroupId,
+  };
   const rest = all.filter((item) => item.id !== activeId);
   const anchorIndex = anchor
     ? rest.findIndex((item) => item.id === anchor.id)
     : -1;
-  const lastInGroup = rest.map((item) => item.group_id).lastIndexOf(groupId);
+  const lastInPlace = rest.findLastIndex(isInPlace);
 
   let index = activeIndex;
   if (anchor && anchorIndex >= 0) {
     index = anchor.before ? anchorIndex : anchorIndex + 1;
-  } else if (lastInGroup >= 0) {
-    index = lastInGroup + 1;
+  } else if (lastInPlace >= 0) {
+    index = lastInPlace + 1;
   }
 
   rest.splice(index, 0, moved);
   return rest.map((item, order) => ({ ...item, sort_order: order + 1 }));
+}
+
+/**
+ * D-295：未分類に置いた項目の置き場所を、同じ場所に見えている隣の項目にそろえる。
+ * 間のグループが隠れていると、1つの場所に見えていても置き場所の違う項目が並ぶため（そろえないと、置いた位置からずれる）
+ */
+export function withNeighborPlace(
+  items: PackingListItem[],
+  activeId: number,
+  isInPlace: (item: PackingListItem) => boolean,
+): PackingListItem[] {
+  const index = items.findIndex((item) => item.id === activeId);
+  const active = items[index];
+  if (!active || active.group_id !== null) return items;
+  const neighbor =
+    items.slice(index + 1).find(isInPlace) ??
+    items.slice(0, index).findLast(isInPlace);
+  if (!neighbor || neighbor.above_group_id === active.above_group_id) {
+    return items;
+  }
+  return items.map((item) =>
+    item === active
+      ? { ...item, above_group_id: neighbor.above_group_id }
+      : item,
+  );
 }

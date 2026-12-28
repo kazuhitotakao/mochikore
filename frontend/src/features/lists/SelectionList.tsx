@@ -1,12 +1,12 @@
 "use client";
 
 import type { PackingListGroup, PackingListItem } from "@/types/api";
+import { listSections } from "./ungroupedPlacement";
 
 type Props = {
+  // 画面に出しているグループ（全部チェック済みで隠しているグループは、選ぶ表示にも出さない、D-101）
   groups: PackingListGroup[];
-  // D-101：全部チェック済みで隠しているグループ。選ぶ表示にも出さない
-  hiddenGroupIds: ReadonlySet<number | null>;
-  // 画面に出している持ち物（チェック済みを隠しているときは含まない、D-95）
+  // 画面に出している持ち物（チェック済みを隠しているときは含まない、D-95）。未分類の置き場所は groups にそろえて渡す（D-295）
   visibleItems: PackingListItem[];
   selectedItemIds: ReadonlySet<number>;
   selectedGroupIds: ReadonlySet<number>;
@@ -22,7 +22,6 @@ type Props = {
  */
 export function SelectionList({
   groups,
-  hiddenGroupIds,
   visibleItems,
   selectedItemIds,
   selectedGroupIds,
@@ -62,54 +61,50 @@ export function SelectionList({
 
   if (groups.length === 0) return renderRows(visibleItems, false);
 
-  const ungrouped = visibleItems.filter((item) => item.group_id === null);
-
   return (
     <div className="flex flex-col gap-4">
-      {groups
-        .filter((group) => !hiddenGroupIds.has(group.id))
-        .map((group) => {
-          const rows = visibleItems.filter(
-            (item) => item.group_id === group.id,
-          );
-          const selected = selectedGroupIds.has(group.id);
+      {listSections(groups, visibleItems).map(({ key, group, items: rows }) => {
+        // グループに入っていない持ち物は、見出しを置かず1件ずつ選ぶ（画面と同じ場所に出す、D-295）
+        if (!group) {
           return (
             <section
-              key={group.id}
-              aria-label={group.name}
+              key={key}
+              aria-label="グループに入っていない項目"
               className="flex flex-col gap-1"
             >
-              <h2 className="-mx-2 rounded-lg bg-brand-soft font-bold wrap-break-word">
-                <button
-                  type="button"
-                  aria-pressed={selected}
-                  aria-label={`${group.name}（グループごと選ぶ）`}
-                  disabled={disabled}
-                  onClick={() => onToggleGroup(group.id)}
-                  className="flex min-h-11 w-full items-center gap-2 px-2 text-left large:min-h-13 xlarge:min-h-15"
-                >
-                  <SelectMark selected={selected} />
-                  <span className="min-w-0 flex-1 xsmall:text-sm large:text-lg xlarge:text-xl">
-                    {group.name}
-                    <span className="text-sm font-normal whitespace-nowrap text-muted">
-                      （{rows.length}件）
-                    </span>
-                  </span>
-                </button>
-              </h2>
-              {renderRows(rows, true)}
+              {renderRows(rows, false)}
             </section>
           );
-        })}
-      {/* グループに入っていない持ち物は、見出しを置かず1件ずつ選ぶ */}
-      {ungrouped.length > 0 && (
-        <section
-          aria-label="グループに入っていない項目"
-          className="flex flex-col gap-1"
-        >
-          {renderRows(ungrouped, false)}
-        </section>
-      )}
+        }
+        const selected = selectedGroupIds.has(group.id);
+        return (
+          <section
+            key={key}
+            aria-label={group.name}
+            className="flex flex-col gap-1"
+          >
+            <h2 className="-mx-2 rounded-lg bg-brand-soft font-bold wrap-break-word">
+              <button
+                type="button"
+                aria-pressed={selected}
+                aria-label={`${group.name}（グループごと選ぶ）`}
+                disabled={disabled}
+                onClick={() => onToggleGroup(group.id)}
+                className="flex min-h-11 w-full items-center gap-2 px-2 text-left large:min-h-13 xlarge:min-h-15"
+              >
+                <SelectMark selected={selected} />
+                <span className="min-w-0 flex-1 xsmall:text-sm large:text-lg xlarge:text-xl">
+                  {group.name}
+                  <span className="text-sm font-normal whitespace-nowrap text-muted">
+                    （{rows.length}件）
+                  </span>
+                </span>
+              </button>
+            </h2>
+            {renderRows(rows, true)}
+          </section>
+        );
+      })}
     </div>
   );
 }

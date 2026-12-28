@@ -19,6 +19,7 @@ import { getEventCoordinates } from "@dnd-kit/utilities";
 import { AppLink } from "@/components/AppLink";
 import { useRouter } from "next/navigation";
 import {
+  Fragment,
   useEffect,
   useEffectEvent,
   useId,
@@ -83,7 +84,17 @@ import {
 import { UnsavedItemRow } from "./UnsavedItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
 import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
-import { GroupSection } from "./GroupSection";
+import { GroupSection, UngroupedAboveSection } from "./GroupSection";
+import {
+  arrangeUngrouped,
+  listSections,
+  moveGroupBlock,
+  shownAnchors,
+  withGroupsReleased,
+  withItemTurnedIntoGroup,
+  withShownPlaces,
+  type SortBlock,
+} from "./ungroupedPlacement";
 import type { HiddenEntry, HiddenSection } from "./hiddenEntries";
 import { HiddenEntriesButton } from "./HiddenEntriesButton";
 import {
@@ -132,23 +143,25 @@ import { lastChecked } from "./lastChecked";
 import { hiddenToReturn, purchaseSuggestions } from "./purchaseSuggestions";
 import { isRecurringList, reuseWords } from "./recurring";
 import {
-  moveItemToGroup,
-  reorderVisibleGroups,
+  moveItemTo,
   reorderVisibleItems,
+  withNeighborPlace,
 } from "./itemOrder";
 import { useDelayedHide } from "./useDelayedHide";
 import { applyItemDragPreview, type ItemDragPreview } from "./itemDragPreview";
 import {
+  blockId,
   detectSortTarget,
-  groupIdOfSection,
   isSectionId,
+  placeOfSection,
   itemSortAnnouncements,
   restrictToScrollArea,
   restrictToVerticalAxis,
   screenReaderInstructions,
   sectionId,
+  sectionOfTarget,
+  ungroupedSectionId,
   useItemSortSensors,
-  type ItemSortData,
 } from "./itemSorting";
 import { ListBadges } from "./ListBadges";
 import { ListMenu } from "./ListMenu";
@@ -193,12 +206,6 @@ type OwnTransferMode = Exclude<TransferMode, "import">;
 
 // SC-07-7：チェックで最後の行が隠れたときに、カーソルを移す先（隠れた持ち物を出し直せるスイッチ）
 const SHOW_CHECKED_SWITCH_ID = "show-checked-switch";
-
-// 離した相手がどのグループか（未分類は null）。分からなければ undefined
-function targetGroupOf(over: Over): number | null | undefined {
-  if (isSectionId(over.id)) return groupIdOfSection(over.id);
-  return (over.data.current as ItemSortData | undefined)?.groupId;
-}
 
 // 動かした持ち物を、相手の持ち物の前に入れるか（指の位置が相手の真ん中より上なら前）
 function dropsBefore(
@@ -388,9 +395,14 @@ export function ListDetail({
   );
   // D-250：状態は隠した項目・グループも含む全部を持つ（allItems・allGroups）。並べ替えの保存（API-19・36）と
   // 開き直し用の控えだけが全部を使い、一覧・件数・操作は隠したものを除いた items・groups を使う
-  const [allItems, setItems] = useState(initial.items);
+  const [storedItems, setItems] = useState(initial.items);
   // D-98：グループの順番は見出しを動かして変えるので、画面の状態として持つ
   const [allGroups, setGroups] = useState(initial.groups);
+  // D-295：未分類の項目は、いつも画面の上から下への順に並べて使う（Laravel と同じ）
+  const allItems = useMemo(
+    () => arrangeUngrouped(allGroups, storedItems),
+    [allGroups, storedItems],
+  );
   // D-293：追加の取り消しで、グループごと隠し直している途中のグループ
   const [closingGroupIds, setClosingGroupIds] = useState<readonly number[]>([]);
   // D-250（利用者が案から選んだ）：隠した項目・グループは、この画面の一覧・件数・操作にないものとして扱い、
@@ -697,7 +709,7 @@ export function ListDetail({
   function anchorOnSameSide(
     all: PackingListItem[],
     moving: PackingListItem,
-    groupId: number | null,
+    section: string,
     anchor: { id: number; before: boolean } | null,
   ): { id: number; before: boolean } | null {
     if (!anchor || !showChecked) return anchor;
@@ -706,7 +718,7 @@ export function ListDetail({
     if (!target || sinksBelow(target) === sinks) return anchor;
     const sameSide = all.filter(
       (item) =>
-        item.group_id === groupId &&
+        sectionOf(item) === section &&
         item.id !== moving.id &&
         sinksBelow(item) === sinks,
     );
@@ -758,6 +770,18 @@ export function ListDetail({
   const visibleGroups = groups.filter(
     (group) => !hiddenSectionIds.has(group.id),
   );
+  // D-295：未分類の項目を出す場所。すぐ下のグループが見えていなければ、次に見えるグループの上（なければいちばん下）
+  const anchors = shownAnchors(allGroups, visibleGroups);
+  // 項目を出す区切り（グループか、未分類の場所）のID
+  function sectionOf(item: PackingListItem): string {
+    return item.group_id !== null
+      ? sectionId(item.group_id)
+      : ungroupedSectionId(
+          item.above_group_id === null
+            ? null
+            : (anchors.get(item.above_group_id) ?? null),
+        );
+  }
 
   // D-94：引き継ぎの印はURLから取り除き、再読み込みでは隠した状態から始める（D-232：グループごとの印も）
   useEffect(() => {
@@ -855,7 +879,11 @@ export function ListDetail({
     // 画面の並びで、隠れる所より後ろにある未チェックの持ち物へ移す。なければ表示のスイッチへ。
     // たたんだグループ（D-110）の持ち物は画面に出ていないので飛ばす
     const displayed = displayOrder();
-    const last = sectionHides ? sectionItems[sectionItems.length - 1] : item;
+    // 未分類は見出しがなく、グループの間・上にも分かれる（D-295）ので、隠れる行の次から探す
+    const last =
+      sectionHides && item.group_id !== null
+        ? sectionItems[sectionItems.length - 1]
+        : item;
     const next = displayed
       .slice(displayed.indexOf(last) + 1)
       .find(
@@ -895,12 +923,16 @@ export function ListDetail({
     pendingFocusId.current = itemCheckboxId(next ? next.id : itemId);
   }
 
-  // SC-07-6：グループ順に並べ、未分類を最後に置く。
+  // SC-07-6・D-295：グループ順に並べ、未分類は置いた場所（グループの上・いちばん下）に入れる。
   // D-254：チェック済みを表示している間は、それぞれの中で未チェックが上・チェック済みが下
   function displayOrder(): PackingListItem[] {
-    if (groups.length === 0) return arrangeChecked(items);
-    return [...groups.map((group) => group.id), null].flatMap((groupId) =>
-      arrangeChecked(items.filter((item) => item.group_id === groupId)),
+    // 印の比較（indexOf）に使うので、置き場所を直した写しではなく元の項目を返す
+    const byId = new Map(items.map((item) => [item.id, item]));
+    return listSections(
+      groups,
+      withShownPlaces(allGroups, groups, items),
+    ).flatMap((section) =>
+      arrangeChecked(section.items.flatMap((item) => byId.get(item.id) ?? [])),
     );
   }
 
@@ -1597,21 +1629,18 @@ export function ListDetail({
     if (isSectionId(active.id)) return;
     const current = applyItemDragPreview(items, itemPreviewRef.current);
     const activeItem = current.find((item) => item.id === active.id);
-    const to =
-      over && activeItem
-        ? active.id === over.id
-          ? activeItem.group_id
-          : targetGroupOf(over)
-        : undefined;
-    if (!over || !activeItem) return;
-    if (to === undefined || to === activeItem.group_id) return;
+    if (!over || !activeItem || active.id === over.id) return;
+    const to = sectionOfTarget(over);
+    if (to === undefined || to === sectionOf(activeItem)) return;
 
     const overItem = current.find((item) => item.id === over.id);
     const before = dropsBefore(active, over, activatorEvent);
-    const moved = moveItemToGroup(
+    const place = placeOfSection(to);
+    const moved = moveItemTo(
       current,
       activeItem.id,
-      to,
+      place,
+      (item) => sectionOf(item) === to,
       anchorOnSameSide(
         current,
         activeItem,
@@ -1621,7 +1650,7 @@ export function ListDetail({
     );
     const preview = {
       itemId: activeItem.id,
-      groupId: to,
+      place,
       itemIds: moved.map((item) => item.id),
     };
     itemPreviewRef.current = preview;
@@ -1649,21 +1678,24 @@ export function ListDetail({
     const original = items.find((item) => item.id === active.id);
     const activeItem = current.find((item) => item.id === active.id);
     if (!original || !activeItem) return;
-    const targetGroupId =
-      active.id === over.id ? activeItem.group_id : targetGroupOf(over);
-    if (targetGroupId === undefined) return;
+    const target =
+      active.id === over.id ? sectionOf(activeItem) : sectionOfTarget(over);
+    if (target === undefined) return;
+    const inTarget = (item: PackingListItem) => sectionOf(item) === target;
+    const place = placeOfSection(target);
     const overItem = current.find((item) => item.id === over.id);
 
     let moved = current;
-    if (targetGroupId !== activeItem.group_id) {
-      moved = moveItemToGroup(
+    if (!inTarget(activeItem)) {
+      moved = moveItemTo(
         current,
         activeItem.id,
-        targetGroupId,
+        place,
+        inTarget,
         anchorOnSameSide(
           current,
           activeItem,
-          targetGroupId,
+          target,
           overItem
             ? {
                 id: overItem.id,
@@ -1675,22 +1707,18 @@ export function ListDetail({
     } else if (overItem && active.id !== over.id) {
       moved = reorderVisibleItems(
         current,
-        current.filter(
-          (item) => item.group_id === targetGroupId && isVisibleItem(item),
-        ),
+        current.filter((item) => inTarget(item) && isVisibleItem(item)),
         activeItem.id,
         overItem.id,
       );
     }
 
-    const changedGroup = original.group_id !== targetGroupId;
-    if (showChecked && targetGroupId === activeItem.group_id) {
+    const changedSection = !inTarget(original);
+    if (showChecked && inTarget(activeItem)) {
       // D-254：チェック済みを表示している間は、画面の並び（未チェックが上・チェック済みが下）で置いた位置を決め、
       // 同じ側の隣の項目を目印にして全体の順番へ移す。反対側へ置いたときは、同じ側の端に並べる。
       // 別のグループへ入れてから、そのグループの中で動かして離したときも同じ
-      const display = arrangeChecked(
-        current.filter((item) => item.group_id === targetGroupId),
-      );
+      const display = arrangeChecked(current.filter(inTarget));
       const from = display.findIndex((item) => item.id === original.id);
       const to = overItem
         ? display.findIndex((item) => item.id === overItem.id)
@@ -1708,15 +1736,13 @@ export function ListDetail({
           ? { id: previous.id, before: false }
           : null;
       // 同じ側にほかの項目がなければ、同じグループでは並びは変わらず、別のグループならその最後へ入れる
-      if (!anchor && !changedGroup) return;
-      moved = moveItemToGroup(items, original.id, targetGroupId, anchor);
-    } else if (!changedGroup) {
+      if (!anchor && !changedSection) return;
+      moved = moveItemTo(items, original.id, place, inTarget, anchor);
+    } else if (!changedSection) {
       // D-95：別グループから戻った場合も、隠れた持ち物と他グループの位置は元のままにする。
-      const inGroup = visibleItems.filter(
-        (item) => item.group_id === targetGroupId,
-      );
+      const inGroup = visibleItems.filter(inTarget);
       const previewGroup = moved.filter(
-        (item) => item.group_id === targetGroupId && isVisibleItem(item),
+        (item) => inTarget(item) && isVisibleItem(item),
       );
       const newIndex = previewGroup.findIndex(
         (item) => item.id === activeItem.id,
@@ -1726,48 +1752,66 @@ export function ListDetail({
       moved = reorderVisibleItems(items, inGroup, activeItem.id, anchor.id);
     }
     if (
-      !changedGroup &&
+      !changedSection &&
       moved.every((item, index) => item.id === items[index]?.id)
     ) {
       return;
     }
+    // D-295：未分類の同じ場所にある隣の項目と、置き場所をそろえる
+    moved = withNeighborPlace(
+      moved,
+      original.id,
+      (item) => item.id !== original.id && inTarget(item),
+    );
+    const placed = moved.find((item) => item.id === original.id);
+    if (!placed) return;
+    const changedPlace =
+      placed.group_id !== original.group_id ||
+      placed.above_group_id !== original.above_group_id;
     await saveItemOrder(
-      withHiddenItems(moved).map((item, index) => ({
-        ...item,
-        sort_order: index + 1,
-      })),
-      changedGroup
-        ? { item_id: activeItem.id, group_id: targetGroupId }
+      arrangeUngrouped(allGroups, withHiddenItems(moved)).map(
+        (item, index) => ({ ...item, sort_order: index + 1 }),
+      ),
+      changedPlace
+        ? {
+            item_id: placed.id,
+            group_id: placed.group_id,
+            // グループの中・いちばん下の未分類では省く
+            ...(placed.above_group_id !== null && {
+              above_group_id: placed.above_group_id,
+            }),
+          }
         : undefined,
     );
   }
 
   // D-98：グループの見出しを動かして、中の持ち物ごとグループの順番を変える（API-36）。
   // D-101：表示中のグループが占める位置だけを入れ替え、隠したグループの位置は保つ。API-36 には全グループのIDを送る
+  // D-295：グループの間・上に置いた未分類の項目はその場に残し、置き場所の変わった項目を一緒に送る
   async function saveGroupOrder(activeId: string, overId: string | number) {
-    const activeGroup = visibleGroups.find(
-      (group) => sectionId(group.id) === activeId,
-    );
-    const overGroup = visibleGroups.find(
-      (group) => sectionId(group.id) === overId,
-    );
-    if (!activeGroup || !overGroup || activeGroup === overGroup) return;
+    const from = sortBlocks.findIndex((block) => blockId(block) === activeId);
+    const to = sortBlocks.findIndex((block) => blockId(block) === overId);
+    if (from < 0 || to < 0 || from === to) return;
 
     // D-250：隠したグループの位置も保ち、API-36 には全部のグループのIDを送る
-    const before = allGroups;
-    const next = reorderVisibleGroups(
-      allGroups,
-      visibleGroups,
-      activeGroup.id,
-      overGroup.id,
-    );
-    setGroups(next);
+    const before = { groups: allGroups, items: allItems };
+    const next = moveGroupBlock(allGroups, allItems, sortBlocks, from, to);
+    setGroups(next.groups);
+    setItems(next.items);
     setReordering(true);
     setReorderError(null);
     try {
       await clientApi<void>(`/lists/${list.id}/groups/order`, {
         method: "PATCH",
-        body: { group_ids: next.map((group) => group.id) },
+        body: {
+          group_ids: next.groups.map((group) => group.id),
+          ...(next.moved.length > 0 && {
+            placements: next.moved.map((item) => ({
+              item_id: item.id,
+              above_group_id: item.above_group_id,
+            })),
+          }),
+        },
       });
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
@@ -1775,7 +1819,8 @@ export function ListDetail({
         router.refresh();
         return;
       }
-      setGroups(before);
+      setGroups(before.groups);
+      setItems(before.items);
       setReorderError(groupOrderErrorMessage(failure));
     } finally {
       setReordering(false);
@@ -1793,7 +1838,11 @@ export function ListDetail({
 
   async function saveItemOrder(
     moved: PackingListItem[],
-    move?: { item_id: number; group_id: number | null },
+    move?: {
+      item_id: number;
+      group_id: number | null;
+      above_group_id?: number | null;
+    },
   ) {
     const before = allItems;
     setItems(moved);
@@ -1826,7 +1875,7 @@ export function ListDetail({
 
   // D-166（利用者が案から選んだ）：項目の「…」の「グループにする」（API-75）。項目の名前で空のグループを作り、
   // 項目は見出しに変わるので一覧から外す。中へ入れるのは長押しで行う。グループの中の項目ならそのグループのすぐ下、
-  // グループに入っていない項目なら名前付きグループの最後に出る（サーバーと同じ置き方）。
+  // グループの間・上に置いた未分類の項目ならその場所（D-295）、いちばん下の未分類なら名前付きグループの最後に出る（サーバーと同じ置き方）。
   // 名前・チェックの保存が途中なら、それを送ってから送る（同じ順番の列、D-150）。保存できてから表示を変える
   function handleConvertToGroup(item: PackingListItem) {
     const from = item.group_id;
@@ -1842,16 +1891,20 @@ export function ListDetail({
         // D-106：新しいグループのチェックは付いていない
         const created = { ...result.group, is_checked: false };
         setGroups((current) => {
+          const after = current.findIndex((group) => group.id === from);
+          const before = current.findIndex(
+            (group) => group.id === item.above_group_id,
+          );
           const at =
-            from === null
-              ? -1
-              : current.findIndex((group) => group.id === from);
-          return at < 0
-            ? [...current, created]
-            : [...current.slice(0, at + 1), created, ...current.slice(at + 1)];
+            after >= 0 ? after + 1 : before >= 0 ? before : current.length;
+          return [...current.slice(0, at), created, ...current.slice(at)];
         });
         setItems((current) =>
-          current.filter((candidate) => candidate.id !== item.id),
+          withItemTurnedIntoGroup(
+            arrangeUngrouped(allGroups, current),
+            item,
+            created.id,
+          ),
         );
         setNotice(`「${result.group.name}」をグループにしました。`);
       } catch (failure) {
@@ -1883,12 +1936,15 @@ export function ListDetail({
         setGroups((current) => current.filter((group) => group.id !== groupId));
         setItems((current) =>
           [
-            ...current.map((item) => {
-              const saved = moved.get(item.id);
-              return saved
-                ? { ...item, group_id: null, sort_order: saved.sort_order }
-                : item;
-            }),
+            // D-295：この見出しの上に置いた未分類の項目は、次のグループの上に残す
+            ...withGroupsReleased(allGroups, current, new Set([groupId])).map(
+              (item) => {
+                const saved = moved.get(item.id);
+                return saved
+                  ? { ...item, group_id: null, sort_order: saved.sort_order }
+                  : item;
+              },
+            ),
             keepOmittedFields(result.item, undefined),
           ].sort(byListOrder),
         );
@@ -2002,6 +2058,7 @@ export function ListDetail({
                 )
               }
               sortDisabled={reordering}
+              section={sectionOf(item)}
               sinks={sinksBelow(item)}
               side={
                 showChecked ? (sinksBelow(item) ? "bottom" : "top") : undefined
@@ -2598,8 +2655,9 @@ export function ListDetail({
     // D-150：消した持ち物の、まだ送っていない名前・メモの編集は送らない
     for (const itemId of itemIds) discardItemEdit(list.id, itemId);
     // D-250：消したグループに残った項目（送っていない隠した項目）は、Laravel と同じく未分類へ移す
+    // D-295：消したグループの上に置いた未分類の項目は、次のグループの上に残す
     setItems((current) =>
-      current.flatMap((item) => {
+      withGroupsReleased(allGroups, current, removedGroups).flatMap((item) => {
         if (removedItems.has(item.id)) return [];
         if (item.group_id === null || !removedGroups.has(item.group_id))
           return [item];
@@ -2746,11 +2804,37 @@ export function ListDetail({
     handleDeleteItem(item, true);
   }
 
-  function renderSection(groupId: number | null, title: string) {
-    // D-254：チェック済みを表示している間は、未チェックを上・チェック済みを下に並べて出す
-    const sectionItems = arrangeChecked(
-      sortableItems.filter((item) => item.group_id === groupId),
+  // D-254：区切りに出す項目。チェック済みを表示している間は、未チェックを上・チェック済みを下に並べて出す
+  function shownItemsIn(section: string): PackingListItem[] {
+    return arrangeChecked(
+      sortableItems.filter((item) => sectionOf(item) === section),
     );
+  }
+
+  // D-295：グループのすぐ上に置いた未分類の項目。項目がなくても、動かした項目を置ける区切りにする
+  function renderUngroupedAbove(groupId: number) {
+    const sectionItems = shownItemsIn(ungroupedSectionId(groupId));
+    return (
+      <UngroupedAboveSection
+        groupId={groupId}
+        empty={sectionItems.length === 0}
+        draggingGroup={draggingGroup}
+      >
+        {renderItems(null, sectionItems)}
+      </UngroupedAboveSection>
+    );
+  }
+
+  // 見出しを動かすときに並ぶ区切り：グループと、その上に見えている未分類の項目のまとまり（D-295）
+  const sortBlocks = visibleGroups.flatMap((group): SortBlock[] => [
+    ...(shownItemsIn(ungroupedSectionId(group.id)).length > 0
+      ? [{ above: true, groupId: group.id }]
+      : []),
+    { above: false, groupId: group.id },
+  ]);
+
+  function renderSection(groupId: number | null, title: string) {
+    const sectionItems = shownItemsIn(sectionId(groupId));
     // D-110：たたんだグループの持ち物は出さない。ドラッグで入れようとしている持ち物だけは、
     // 入る位置（グループの最後）が分かるよう見出しの下に出す。件数はたたむ前と同じ数を出す
     const collapsed =
@@ -2853,19 +2937,18 @@ export function ListDetail({
     );
   }
 
-  // D-250：「隠した項目・グループ」の一覧に出す行。リストの並び（グループの順、その中は項目の順、未分類は最後）にそろえる。
+  // D-250：「隠した項目・グループ」の一覧に出す行。リストの並び（グループの順、その中は項目の順、未分類は置いた場所）にそろえる。
   // 隠したグループの中の項目は、グループの行にまとめる（1件ずつは出さない）
-  const hiddenEntries: HiddenEntry[] = [
-    ...allGroups.flatMap((group): HiddenEntry[] =>
-      group.is_hidden
+  const hiddenEntries = listSections(allGroups, allItems).flatMap(
+    ({ group, items: sectionItems }): HiddenEntry[] =>
+      group?.is_hidden
         ? [
             {
               kind: "group",
               id: group.id,
               name: group.name,
               // D-253：押して開いたときに中の項目を出す（一覧と同じ順）
-              items: allItems
-                .filter((item) => item.group_id === group.id)
+              items: [...sectionItems]
                 .sort((a, b) => a.sort_order - b.sort_order)
                 .map((item) => ({
                   id: item.id,
@@ -2874,24 +2957,15 @@ export function ListDetail({
                 })),
             },
           ]
-        : allItems
-            .filter((item) => item.group_id === group.id && item.is_hidden)
+        : sectionItems
+            .filter((item) => item.is_hidden)
             .map((item) => ({
               kind: "item",
               id: item.id,
               name: item.name,
-              group: { id: group.id, name: group.name },
+              group: group && { id: group.id, name: group.name },
             })),
-    ),
-    ...allItems
-      .filter((item) => item.group_id === null && item.is_hidden)
-      .map((item): HiddenEntry => ({
-        kind: "item",
-        id: item.id,
-        name: item.name,
-        group: null,
-      })),
-  ];
+  );
   // 最後の1件を戻した後・ほかのメンバーが戻した後に、次に隠したとき一覧が開いて出ないよう閉じておく
   if (hiddenOpen && hiddenEntries.length === 0) setHiddenOpen(false);
 
@@ -3240,11 +3314,12 @@ export function ListDetail({
                       getTextSource={() => ({
                         title: meta.title,
                         groups,
-                        items: items.map((item) =>
-                          withUnsavedEdit(
-                            item,
-                            unsavedChanges.edits.get(item.id),
-                          ),
+                        items: withShownPlaces(allGroups, groups, items).map(
+                          (item) =>
+                            withUnsavedEdit(
+                              item,
+                              unsavedChanges.edits.get(item.id),
+                            ),
                         ),
                       })}
                       canExportText={items.length > 0}
@@ -3308,10 +3383,13 @@ export function ListDetail({
           {selecting && (
             // SC-07-18：「選んで削除」の選ぶ表示。隠したグループは出さない（D-101）
             <SelectionList
-              groups={groups}
-              hiddenGroupIds={hiddenSectionIds}
+              groups={visibleGroups}
               // D-150：保存中・失敗した名前の編集は、行と同じく書いた名前で出す
-              visibleItems={visibleItems.map((item) =>
+              visibleItems={withShownPlaces(
+                allGroups,
+                visibleGroups,
+                visibleItems,
+              ).map((item) =>
                 withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
               )}
               selectedItemIds={selectedItemIds}
@@ -3360,14 +3438,17 @@ export function ListDetail({
               onDragEnd={(event) => void handleDragEnd(event)}
               onDragCancel={clearDragState}
             >
-              {/* D-98・D-101：表示中のグループだけを並べ替え、未分類は最後に置く。 */}
+              {/* D-98・D-101：表示中のグループだけを並べ替える。D-295：未分類の項目は、グループの間・上・いちばん下に置ける。 */}
               <SortableContext
-                items={visibleGroups.map((group) => sectionId(group.id))}
+                items={sortBlocks.map(blockId)}
                 strategy={verticalListSortingStrategy}
               >
-                {visibleGroups.map((group) =>
-                  renderSection(group.id, group.name),
-                )}
+                {visibleGroups.map((group) => (
+                  <Fragment key={group.id}>
+                    {renderUngroupedAbove(group.id)}
+                    {renderSection(group.id, group.name)}
+                  </Fragment>
+                ))}
               </SortableContext>
               {renderSection(null, "未分類")}
               {unmatchedAdds.length > 0 && (
@@ -3888,6 +3969,12 @@ function contentMarkOf(
     // （API が設定を返し始めただけで、中身が変わったことにしない）
     meta.is_recurring_chosen ? meta.is_recurring : null,
     groups.map((group) => [group.id, group.name]),
-    items.map((item) => [item.id, item.name, item.memo, item.group_id]),
+    items.map((item) => [
+      item.id,
+      item.name,
+      item.memo,
+      item.group_id,
+      item.above_group_id,
+    ]),
   ]);
 }

@@ -1,3 +1,4 @@
+import { arrayMove } from "@dnd-kit/sortable";
 import type { GroupingState } from "@/types/api";
 
 // SC-09 グループ整理の下書き（D-59・D-113）。構成・順番・所属と、
@@ -12,6 +13,9 @@ export type Draft = {
   groups: DraftGroup[];
   // 持ち物ID → 所属するグループの key。null は未分類
   assignment: Record<number, string | null>;
+  // D-295：未分類の持ち物ID → SC-07 で、どのグループのすぐ上に出すか（グループの key）。いちばん下の未分類は入れない。
+  // この画面の未分類の欄は1つのままで、SC-07 の上から下への順に並べる（arrangedDraft）
+  above: Record<number, string>;
   // D-180：全有効持ち物のIDを全体の順番で（チェック済みで隠したものも入れる）。丸の中はこれをグループごとに絞って並べる（D-60）
   order: number[];
   // D-186：この画面で消した、今ある項目のID（消した順）。所属・順番からは外し、保存（API-30 の deleted_item_ids）で消す。
@@ -36,7 +40,7 @@ export function groupKey(id: number): string {
 }
 
 export function draftFrom(state: GroupingState): Draft {
-  return {
+  return arrangedDraft({
     groups: state.groups.map((group) => ({
       key: groupKey(group.id),
       id: group.id,
@@ -48,14 +52,120 @@ export function draftFrom(state: GroupingState): Draft {
         item.group_id === null ? null : groupKey(item.group_id),
       ]),
     ),
+    above: Object.fromEntries(
+      state.items.flatMap((item) =>
+        item.group_id === null && item.above_group_id !== null
+          ? [[item.id, groupKey(item.above_group_id)]]
+          : [],
+      ),
+    ),
     // API-29 の items は全体の順番（sort_order ASC、id ASC）
     order: state.items.map((item) => item.id),
     deleted: [],
+  });
+}
+
+/**
+ * D-295：未分類の項目の順番を、SC-07 の上から下への順（どのグループの上か、同じ場所の中は今の順番）にそろえた下書き。
+ * グループの中の項目の位置は変えない。Laravel の UngroupedPlacementService::arrange と同じ
+ */
+export function arrangedDraft(draft: Draft): Draft {
+  const positions = new Map(
+    draft.groups.map((group, index) => [group.key, index]),
+  );
+  const positionOf = (id: number) =>
+    positions.get(draft.above[id] ?? "") ?? draft.groups.length;
+  const isUngrouped = (id: number) => (draft.assignment[id] ?? null) === null;
+  const arranged = draft.order
+    .filter(isUngrouped)
+    .sort((a, b) => positionOf(a) - positionOf(b));
+  let next = 0;
+  return {
+    ...draft,
+    order: draft.order.map((id) => (isUngrouped(id) ? arranged[next++] : id)),
   };
+}
+
+// groups の中で、key のグループから下にあって kept に残る最初のグループ（なければ undefined＝いちばん下）
+function nextKeptKey(
+  groups: readonly DraftGroup[],
+  key: string,
+  kept: ReadonlySet<string>,
+): string | undefined {
+  const at = groups.findIndex((group) => group.key === key);
+  return at < 0
+    ? undefined
+    : groups.slice(at).find((group) => kept.has(group.key))?.key;
+}
+
+// 未分類の置き場所を place で決め直す（undefined はいちばん下）
+function withAbove(
+  draft: Draft,
+  place: (key: string, id: number) => string | undefined,
+): Record<number, string> {
+  return Object.fromEntries(
+    Object.entries(draft.above).flatMap(([id, key]) => {
+      const placed = place(key, Number(id));
+      return placed === undefined ? [] : [[Number(id), placed]];
+    }),
+  );
+}
+
+/** D-295：グループを1つ外した下書き。上に置いた未分類の項目は、次のグループの上（なければいちばん下）に残す */
+export function withoutGroup(draft: Draft, key: string): Draft {
+  const groups = draft.groups.filter((group) => group.key !== key);
+  const kept = new Set(groups.map((group) => group.key));
+  return {
+    ...draft,
+    groups,
+    above: withAbove(draft, (above) => nextKeptKey(draft.groups, above, kept)),
+  };
+}
+
+/**
+ * D-98・D-295：丸を from 番目から to 番目へ動かした下書き。番号は出している丸（shownKeys）の中で数え、
+ * 隠したグループの位置は動かさない（D-250）。未分類の項目は SC-07 の今の場所に残し、動かしたグループは
+ * 次のグループのすぐ上（間に置いた未分類の項目の下）に入れる
+ */
+export function withGroupMoved(
+  draft: Draft,
+  shownKeys: readonly string[],
+  from: number,
+  to: number,
+): Draft {
+  const shown = new Set(shownKeys);
+  const byKey = new Map(draft.groups.map((group) => [group.key, group]));
+  const movedKeys = arrayMove([...shownKeys], from, to);
+  let next = 0;
+  const groups = draft.groups.map((group) =>
+    shown.has(group.key) ? (byKey.get(movedKeys[next++]) ?? group) : group,
+  );
+  const movedKey = shownKeys[from];
+  return arrangedDraft({
+    ...draft,
+    groups,
+    above: withAbove(draft, (key) => {
+      let place = nextKeptKey(draft.groups, key, shown);
+      if (place === movedKey) place = shownKeys[from + 1];
+      if (place !== undefined && place === movedKeys[to + 1]) place = movedKey;
+      return nextKeptKey(groups, key, shown) === place ? key : place;
+    }),
+  });
 }
 
 export function sameDraft(a: Draft, b: Draft): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// 保存（API-30）で送る、項目の所属と未分類の置き場所（D-295。グループの中の項目には付けない）
+export function placeInDraft(
+  draft: Draft,
+  id: number,
+): { group_key: string } | { group_key: null; above_group_key: string | null } {
+  const key = draft.assignment[id] ?? null;
+  return key === null
+    ? { group_key: null, above_group_key: draft.above[id] ?? null }
+    : { group_key: key };
 }
 
 // D-186：項目を下書きで消す（選んで「削除」・丸の「削除」で中の項目ごと）。
@@ -64,6 +174,7 @@ export function withoutItems(draft: Draft, ids: readonly number[]): Draft {
   const removing = new Set(ids);
   return {
     ...draft,
+    above: withAbove(draft, (key, id) => (removing.has(id) ? undefined : key)),
     assignment: Object.fromEntries(
       Object.entries(draft.assignment).filter(
         ([itemId]) => !removing.has(Number(itemId)),
@@ -89,6 +200,8 @@ export function withoutItems(draft: Draft, ids: readonly number[]): Draft {
  * - 順番：自分が並べ替えていなければ最新の順番、並べ替えていれば自分の順番（ほかの人が足した分は最後）
  * - 所属：自分が移した持ち物は自分の移し先、そうでなければ最新の所属。足された持ち物は最新の所属で入れ、
  *   消された持ち物は外す。同じ持ち物を2人が別のグループへ移したときは、後から保存する人（自分）が優先になる
+ * - 未分類の置き場所（D-295）：自分が移した・置き場所を変えた項目は自分の場所、そうでなければ最新の場所。
+ *   すぐ下のグループが消えていたら、次に残るグループの上（なければいちばん下）にする
  * - 項目の順番（D-180）：自分が並べ替えていなければ最新の順番、並べ替えていれば自分の順番（ほかの人が足した持ち物は最後、
  *   消された持ち物は外す）。グループの順番と同じ決め方
  * - 自分が足した項目（D-183、保存前）：所属は自分の下書きのまま（入れたグループをほかの人が消していたら未分類）。
@@ -192,7 +305,27 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
     );
   }
 
-  // 5. 項目の順番
+  // 5. 未分類の置き場所（D-295）
+  const above: Record<number, string> = {};
+  for (const id of Object.keys(assignment).map(Number)) {
+    if (assignment[id] !== null) continue;
+    const placedByMe =
+      isAddedItem(id) ||
+      (draft.assignment[id] === null &&
+        (base.assignment[id] !== null || draft.above[id] !== base.above[id]));
+    const source = placedByMe ? draft : latest;
+    // 自分・ほかの人が移したグループが消えて未分類になった項目は、いちばん下に置く
+    if ((source.assignment[id] ?? null) !== null) continue;
+    const key = source.above[id];
+    if (key === undefined) continue;
+    const merged = mergedKeys.get(key) ?? key;
+    const placed = resultKeys.has(merged)
+      ? merged
+      : nextKeptKey(source.groups, key, resultKeys);
+    if (placed !== undefined) above[id] = placed;
+  }
+
+  // 6. 項目の順番
   const latestItemOrder = latest.order.filter((id) => !deletedIds.has(id));
   const mine = draft.order.filter((id) => latestIds.has(id) || isAddedItem(id));
   const mineIds = new Set(mine);
@@ -200,7 +333,7 @@ export function rebaseDraft(draft: Draft, base: Draft, latest: Draft): Draft {
     ? [...mine, ...latestItemOrder.filter((id) => !mineIds.has(id))]
     : withAddedItems(latestItemOrder, draft.order);
 
-  return { groups, assignment, order, deleted };
+  return arrangedDraft({ groups, assignment, above, order, deleted });
 }
 
 /**

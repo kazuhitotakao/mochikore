@@ -88,7 +88,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 ## 共通の部品（同じ機能を別々に作らない）
 
 - 行の「…」は `components/RowMenu`、指の端末の左スワイプは `features/lists/SwipeDeleteRow`（ボタンは `swipeActionsOf` で「…」と同じ項目から作る）。SC-07・SC-20 とまとめて追加のプレビューで共有し、片方だけ作り直さない（D-168・D-190、画面の作り 7・13）。
-- 項目を動かす先の判定は `itemSorting.ts` の `detectItemTarget`（SC-07 とプレビューで共通、画面の作り 12）。グループは「…」・左スワイプの「グループにする」で作り、項目を重ねてグループにする動きは作らない（D-215）。
+- 項目を動かす先の判定は `itemSorting.ts` の `detectItemTarget`（SC-07 とプレビューで共通、画面の作り 12）。グループと未分類の並びは `features/lists/ungroupedPlacement.ts` の `listSections` で作る（未分類は `above_group_id` で、いちばん上・グループの間・いちばん下に置ける。最後にあると決めつけない、D-295、画面の作り 11）。グループは「…」・左スワイプの「グループにする」で作り、項目を重ねてグループにする動きは作らない（D-215）。
 - 項目の名前の欄は `ItemNameField`（1行の `input` にしない）、メモの欄は `MemoField`（D-141・D-142、画面の作り 8）。
 - チェック・名前とメモの編集・1件の削除の保存は、`features/lists/itemSaveQueue.ts` の `enqueueItemSave` で押した順に1つずつ送る（D-146・D-150・D-194、画面の作り 8）。
 - 「←」の行は `components/PinnedTopRow.tsx`、「←」と見出しだけの画面は `components/PageTopRow.tsx` で作る（D-154・D-193、画面の作り 10）。

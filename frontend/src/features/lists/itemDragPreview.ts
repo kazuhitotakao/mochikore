@@ -1,8 +1,9 @@
 import type { PackingListItem } from "@/types/api";
+import type { ItemPlace } from "./itemOrder";
 
 export type ItemDragPreview = {
   itemId: number;
-  groupId: number | null;
+  place: ItemPlace;
   itemIds: number[];
 };
 
@@ -19,7 +20,13 @@ export function applyItemDragPreview(
     const item = remaining.get(id);
     if (!item) continue;
     ordered.push(
-      id === preview.itemId ? { ...item, group_id: preview.groupId } : item,
+      id === preview.itemId
+        ? {
+            ...item,
+            group_id: preview.place.groupId,
+            above_group_id: preview.place.aboveGroupId,
+          }
+        : item,
     );
     remaining.delete(id);
   }

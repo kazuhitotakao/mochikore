@@ -7,9 +7,18 @@ import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { rememberOpeningTitle, type ListStatus } from "@/lib/openingTitle";
 import { rememberPrefetched } from "@/lib/pageReuse";
-import type { PackingListDetail, PackingListItem } from "@/types/api";
+import type {
+  PackingListDetail,
+  PackingListGroup,
+  PackingListItem,
+} from "@/types/api";
 import { lastSeenList, snapshotKey } from "./listSnapshot";
 import { shownContents } from "./shownContents";
+import {
+  listSections,
+  withShownPlaces,
+  type ListSection,
+} from "./ungroupedPlacement";
 
 type Props = {
   listId: number;
@@ -21,38 +30,23 @@ type Props = {
   onClose: () => void;
 };
 
-type Section = {
-  key: string;
-  // 未分類は見出しを出さない（SC-07-6 と同じ）
-  name: string | null;
-  items: PackingListItem[];
-};
-
 const bySortOrder = (a: { sort_order: number }, b: { sort_order: number }) =>
   a.sort_order - b.sort_order;
 
-// SC-07 と同じく、名前付きグループの順に並べ、未分類を最後に置く。チェックしていない項目だけを出す（カードの「n件」と同じ、D-187）
+// SC-07 と同じく、名前付きグループの順に並べ、未分類は置いた場所（D-295）に出す。チェックしていない項目だけを出す（カードの「n件」と同じ、D-187）
 // D-250：非表示の項目・グループは出さない（SC-07 の一覧と同じ）
-function uncheckedSections(list: PackingListDetail): Section[] {
+function uncheckedSections(
+  list: PackingListDetail,
+): ListSection<PackingListGroup, PackingListItem>[] {
   const shown = shownContents(list.groups, list.items);
   const unchecked = shown.items
     .filter((item) => !item.is_checked)
     .sort(bySortOrder);
   const groups = [...shown.groups].sort(bySortOrder);
-  const groupIds = new Set(groups.map((group) => group.id));
-  const sections: Section[] = groups.map((group) => ({
-    key: `group-${group.id}`,
-    name: group.name,
-    items: unchecked.filter((item) => item.group_id === group.id),
-  }));
-  sections.push({
-    key: "loose",
-    name: null,
-    items: unchecked.filter(
-      (item) => item.group_id === null || !groupIds.has(item.group_id),
-    ),
-  });
-  return sections.filter((section) => section.items.length > 0);
+  return listSections(
+    groups,
+    withShownPlaces([...list.groups].sort(bySortOrder), groups, unchecked),
+  ).filter((section) => section.items.length > 0);
 }
 
 /**
@@ -215,7 +209,7 @@ export function PreviewLoading({ rows = 3 }: { rows?: number }) {
 }
 
 /**
- * 1つのリストの、チェックしていない項目（グループの順・未分類は最後）。groupHeading はグループ名の見出しの段
+ * 1つのリストの、チェックしていない項目（グループの順・未分類は置いた場所）。groupHeading はグループ名の見出しの段
  * （リストのプレビューは h3、まとめ表示のプレビューはリスト名の下なので h4）
  */
 export function UncheckedItemsPreview({
@@ -235,18 +229,19 @@ export function UncheckedItemsPreview({
       </p>
     );
   }
-  return sections.map((section) => (
+  return sections.map((section, index) => (
     <section
       key={section.key}
       className={
-        section.name === null && sections.length > 1
+        // 未分類は見出しを出さない（SC-07-6 と同じ）ので、前のグループとの間に線を引く
+        section.group === null && index > 0
           ? "mt-2 border-t border-line pt-1"
           : undefined
       }
     >
-      {section.name !== null && (
+      {section.group && (
         <GroupHeading className="pt-3 pb-1 text-sm font-bold text-muted wrap-break-word">
-          {section.name}
+          {section.group.name}
         </GroupHeading>
       )}
       <ul>
