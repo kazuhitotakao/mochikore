@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./resolveSource.mjs";
 
-const { purchaseSuggestions } =
+const { hiddenToReturn, purchaseSuggestions } =
   await import("../src/features/lists/purchaseSuggestions.ts");
 const { purchaseKey } = await import("../src/features/lists/sameItems.ts");
 
@@ -301,4 +301,33 @@ test("見えている項目と非表示にした項目が同じなら、見え�
   assert.deepEqual(rows(shown, { ...hidden, is_checked: false }), [[1, false]]);
   // どちらも非表示なら、最後にチェックしたほう
   assert.deepEqual(rows({ ...shown, is_hidden: true }, hidden), [[2, false]]);
+});
+
+test("くり返し使うリストでなければ、非表示にした項目だけを候補にする（D-290）", () => {
+  const hidden = (...args) => ({ ...item(...args), is_hidden: true });
+  const ids = (items) => hiddenToReturn(items).map((row) => row.id);
+  assert.deepEqual(
+    ids([
+      item(1, "歯ブラシ"),
+      item(2, "歯みがき粉", { checked: false }),
+      hidden(3, "歯ブラシケース"),
+      hidden(4, "歯間ブラシ", { checked: false }),
+    ]),
+    [3, 4],
+  );
+  // 見分けのつかない同じ項目が今日のリストにあれば、二重に並べない
+  assert.deepEqual(
+    ids([item(1, "タオル", { checked: false }), hidden(2, "たおる")]),
+    [],
+  );
+  // メモが違えば別の項目。見えているほうがチェック済みなら、今日のリストにはない
+  assert.deepEqual(
+    ids([
+      item(1, "タオル", { checked: false, memo: "大" }),
+      hidden(2, "タオル", { memo: "小" }),
+      item(3, "水着"),
+      hidden(4, "水着"),
+    ]),
+    [2, 4],
+  );
 });

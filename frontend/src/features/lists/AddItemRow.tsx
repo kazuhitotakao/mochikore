@@ -71,9 +71,10 @@ type Props = {
   trailingInSplit?: boolean;
   // D-161：名前の欄に2行以上を貼り付けたとき。貼り付けは止め、呼び出し側が「まとめて追加」のダイアログを開く
   onPasteLines?: (text: string) => void;
-  // D-277・D-286：くり返し使うリストだけ。名前を打っている間、合うこのリストの項目を入力欄の上に出す。
+  // D-277・D-290：名前を打っている間、合うこのリストの項目を入力欄の上に出す。くり返し使うリスト（D-286）では
+  // 一度チェックした項目なども、ほかのリストでは非表示にした項目だけを出す（どれを出すかは ListDetail が決める）。
   // 候補を押したときだけ、その項目のチェックを外して戻す（onReturn）。Enter・欄外での確定は、今までどおり新しい項目を足す
-  purchases?: {
+  purchases: {
     suggest: (input: string) => PurchaseSuggestion[];
     // 足せなかったときだけ、その理由を返す。足せたら null（D-281：足せたときは何も出さない）
     onReturn: (itemId: number) => Promise<string | null>;
@@ -204,12 +205,9 @@ export function AddItemRow({
   const suggestionsRef = useRef<HTMLDivElement>(null);
   // D-277：日本語の変換中に候補を押したとき。変換中の文字は捨てるので、後から届く変換の確定で欄に戻さない
   const discardComposition = useRef(false);
-  const suggestions =
-    purchases && within && !memoFocused ? purchases.suggest(name) : [];
+  const suggestions = within && !memoFocused ? purchases.suggest(name) : [];
   const suggestionsShown =
-    purchases !== undefined &&
-    within &&
-    (suggestions.length > 0 || returnError !== null);
+    within && (suggestions.length > 0 || returnError !== null);
   // 候補の行・理由の表示が変わったら、置き場所を測り直す（名前の長さで行の高さが変わる）
   const suggestionsLayoutKey = suggestionsShown
     ? `${suggestions.map((suggestion) => suggestion.id).join(",")}:${returnError === null ? "" : "r"}`
@@ -242,7 +240,6 @@ export function AddItemRow({
   // 続けて次を打てるよう、欄は開いたままカーソルを名前の欄に置く（キーボードを下げない）。
   // 変換中の文字も捨てる。Enter・欄外の確定と重ならないよう、入力は送る前に空にする
   async function returnPurchase(itemId: number) {
-    if (!purchases) return;
     if (composing.current) discardComposition.current = true;
     composing.current = false;
     blurredWhileComposing.current = false;
