@@ -45,9 +45,9 @@ export const ITEM_NAME_FIELD =
   "field min-h-9 min-w-0 flex-1 px-2 py-[4.5px] large:min-h-10 large:text-lg xlarge:text-xl";
 
 // D-141：メモがある行・編集中の行は、チェック欄・前回の日付を、名前の1行目の高さ（「…」と同じ
-// 高さ。文字の大きさが小と中は44px、大は60px）の中で上下の中央に置き、名前の1行目にそろえる
+// 高さ。文字の大きさが小は36px（D-291）、中は44px、大は60px）の中で上下の中央に置き、名前の1行目にそろえる
 export const FIRST_LINE =
-  "flex shrink-0 items-center h-11 large:h-13 xlarge:h-15";
+  "flex shrink-0 items-center h-11 xsmall:h-9 large:h-13 xlarge:h-15";
 
 type Props = {
   item: PackingListItem;
@@ -185,7 +185,7 @@ export function ItemRow({
   // D-135・D-153：小14pxと中16pxは行の高さ48pxを保つ。大20pxは行の高さ64px（D-219）。
   // D-141：メモがある行は、名前の1行目を「…」と同じ高さの中央に置く。
   // 小は1行の高さが4px低いので、上の余白を2px足してチェック欄とそろえる
-  const nameLine = `cursor-grab wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 xsmall:pt-3 large:pt-3 xlarge:pt-4" : ""}`;
+  const nameLine = `cursor-grab wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl ${hasMemo ? "pt-2.5 xsmall:pt-2 large:pt-3 xlarge:pt-4" : ""}`;
 
   // SC-07-8・D-141：名前かメモを押したら、2つの欄を出して押した方へカーソルを入れる。
   // スマホでキーボードを出すため、欄を描いてから（flushSync）押した操作の中でフォーカスする
@@ -396,10 +396,10 @@ export function ItemRow({
         actions={swipeActionsOf(rowActions(() => {}))}
         contentClassName="flex flex-col gap-1 bg-background"
       >
-        {/* 行の高さは「…」の高さ（文字の大きさが小は44px、中は52px、大は60px、D-135・D-153）に、上下2pxずつの余白を
-            足したもの（48・56・64px、D-219）。D-190：指の端末では「…」を出さないので、行そのものにその高さを持たせる */}
+        {/* 行の高さは「…」の高さ（文字の大きさが小は36px、中は44px、大は60px、D-135・D-153）に、上下2pxずつの余白を
+            足したもの（40・48・64px、D-219）。D-291（利用者が案から選んだ）：小は一度に多くの項目が見えるよう低くする。D-190：指の端末では「…」を出さないので、行そのものにその高さを持たせる */}
         <div
-          className={`flex min-h-12 gap-2 py-0.5 large:min-h-14 xlarge:min-h-16 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
+          className={`flex min-h-12 gap-2 py-0.5 xsmall:min-h-10 large:min-h-14 xlarge:min-h-16 ${topAligned ? "items-start" : "items-center"} ${isDragging ? "opacity-0" : ""}`}
         >
           <span className={firstLine}>
             <input
@@ -419,15 +419,16 @@ export function ItemRow({
               // D-146：押した瞬間に表示を変え、保存は裏で送る（ListDetail）
               onChange={() => onToggleCheck(item)}
               // D-135・D-153：文字の大きさが「中」「大」のときは、チェック欄も大きくする（20・24・28px）。
-              // D-274：押せる範囲は check-tap で44px四方に広げる（見た目は変えない）
-              className="check-tap size-5 shrink-0 large:size-6 xlarge:size-7"
+              // D-274：押せる範囲は check-tap で44px四方に広げる（見た目は変えない）。
+              // D-291：小は隣の行と重ならないよう、高さを行と同じ40pxにする
+              className="check-tap size-5 shrink-0 xsmall:after:h-10 large:size-6 xlarge:size-7"
             />
           </span>
           {editing ? (
-            // D-141：名前の欄の下にメモの欄。名前の欄は1行目の高さ（44px）の中央に置き、チェック欄・「…」とそろえる
+            // D-141：名前の欄の下にメモの欄。名前の欄は1行目の高さ（中は44px）の中央に置き、チェック欄・「…」とそろえる
             <div
               ref={editRef}
-              className="min-w-0 flex-1 pt-1 pb-2 large:pt-1.5 xlarge:pt-2.5"
+              className="min-w-0 flex-1 pt-1 pb-2 xsmall:pt-0 large:pt-1.5 xlarge:pt-2.5"
             >
               {/* 追加欄（AddItemRow）と同じく、手入力する欄なのでブラウザに自動入力が不要なことを伝える */}
               <ItemNameField
@@ -543,7 +544,7 @@ export function ItemRow({
                   type="button"
                   id={memoId}
                   onClick={() => startEditing("memo")}
-                  className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word xsmall:text-xs large:pb-3 large:text-base xlarge:pb-4 xlarge:text-lg"
+                  className="block w-full cursor-grab pb-2.5 text-left text-sm whitespace-pre-wrap text-muted wrap-break-word xsmall:pb-1.5 xsmall:text-xs large:pb-3 large:text-base xlarge:pb-4 xlarge:text-lg"
                 >
                   <span className="sr-only">メモ：</span>
                   {shown.memo}
@@ -557,14 +558,14 @@ export function ItemRow({
           {lastChecked && !editing && (
             <span className={firstLine}>
               {onShowHistory ? (
-                // SC-07-28・D-249（利用者が案から選んだ）：押すと「チェックの履歴」を開く。押せる範囲は44px四方にする（D-73）。
+                // SC-07-28・D-249（利用者が案から選んだ）：押すと「チェックの履歴」を開く。押せる範囲は44px四方にする（D-73。小は高さだけ40px、D-291）。
                 // 名前と同じく、ここをつかんでも並べ替えられる
                 <button
                   type="button"
                   aria-label={`前回のチェック：${lastChecked}。チェックの履歴`}
                   aria-haspopup="dialog"
                   onClick={() => onShowHistory(shown, () => {})}
-                  className="tap-target shrink-0 cursor-grab rounded text-xs whitespace-nowrap text-muted hover:text-foreground large:text-sm xlarge:text-base"
+                  className="tap-target shrink-0 cursor-grab rounded text-xs whitespace-nowrap text-muted hover:text-foreground xsmall:after:h-10 large:text-sm xlarge:text-base"
                 >
                   <span id={lastCheckedId}>
                     <span className="sr-only">前回のチェック：</span>
@@ -587,8 +588,8 @@ export function ItemRow({
             label={`${shown.name}の操作`}
             open={menuOpen}
             onOpenChange={setMenuOpen}
-            // 指で押しやすいよう、押せる範囲を44px四方以上にする（利用者の指示）。行の高さは文字の大きさに合わせる（D-135）
-            triggerClassName="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 large:min-h-13 xlarge:min-h-15"
+            // 押せる範囲は44px四方以上にする（利用者の指示）。行の高さは文字の大きさに合わせる（D-135。小は36px、D-291）
+            triggerClassName="flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-muted press hover:bg-sunken disabled:opacity-50 xsmall:min-h-9 large:min-h-13 xlarge:min-h-15"
             hideOnTouch
             items={rowActions(() => setMenuOpen(true))}
           />

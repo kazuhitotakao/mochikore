@@ -605,7 +605,7 @@ export function AddItemRow({
           type="button"
           onClick={openFromTap}
           aria-label="項目を追加"
-          className="block min-h-12 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand large:min-h-14 xlarge:min-h-16"
+          className="block min-h-12 w-full cursor-text rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand xsmall:min-h-10 large:min-h-14 xlarge:min-h-16"
         />
         {bottomRow}
       </div>
@@ -637,8 +637,8 @@ export function AddItemRow({
           Enter、または入力欄の外を押すと保存します。空のままEnterかEscで閉じます。メモは任意で、名前と一緒に保存します。
         </p>
         {/* SC-07-13（利用者の指示）：入力前も、ほかの持ち物の行と同じ高さ（「…」ボタンと同じ高さ）にする */}
-        {/* D-135・D-153：文字の大きさに合わせ、持ち物の行と同じ高さ・文字にする（小は48px・16px、中は56px・18px、
-          大は64px・20px。行は「…」の高さに上下2pxずつ足す、D-219） */}
+        {/* D-135・D-153：文字の大きさに合わせ、持ち物の行と同じ高さにする（小は40px、中は48px、大は64px。
+          行は「…」の高さに上下2pxずつ足す、D-219・D-291）。文字は小・中とも16px（iPhone で拡大されない大きさ） */}
         {/* D-142：名前の欄は長い名前も折り返して縦に伸びるので、チェック欄は名前の1行目の高さにそろえる */}
         <div
           ref={nameRowRef}
@@ -718,12 +718,12 @@ export function AddItemRow({
             }}
             // SC-07-13（利用者の指示）：入力している間だけ、名前を直すときと同じ入力欄（白地と枠）にする。
             // ふだんは下線だけで、ほかの行と列をそろえる。エラーのときは赤い枠（aria-invalid）。
-            // 入力前は行の高さいっぱい（小は44px、中は52px、大は60px）を押せるようにし、文字は上下の中央に置く。
-            // 枠（小は36px、中・大は40px）は上下の余白を足して同じ高さにするので、押しても行の高さは変わらない。
+            // 入力前は行の高さいっぱい（小は36px、中は44px、大は60px）を押せるようにし、文字は上下の中央に置く。
+            // 枠（小・中は36px、大は40px）は上下の余白を足して同じ高さにするので、押しても行の高さは変わらない。
             // D-142：長い名前は折り返して、書いた分だけ縦に伸びる。
             // パソコンで下を空ける幅は、名前とメモのまとまりに付ける（revealOnDesktop）。指で操作する端末は入力中に帯を隠すので、
             // ほとんど空けない（空けるとキーボードの上に隙間ができて上がりすぎる。位置は keepAboveKeyboard が直す）
-            className={`pointer-coarse:scroll-mb-2 ${focused ? `${ITEM_NAME_FIELD} my-1 large:my-1.5 xlarge:my-2.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint large:py-3 xlarge:py-4"}`}
+            className={`pointer-coarse:scroll-mb-2 ${focused ? `${ITEM_NAME_FIELD} my-1 xsmall:my-0 large:my-1.5 xlarge:my-2.5` : "min-w-0 flex-1 bg-transparent py-2.5 pr-2 outline-none placeholder:text-faint xsmall:py-1.5 large:py-3 xlarge:py-4"}`}
           />
         </div>
         {/* D-145：文字数は欄の中の右端に出すので、欄の下には行を使わない（ItemNameField・MemoField）。

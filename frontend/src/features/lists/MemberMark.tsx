@@ -84,8 +84,9 @@ export function MemberMark({ member, label, id, className = "" }: Props) {
         id={id}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        // 押せる範囲は44px四方（D-73）。左は名前との間まで、残りは右へ広げる
-        className="relative block size-full cursor-grab rounded-full after:absolute after:-inset-y-3 after:-right-5 after:-left-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        // 押せる範囲は44px四方（D-73）。左は名前との間まで、残りは右へ広げる。
+        // D-291：文字の大きさが小は、隣の行と重ならないよう、高さを行と同じ40pxにする
+        className="relative block size-full cursor-grab rounded-full after:absolute after:-inset-y-3 after:-right-5 after:-left-1 xsmall:after:-inset-y-2.75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         <MemberInitial member={member} className="size-full" />
         <span className="sr-only">{label}</span>
