@@ -29,6 +29,9 @@ class PackingListItemResource extends JsonResource
      */
     private ?Collection $purchaseIntervals = null;
 
+    /** D-293：項目が入っているグループが隠れているか。null なら is_group_hidden を返さない */
+    private ?bool $groupHidden = null;
+
     /**
      * D-130・D-223：チェックを変える応答（API-11・37）と、項目を足す・名前やメモを変える応答（API-10・11・34・74・76）だけ、
      * checked_by・edited_by も返す。リストは loadMemberNames() で読み込んでおく。
@@ -51,6 +54,17 @@ class PackingListItemResource extends JsonResource
     public function withPurchaseIntervals(Collection $intervals): static
     {
         $this->purchaseIntervals = $intervals;
+
+        return $this;
+    }
+
+    /**
+     * D-293：隠したグループの中から戻した項目の取り消し（API-11 の reopened_group）の応答だけ、グループが隠れているかも返す。
+     * グループごと隠した状態へ戻すと、項目そのものの is_hidden は false に戻るので、画面が「取り消せなかった」と見分けられるようにする。
+     */
+    public function withGroupHidden(bool $hidden): static
+    {
+        $this->groupHidden = $hidden;
 
         return $this;
     }
@@ -152,8 +166,10 @@ class PackingListItemResource extends JsonResource
             'group_id' => $this->group_id,
             'sort_order' => $this->sort_order,
             'is_checked' => $this->is_checked,
-            // D-250：非表示にした項目か（グループの非表示は groups の is_hidden）
+            // D-250：隠した項目か（グループを隠したかは groups の is_hidden）
             'is_hidden' => (bool) $this->is_hidden,
+            // D-293：API-11 で再表示したグループの取り消しを頼まれたときだけ。項目が入っているグループが隠れているか
+            'is_group_hidden' => $this->when($this->groupHidden !== null, fn () => $this->groupHidden),
             // D-122・D-264：最後にチェックを付けた日時（なければ null）。すべての項目の行に「前回」として出す
             'last_checked_at' => $this->last_checked_at,
             // D-270：その1つ前にチェックを付けた日時（なければ null）。あれば2回以上チェックしているので、「いつもの」（SC-08）に出す

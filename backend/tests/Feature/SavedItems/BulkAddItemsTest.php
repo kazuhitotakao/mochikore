@@ -69,6 +69,9 @@ class BulkAddItemsTest extends ListApiTestCase
                 // D-270：「いつもの買い物」から戻した持ち物はない
                 'unchecked_items' => [],
                 'reused_items' => [],
+                // D-293：隠したグループの中から戻した項目はない
+                'reopened_groups' => [],
+                'hidden_item_ids' => [],
             ],
         ]);
 

@@ -252,26 +252,6 @@ class ReuseHiddenItemsTest extends ListApiTestCase
         $this->assertFalse($this->milk->fresh()->is_checked);
     }
 
-    public function test_非表示のグループの中の項目は戻せず、グループも所属も変えない(): void
-    {
-        $season = PackingListGroup::factory()->for($this->list)->create(['name' => '季節のもの', 'sort_order' => 1, 'is_hidden' => true]);
-        $kairo = $this->item('カイロ', 30, ['group_id' => $season->id]);
-        $sunscreen = $this->item('日焼け止め', 60, ['group_id' => $season->id, 'is_hidden' => true]);
-
-        foreach ([[[$kairo->id], null], [[$kairo->id], []], [[$sunscreen->id], [$sunscreen->id]], [[$this->milk->id, $kairo->id], []]] as [$ids, $unhide]) {
-            $this->reuse($ids, $unhide)
-                ->assertUnprocessable()
-                ->assertJsonPath('code', 'validation_error')
-                ->assertJsonPath('errors.item_ids.0', '追加する項目を選び直してください。');
-        }
-
-        $this->assertTrue($season->fresh()->is_hidden);
-        $this->assertSame([true, false, $season->id], [$kairo->fresh()->is_checked, $kairo->fresh()->is_hidden, $kairo->fresh()->group_id]);
-        $this->assertSame([true, true, $season->id], [$sunscreen->fresh()->is_checked, $sunscreen->fresh()->is_hidden, $sunscreen->fresh()->group_id]);
-        // 一緒に送ったほかの項目も戻さない（部分的に変えない）
-        $this->assertTrue($this->milk->fresh()->is_checked);
-    }
-
     public function test_非表示を解除した項目のグループは、空のときのチェックの記録を外す(): void
     {
         // D-106：見えている項目がないグループに付けたチェック
@@ -495,7 +475,7 @@ class ReuseHiddenItemsTest extends ListApiTestCase
             'チェックは付けるが表示にする' => [['is_checked' => true, 'is_hidden' => false, 'undo_reuse' => true], 'undo_reuse', $check],
             '非表示へ戻すがチェックは外す' => [['is_checked' => false, 'is_hidden' => true, 'undo_reuse' => true], 'undo_reuse', $check],
             'どちらもなし' => [['name' => 'ラップ', 'undo_reuse' => true], 'undo_reuse', $check],
-            '非表示が文字列' => [['is_hidden' => 'true', 'undo_reuse' => true], 'is_hidden', '非表示の設定が正しくありません。もう一度操作してください。'],
+            '非表示が文字列' => [['is_hidden' => 'true', 'undo_reuse' => true], 'is_hidden', '隠す設定が正しくありません。もう一度操作してください。'],
         ];
     }
 

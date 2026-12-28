@@ -101,6 +101,9 @@ class UsualShoppingTest extends ListApiTestCase
                 ]],
                 // D-285：実際に戻した持ち物と、戻す前の状態
                 'reused_items' => [['id' => $this->milk->id, 'was_checked' => true, 'was_hidden' => false]],
+                // D-293：隠したグループの中から戻した項目はない
+                'reopened_groups' => [],
+                'hidden_item_ids' => [],
             ],
         ]);
 

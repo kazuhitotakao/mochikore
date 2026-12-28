@@ -110,6 +110,9 @@ class BulkAddSavedGroupsTest extends ListApiTestCase
                 ],
                 'unchecked_items' => [],
                 'reused_items' => [],
+                // D-293：隠したグループの中から戻した項目はない
+                'reopened_groups' => [],
+                'hidden_item_ids' => [],
             ],
         ]);
         $this->assertSame(['ハンカチ', '歯ブラシ', 'タオル'], $added->pluck('name')->all());
