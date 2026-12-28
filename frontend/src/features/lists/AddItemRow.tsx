@@ -48,8 +48,9 @@ export type AddItemRowHandle = {
   openFromTap: (event: MouseEvent<HTMLElement>) => void;
   openFromButton: (event: MouseEvent<HTMLElement>) => void;
   focusEditor: () => void;
-  // D-161：「まとめて追加」のダイアログを閉じた後。insert を渡したら（「分けずに1件として貼る」）追加欄に貼る
-  finishPaste: (insert?: string) => void;
+  // D-161：「まとめて追加」のダイアログを閉じた後。insert を渡したら（「分けずに1件として貼る」）追加欄に貼る。
+  // byEscape は Esc で閉じたとき（D-297）
+  finishPaste: (insert?: string, byEscape?: boolean) => void;
 };
 
 type Props = {
@@ -346,8 +347,9 @@ export function AddItemRow({
 
   // D-161：ダイアログを閉じた後。「分けずに1件として貼る」は、今までどおり書いている名前の後ろに貼る（改行は空白、V-08）。
   // 押した操作の続きなので、欄を出してカーソルを置く（スマホでキーボードを出すため、描いてから同じ処理でフォーカスする）。
-  // それ以外（追加した・キャンセル）は、何も書いていなければ欄外を押したときと同じく閉じる
-  function finishPaste(insert?: string) {
+  // それ以外（追加した・キャンセル）は、何も書いていなければ欄外を押したときと同じく閉じる。
+  // D-297：Esc で閉じたときは、開いた元の追加欄がなくなるので、追加欄で Esc を押したときと同じ所へカーソルを移す
+  function finishPaste(insert?: string, byEscape = false) {
     pasting.current = false;
     if (insert !== undefined) {
       const next = Array.from(`${draftRef.current}${insert}`)
@@ -367,7 +369,7 @@ export function AddItemRow({
       trimLikeLaravel(draftRef.current) === "" &&
       trimLikeLaravel(memoDraftRef.current) === ""
     ) {
-      closeEditor(false);
+      closeEditor(byEscape);
       return;
     }
     // 貼る前に書いていた名前は残す。続きを書く・Enter・欄外で確定できるよう、欄にカーソルを戻す

@@ -59,7 +59,8 @@ type Props = {
   onAdded: (result: PasteItemsResult) => void;
   // 「分けずに1件として貼る」。今までどおり追加欄に貼る
   onPasteAsOne: () => void;
-  onCancel: () => void;
+  // byEscape：Esc で閉じたとき。追加欄が閉じても、カーソルをなくさない（D-297）
+  onCancel: (byEscape?: boolean) => void;
 };
 
 /**
@@ -234,7 +235,7 @@ export function PasteItemsDialog({
             setOpenKey(null);
             return;
           }
-          if (!sending) onCancel();
+          if (!sending) onCancel(true);
         }}
         // D-164（利用者の指示）：プレビューで直した内容をなくさないよう、外枠を押しても閉じない（共通5の例外）。
         // 閉じるのは「キャンセル」と Esc だけ
@@ -334,7 +335,7 @@ export function PasteItemsDialog({
           <div className="mt-1 flex justify-end gap-3">
             <button
               type="button"
-              onClick={onCancel}
+              onClick={() => onCancel()}
               disabled={sending}
               className="btn-outline"
             >
