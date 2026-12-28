@@ -201,8 +201,21 @@ function detectItemTarget(
     // 区切りの最後の行は、同じ決め方で下の区切りの先頭へ移す（上へ移した行を元の位置へ戻したら、元の区切りに戻る）。
     // 下の区切りに行がなければ、指がその区切りへ入ってから移す（グループの間の未分類だけは、置いたときの位置が決まるので同じ）
     const below = sections[index + 1];
-    const lastTop = Math.max(...rows.map((row) => row.rect.top));
-    if (below && activeRect.top >= lastTop) {
+    const lastRow = rows.reduce((last, row) =>
+      row.rect.top > last.rect.top ? row : last,
+    );
+    // 上の区切りから入って最後まで動かした行は、測った位置が入ったとき（先頭）のまま。いちばん近い行が最後の行なら、
+    // 最後に並んでいるとみなす（みなさないと、狭いグループの間へ上から入れられない、D-295）
+    const [nearest] = closestCenter({
+      ...args,
+      droppableContainers: droppableContainers.filter((container) =>
+        rows.some((row) => row.id === container.id),
+      ),
+    });
+    const isLast =
+      activeRect.top >= lastRow.rect.top || nearest?.id === lastRow.id;
+    if (below && isLast) {
+      const currentTop = lastRow.rect.top + lastRow.rect.height - height;
       const belowRows = rowsOf(below.id);
       const [firstBelow] = [...belowRows].sort(
         (a, b) => a.rect.top - b.rect.top,
@@ -218,9 +231,9 @@ function detectItemTarget(
             : 0;
         const slot =
           (firstBelow?.rect.top ?? below.rect.bottom) - height - vanishing;
-        const between = (slot + activeRect.top) / 2 + height / 2;
+        const between = (slot + currentTop) / 2 + height / 2;
         if (
-          dragged > between + boundaryHysteresis(slot - activeRect.top) &&
+          dragged > between + boundaryHysteresis(slot - currentTop) &&
           y > below.rect.top - height
         ) {
           return [{ id: firstBelow?.id ?? below.id }];
