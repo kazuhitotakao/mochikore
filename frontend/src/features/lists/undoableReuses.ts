@@ -1,4 +1,9 @@
-import type { PackingListItem, ReusedItem } from "@/types/api";
+import type {
+  PackingListItem,
+  ReopenedGroup,
+  ReusedItem,
+  UndoReuseResult,
+} from "@/types/api";
 import { isOnList } from "./shownContents";
 
 // D-272：「元に戻す」「取り消す」より先に、ほかのメンバーが項目を変えていたとき（Laravel は何も変えない）
@@ -13,11 +18,20 @@ type Reuse = { reused: ReusedItem; checkedAt: string | null };
 // パネルを閉じても、ほかの画面へ移っても残すので、画面の部品ではなくここに持つ。ログアウトの後は残らない（lib/reloadTo）
 const reuses = new Map<number, Reuse>();
 
-/** 「選んで追加」で追加できた。saved は追加した後の項目、reused は追加する前の状態（どちらも API-34 の応答） */
+// D-293：追加で再表示したグループの、再表示する前の状態。グループごとに持ち、2回に分けて追加した項目をどの順に取り消しても、
+// 最後の1件でグループごと隠した状態へ戻せるようにする
+const reopenedGroups = new Map<number, ReopenedGroup>();
+
+/**
+ * 「選んで追加」で追加できた。saved は追加した後の項目、reused は追加する前の状態、reopened は再表示したグループの前の状態
+ * （どれも API-34 の応答）
+ */
 export function rememberReuses(
   saved: PackingListItem[],
   reused: ReusedItem[],
+  reopened: ReopenedGroup[] = [],
 ): void {
+  for (const group of reopened) reopenedGroups.set(group.id, group);
   const savedById = new Map(saved.map((item) => [item.id, item]));
   for (const entry of reused) {
     const item = savedById.get(entry.id);
@@ -43,11 +57,45 @@ export function undoableReuse(item: PackingListItem): ReusedItem | null {
     : null;
 }
 
+/** D-293：隠していた項目（reused）の追加で再表示した、項目のグループの前の状態。取り消すときに添える。なければ undefined */
+export function reopenedGroupOf(
+  item: PackingListItem,
+  reused: ReusedItem,
+): ReopenedGroup | undefined {
+  return reused.was_hidden && item.group_id !== null
+    ? reopenedGroups.get(item.group_id)
+    : undefined;
+}
+
+/** グループごと隠した・手で再表示した。古い状態へ戻さないよう忘れる */
+export function forgetReopenedGroup(groupId: number): void {
+  reopenedGroups.delete(groupId);
+}
+
 /** 追加する前の状態へ戻す API-11 の本文。前回のチェックと履歴は変わらない（D-272・D-285） */
-export function undoReuseBody({ was_checked, was_hidden }: ReusedItem) {
+export function undoReuseBody(
+  { was_checked, was_hidden }: Omit<ReusedItem, "id">,
+  // D-293：再表示したグループの前の状態。見えている項目がなくなったら、Laravel がグループごと隠す
+  reopened?: ReopenedGroup,
+) {
   return {
     ...(was_checked && { is_checked: true }),
     ...(was_hidden && { is_hidden: true }),
     undo_reuse: true,
+    ...(was_hidden && reopened && { reopened_group: reopened }),
   };
+}
+
+/**
+ * 追加する前の状態へ戻せたか。ほかのメンバーが先に変えていたら、Laravel は何も変えずに今の項目を返す。
+ * D-293：グループごと隠した状態へ戻したときは、項目の is_hidden は false で返る
+ */
+export function isReuseUndone(
+  saved: UndoReuseResult,
+  { was_checked, was_hidden }: Omit<ReusedItem, "id">,
+): boolean {
+  return (
+    (!was_checked || saved.is_checked) &&
+    (!was_hidden || saved.is_hidden || saved.is_group_hidden === true)
+  );
 }

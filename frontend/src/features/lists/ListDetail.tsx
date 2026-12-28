@@ -59,7 +59,9 @@ import type {
   PackingListGroup,
   PackingListItem,
   PasteItemsResult,
+  ReopenedGroup,
   ReusedItem,
+  UndoReuseResult,
 } from "@/types/api";
 import { PasteItemsDialog } from "./PasteItemsDialog";
 import { asOneLine } from "./pasteText";
@@ -82,10 +84,21 @@ import { AnimatedItemList } from "./AnimatedItemList";
 import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
 import { HiddenEntriesButton, type HiddenEntry } from "./HiddenEntriesButton";
-import { reusableContents, shownContents } from "./shownContents";
 import {
+  reusableItems,
+  shownContents,
+  withGroupHiddenAgain,
+  withGroupsReopened,
+  withOthersHidden,
+  withOthersShown,
+} from "./shownContents";
+import {
+  forgetReopenedGroup,
   forgetReuse,
+  isReuseUndone,
   rememberReuses,
+  reopenedGroupOf,
+  undoReuseBody,
   UNDO_REUSE_REFUSED_MESSAGE,
 } from "./undoableReuses";
 import { unsentGroupItems, unsentGroupItemsNotes } from "./unsentGroupItems";
@@ -367,24 +380,26 @@ export function ListDetail({
   const [initial] = useState(
     () => (reused && lastSeenList(snapshotAt)) || list,
   );
-  // D-250：状態は非表示の項目・グループも含む全部を持つ（allItems・allGroups）。並べ替えの保存（API-19・36）と
-  // 開き直し用の控えだけが全部を使い、一覧・件数・操作は非表示を除いた items・groups を使う
+  // D-250：状態は隠した項目・グループも含む全部を持つ（allItems・allGroups）。並べ替えの保存（API-19・36）と
+  // 開き直し用の控えだけが全部を使い、一覧・件数・操作は隠したものを除いた items・groups を使う
   const [allItems, setItems] = useState(initial.items);
   // D-98：グループの順番は見出しを動かして変えるので、画面の状態として持つ
   const [allGroups, setGroups] = useState(initial.groups);
-  // D-250（利用者が案から選んだ）：非表示の項目・グループは、この画面の一覧・件数・操作にないものとして扱い、
-  // 一覧のいちばん下の「非表示」にだけ出す。非表示のグループの項目も一緒に隠れる
+  // D-293：追加の取り消しで、グループごと隠し直している途中のグループ
+  const [closingGroupIds, setClosingGroupIds] = useState<readonly number[]>([]);
+  // D-250（利用者が案から選んだ）：隠した項目・グループは、この画面の一覧・件数・操作にないものとして扱い、
+  // 下の帯の「隠した項目・グループ」にだけ出す。隠したグループの項目も一緒に隠れる
   const { groups, items } = useMemo(
-    () => shownContents(allGroups, allItems),
-    [allGroups, allItems],
+    () => shownContents(allGroups, allItems, closingGroupIds),
+    [allGroups, allItems, closingGroupIds],
   );
-  // D-285（利用者の指示）：くり返し使うリスト（D-286）の「いつもの」・追加欄の候補には、項目だけを非表示にしたものも出す
-  // （選ぶと、非表示を解除して今日のリストへ戻す）。非表示のグループとその中の項目は出さない
+  // D-285・D-293（利用者の指示）：「いつもの」（D-286）・追加欄の候補には、隠した項目と、隠したグループの中の項目も出す
+  // （選ぶと、再表示して今日のリストへ戻す）
   const reusable = useMemo(
-    () => reusableContents(allGroups, allItems),
+    () => reusableItems(allGroups, allItems),
     [allGroups, allItems],
   );
-  // D-250・D-252：下の帯の「非表示」の一覧を開いているか。画面の中だけで持ち、開き直したら閉じて始める（D-238 と同じ）
+  // D-250・D-252：下の帯の「隠した項目・グループ」の一覧を開いているか。画面の中だけで持ち、開き直したら閉じて始める（D-238 と同じ）
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const hiddenToggleId = useId();
   const savedItemsButtonId = useId();
@@ -497,9 +512,10 @@ export function ListDetail({
   // 表示したまま SC-06・SC-09 へ行って戻ったときだけ、表示を引き継ぐ（利用者の指示）
   const [showChecked, setShowChecked] = useState(initialShowChecked);
   // D-110：たたんだグループ。この端末のブラウザにリストごとに覚えるので、開き直しても保つ
+  // 隠したグループの分も持つ（候補から再表示したときに開く、D-293）
   const collapsedGroups = useCollapsedGroups(
     list.id,
-    groups.map((group) => group.id),
+    allGroups.map((group) => group.id),
   );
   // SC-07-17：お気に入りに保存しようとしている持ち物。null なら保存のダイアログを出さない
   const [savingItem, setSavingItem] = useState<PackingListItem | null>(null);
@@ -564,7 +580,7 @@ export function ListDetail({
     swipeOpen: swipeRowOpen,
   } = useSwipeOpenRow();
   // D-105・D-275：見出しの左スワイプ・「…」の「削除」で消そうとしているグループ。確認してから中の持ち物ごと消す
-  // D-257：下の帯の「非表示」の一覧から消すとき（hidden）は、中の非表示の項目も一緒に消す。
+  // D-257：下の帯の「隠した項目・グループ」の一覧から消すとき（hidden）は、中の隠した項目も一緒に消す。
   // reopenMenu は、見出し・その一覧の行の「…」から選んだときに、確認の「キャンセル」で「…」を開き直すもの（D-189）
   const [swipeDeleteGroup, setSwipeDeleteGroup] = useState<{
     id: number;
@@ -959,11 +975,14 @@ export function ListDetail({
   // D-272：戻した後のチェックは、すぐでも新しい購入として記録する。外した時刻は覚えない（1分以内の付け直しにしない、D-245）。
   // Laravel がこの通信で戻した項目（returned）を、行と同じ名前で返す。ほかの人が先に戻していた分は入れない。
   // D-280：見た後に買われていて Laravel が戻さなかった項目（bought）は、チェック済みのまま新しい記録に替え、別に返す。
-  // D-285：非表示を解除して戻した項目は、一覧に出る。ほかのメンバーが非表示にしていて戻さなかった項目（hidden）も別に返す
+  // D-285：再表示して戻した項目は、一覧に出る。ほかのメンバーが隠していて戻さなかった項目（hidden）も別に返す。
+  // D-293：隠したグループの中の項目なら、グループを再表示し、選んでいない項目は個別に隠れる
   function applyUnchecked({
     unchecked_items: saved,
     reused_items: reused = [],
-  }: Pick<BulkAddResult, "unchecked_items" | "reused_items">): {
+    reopened_groups: reopened = [],
+    hidden_item_ids: hiddenIds = [],
+  }: BulkAddResult): {
     returned: PackingListItem[];
     bought: PackingListItem[];
     hidden: PackingListItem[];
@@ -976,6 +995,7 @@ export function ListDetail({
       ),
       saved,
       reused,
+      hiddenIds,
     );
     for (const item of saved) {
       if (item.is_checked) continue;
@@ -984,16 +1004,36 @@ export function ListDetail({
       groupCheckUndo.current.delete(item.group_id);
       recentUnchecks.current.delete(item.id);
     }
-    // D-106：非表示を解除した項目が、空に見えていたグループに入るので、空のときのチェックの記録を外す（Laravel も外す）
+    // D-106：再表示した項目が、空に見えていたグループに入るので、空のときのチェックの記録を外す（Laravel も外す）
     for (const { id, was_hidden } of reused) {
       if (was_hidden) clearEmptyGroupCheck(savedById.get(id)?.group_id ?? null);
     }
+    for (const { id } of reopened) {
+      forgetReopenedGroup(id);
+      // たたんだまま再表示すると、選んだ項目が見えないので開く
+      collapsedGroups.set(id, false);
+    }
+    setGroups((current) => withGroupsReopened(current, reopened));
     setItems((current) =>
-      current.map((existing) => {
+      withOthersHidden(
+        current,
+        reopened,
+        reused.map(({ id }) => id),
+      ).map((existing) => {
         const latest = savedById.get(existing.id);
         return latest ? keepOmittedFields(latest, existing) : existing;
       }),
     );
+    // ほかのメンバーが先にグループを隠した・再表示していて、この画面のグループの状態が古い。合図を待たずに読み直す
+    const stillHiddenGroup = (groupId: number | null) =>
+      allGroups.some((group) => group.id === groupId && group.is_hidden) &&
+      !reopened.some((group) => group.id === groupId);
+    if (
+      hiddenIds.length > 0 ||
+      saved.some((item) => stillHiddenGroup(item.group_id))
+    ) {
+      syncNow();
+    }
     return result;
   }
 
@@ -1020,24 +1060,29 @@ export function ListDetail({
 
   // D-271・D-272（利用者が案から選んだ）：戻した項目を、チェック済みに戻す。1件ずつ押したチェックと同じ順番で API-11 を送るが、
   // undo_reuse を添えるので、前回のチェックと履歴は変わらない（新しい購入にしない）。画面も記録を変えずにチェックだけ付ける。
-  // D-285（利用者の指示）：項目ごとに、戻す前の状態（Laravel が返した reused）へ戻す。非表示だった項目は非表示へ、
-  // チェック済みだった項目はチェック済みへ。非表示で未チェックだった項目は、非表示へ戻すだけ。
-  // 戻した後にチェックした・非表示にした・消した項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
+  // D-285（利用者の指示）：項目ごとに、戻す前の状態（Laravel が返した reused）へ戻す。隠していた項目は隠した状態へ、
+  // チェック済みだった項目はチェック済みへ。隠していて未チェックだった項目は、隠した状態へ戻すだけ。
+  // D-293：再表示したグループは、見えている項目がなくなったら、最後の1件の保存でグループごと隠した状態へ戻る。
+  // 戻した後にチェックした・隠した・消した項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
   function handleRecheckUsual(reused: ReusedItem[]) {
     setNotice(null);
     for (const { id } of reused) forgetReuse(id);
     if (!pointerInput.current) pendingFocusId.current = savedItemsButtonId;
     setGroupCheckError(null);
-    for (const { id, was_checked, was_hidden } of reused) {
+    const closing: number[] = [];
+    for (const entry of reused) {
+      const { id, was_checked, was_hidden } = entry;
       const item = items.find((candidate) => candidate.id === id);
       if (!item || item.is_checked) continue;
+      const reopened = reopenedGroupOf(item, entry);
+      if (reopened) closing.push(reopened.id);
       if (!was_checked) {
-        if (was_hidden) undoUnhide(item);
+        if (was_hidden) undoUnhide(item, reopened);
         continue;
       }
       recentUnchecks.current.delete(item.id);
       if (was_hidden) {
-        // 非表示へ戻る行は一覧から外れるので、隠す・下へ動かすのを待たない
+        // 隠した状態へ戻る行は一覧から外れるので、隠す・下へ動かすのを待たない
         cancelHide(item.id);
         cancelSink(item.id);
         groupCheckUndo.current.delete(item.group_id);
@@ -1057,6 +1102,7 @@ export function ListDetail({
         pending.shownCheckedAt = item.last_checked_at;
         pending.undoReuse = true;
         pending.undoHidden = was_hidden;
+        pending.reopened = reopened;
         continue;
       }
       pendingItemChecks.current.set(item.id, {
@@ -1065,14 +1111,35 @@ export function ListDetail({
         shownCheckedAt: item.last_checked_at,
         undoReuse: true,
         undoHidden: was_hidden,
+        reopened,
       });
       enqueueItemSave(list.id, () => saveItemCheck(item.id));
     }
+    if (closing.length > 0) {
+      // 上の保存がすべて終わったら（保存は押した順に1つずつ）、Laravel の答えのとおりに出す
+      setClosingGroupIds(closing);
+      enqueueItemSave(list.id, async () => setClosingGroupIds([]));
+    }
   }
 
-  // D-285：非表示を解除して戻した未チェックの項目を、非表示へ戻す（「元に戻す」）。チェックは変えない。
-  // undo_reuse を添えるので、ほかのメンバーが先に変えていたら Laravel は非表示にしない。そのときは行を出したまま知らせる
-  function undoUnhide(item: PackingListItem) {
+  // D-293：取り消した結果、Laravel がグループごと隠した状態へ戻していたら、画面もそろえる
+  function applyGroupHiddenAgain(
+    saved: UndoReuseResult,
+    reopened: ReopenedGroup | undefined,
+  ) {
+    if (!reopened || !saved.is_group_hidden) return;
+    forgetReopenedGroup(reopened.id);
+    setGroups((current) => withGroupHiddenAgain(current, reopened));
+    setItems((current) => withOthersShown(current, reopened));
+  }
+
+  // D-285：再表示して戻した未チェックの項目を、隠した状態へ戻す（「元に戻す」）。チェックは変えない。
+  // undo_reuse を添えるので、ほかのメンバーが先に変えていたら Laravel は隠さない。そのときは行を出したまま知らせる
+  function undoUnhide(
+    item: PackingListItem,
+    reopened: ReopenedGroup | undefined,
+  ) {
+    const reused = { was_checked: false, was_hidden: true };
     const setHidden = (hidden: boolean) =>
       setItems((current) =>
         current.map((existing) =>
@@ -1084,11 +1151,14 @@ export function ListDetail({
     setHidden(true);
     enqueueItemSave(list.id, async () => {
       try {
-        const saved = await clientApi<PackingListItem>(`/items/${item.id}`, {
+        const saved = await clientApi<UndoReuseResult>(`/items/${item.id}`, {
           method: "PATCH",
-          body: { is_hidden: true, undo_reuse: true },
+          body: undoReuseBody(reused, reopened),
         });
-        if (saved.is_hidden) return;
+        if (isReuseUndone(saved, reused)) {
+          applyGroupHiddenAgain(saved, reopened);
+          return;
+        }
         setItems((current) =>
           current.map((existing) =>
             existing.id === item.id
@@ -1111,9 +1181,9 @@ export function ListDetail({
   // D-281（利用者の指示）：足せたときは何も出さない（続けて打つ邪魔をしない）。足せなかった理由だけを返し、
   // 追加欄の上に出す（入力中は画面下の通知がキーボードに隠れる）。
   // D-146：付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）
-  // D-285：非表示にした項目の候補は、非表示も解除する（unhide_item_ids）
+  // D-285・D-293：隠した項目（隠したグループの中の項目も）の候補は、再表示もする（unhide_item_ids）
   async function handleReturnPurchase(itemId: number): Promise<string | null> {
-    const shown = allItems.find((item) => item.id === itemId);
+    const shown = reusable.find((item) => item.id === itemId);
     const shownCheckedAt = shown?.last_checked_at ?? null;
     setReturningIds((current) => new Set(current).add(itemId));
     try {
@@ -1137,7 +1207,7 @@ export function ListDetail({
         },
       );
       const { bought, hidden } = applyUnchecked(result);
-      // 戻さなかった理由（見た後に買われていた D-280・ほかのメンバーが非表示にしていた D-285）は、失敗の理由と同じ場所に出す
+      // 戻さなかった理由（見た後に買われていた D-280・ほかのメンバーが隠していた D-285）は、失敗の理由と同じ場所に出す
       return reuseNotice(reuseText, [], bought, 0, hidden) || null;
     } catch (failure) {
       if (redirectIfAuthError(failure)) return null;
@@ -1158,18 +1228,18 @@ export function ListDetail({
   }
 
   // D-277・D-286：追加欄に出す候補。保存中・失敗した名前の編集は行と同じく書いた内容で比べる。
-  // D-285：項目だけを非表示にしたものも出す（非表示のグループの中は除く）。
-  // D-290：くり返し使うリストでなければ、非表示にした項目だけを出す。
+  // D-285・D-293：隠した項目も、隠したグループの中の項目も出す。
+  // D-290：くり返し使うリストでなければ、隠した項目だけを出す。
   // 戻している途中の項目は出さない（2回押して送らない）
   const purchases = {
     suggest: (input: string) => {
-      const candidates = reusable.items
+      const candidates = reusable
         .filter((item) => !returningIds.has(item.id))
         .map((item) =>
           withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
         );
       return purchaseSuggestions(
-        reusable.groups,
+        allGroups,
         recurring ? candidates : hiddenToReturn(candidates),
         input,
       ).map(({ item, groupName, added }) => ({
@@ -1202,7 +1272,7 @@ export function ListDetail({
     row.current?.finishPaste();
   }
 
-  // D-250：貼り付け（API-74）・よく使うグループ（API-34）は、同じ名前の非表示のグループにも入れる（Laravel が名前で探す）。
+  // D-250：貼り付け（API-74）・保存したグループ（API-34）は、同じ名前の隠したグループにも入れる（Laravel が名前で探す）。
   // 入った項目は見えないので、知らせる
   function inHiddenGroup(item: PackingListItem) {
     return (
@@ -1256,6 +1326,10 @@ export function ListDetail({
     }
     setItems(latest.items);
     setGroups(latest.groups);
+    // D-293：ほかのメンバーがグループごと隠した。その後の取り消しで、古い状態へ戻さない
+    for (const group of latest.groups) {
+      if (group.is_hidden) forgetReopenedGroup(group.id);
+    }
     setMeta({
       title: latest.title,
       description: latest.description,
@@ -1310,7 +1384,7 @@ export function ListDetail({
   // D-148：画面に出している内容を覚えておき、使い回した画面を開き直したときに、そこから始める（メモリだけ）。
   // D-198：自分のリスト一覧（SC-05）も、戻ったときにここから件数・名前・新しく作ったリストを出す
   useEffect(() => {
-    // D-250：非表示は更新日時を変えない（D-25 のチェックと同じ）ので、中身の印には全部を入れて、隠しても変えない
+    // D-250：隠すときは更新日時を変えない（D-25 のチェックと同じ）ので、中身の印には全部を入れて、隠しても変えない
     const mark = contentMarkOf(meta, allGroups, allItems);
     const changed =
       contentMark.current !== null && contentMark.current !== mark;
@@ -1414,7 +1488,7 @@ export function ListDetail({
               ? [...current, item]
               : [...current.slice(0, index), item, ...current.slice(index)],
         );
-        // D-257：「非表示」の一覧から消したときは一覧に行がないので、理由は画面下に出す（隠す・戻すの失敗と同じ）
+        // D-257：「隠した項目・グループ」の一覧から消したときは一覧に行がないので、理由は画面下に出す（隠す・再表示の失敗と同じ）
         if (fromHidden) setGroupCheckError(itemErrorMessage(failure));
         else setDeleteError(list.id, item.id, itemErrorMessage(failure));
       }
@@ -1434,9 +1508,9 @@ export function ListDetail({
     );
     clearEmptyGroupCheck(item.group_id);
     // チェック済みの項目は、チェック済みを表示している間にしか消せない。最後の1件を消すと表示が自動で切れるので、
-    // 戻した項目が隠れたままにならないよう表示も戻す。D-257：「非表示」の一覧から消した項目は非表示のまま戻るので変えない
+    // 戻した項目が隠れたままにならないよう表示も戻す。D-257：「隠した項目・グループ」の一覧から消した項目は隠れたまま戻るので変えない
     if (item.is_checked && !item.is_hidden) setShowChecked(true);
-    // キーボードで押したときは、押したボタンが消えるので、戻した行のチェック欄（非表示の項目は「非表示」のボタン）へカーソルを移す
+    // キーボードで押したときは、押したボタンが消えるので、戻した行のチェック欄（隠した項目は「隠した項目・グループ」のボタン）へカーソルを移す
     if (!pointerInput.current)
       pendingFocusId.current = item.is_hidden
         ? hiddenToggleId
@@ -1673,7 +1747,7 @@ export function ListDetail({
     );
     if (!activeGroup || !overGroup || activeGroup === overGroup) return;
 
-    // D-250：非表示のグループの位置も保ち、API-36 には全部のグループのIDを送る
+    // D-250：隠したグループの位置も保ち、API-36 には全部のグループのIDを送る
     const before = allGroups;
     const next = reorderVisibleGroups(
       allGroups,
@@ -1702,7 +1776,7 @@ export function ListDetail({
     }
   }
 
-  // D-250：見えている項目を並べ替えた順に、非表示の項目を元の位置のまま戻す（API-19 には全部の項目のIDを送る）
+  // D-250：見えている項目を並べ替えた順に、隠した項目を元の位置のまま戻す（API-19 には全部の項目のIDを送る）
   function withHiddenItems(movedVisible: PackingListItem[]): PackingListItem[] {
     const queue = [...movedVisible];
     const shownIds = new Set(movedVisible.map((item) => item.id));
@@ -1941,8 +2015,8 @@ export function ListDetail({
   }
 
   // D-106：持ち物が入ったグループに、空だったときのチェックを残さない。
-  // D-250（利用者が案から選んだ）：項目・グループを非表示にする・戻す。押した瞬間に一覧から外して下の「非表示」へ移し
-  // （戻すときは元の位置に出し）、保存（API-11・44）はチェックと同じ列で裏で送る。保存できたら画面下に知らせ、
+  // D-250（利用者が案から選んだ）：項目・グループを隠す・再表示する。押した瞬間に一覧から外して下の「隠した項目・グループ」へ移し
+  // （再表示では元の位置に出し）、保存（API-11・44）はチェックと同じ列で裏で送る。保存できたら画面下に知らせ、
   // 失敗したら元に戻して理由を出す。共同編集のメンバーにも同じに隠れる
   function handleSetHidden(
     entry: { kind: "item" | "group"; id: number; name: string },
@@ -1967,11 +2041,13 @@ export function ListDetail({
         );
       }
     };
+    // D-293：手で隠した・再表示したグループは、後の取り消しで前の状態へ戻さない
+    if (entry.kind === "group") forgetReopenedGroup(entry.id);
     setGroupCheckError(null);
     const active = document.activeElement;
     const focusLost = !active || active === document.body;
     if (hidden) {
-      // 隠れる行（グループは見出しと中の項目）にカーソルがあれば、下の帯の「非表示」のボタンへ移す（D-238 と同じ、D-252）
+      // 隠れる行（グループは見出しと中の項目）にカーソルがあれば、下の帯の「隠した項目・グループ」のボタンへ移す（D-238 と同じ、D-252）
       const area =
         entry.kind === "item"
           ? document.getElementById(itemCheckboxId(entry.id))?.closest("li")
@@ -1979,8 +2055,8 @@ export function ListDetail({
       if (focusLost || (area && active && area.contains(active)))
         pendingFocusId.current = hiddenToggleId;
     } else if (focusLost || active?.closest("[data-hidden-entries]")) {
-      // 戻すと「非表示」の一覧の行が消えるので、まだ残っていれば「非表示」のボタンへ（一覧は開いたまま）、
-      // 最後の1件なら戻した項目へ移す（ボタンと一覧も消える）
+      // 再表示すると「隠した項目・グループ」の一覧の行が消えるので、まだ残っていればそのボタンへ（一覧は開いたまま）、
+      // 最後の1件なら再表示した項目へ移す（ボタンと一覧も消える）
       const restoredItem =
         entry.kind === "item"
           ? entry.id
@@ -2007,8 +2083,8 @@ export function ListDetail({
         );
         setNotice(
           hidden
-            ? `「${entry.name}」を非表示にしました。`
-            : `「${entry.name}」を表示に戻しました。`,
+            ? `「${entry.name}」を隠しました。`
+            : `「${entry.name}」を再表示しました。`,
         );
       } catch (failure) {
         apply(!hidden);
@@ -2208,8 +2284,10 @@ export function ListDetail({
         // 保存の間に画面へ出している前回のチェックの日時（付けたばかりなら端末の時刻）。保存できた日時との組を覚える（D-280）
         shownCheckedAt: string | null;
         undoReuse?: boolean;
-        // D-285：「元に戻す」で、非表示へも戻す（非表示を解除して戻した、チェック済みだった項目）
+        // D-285：「元に戻す」で、隠した状態へも戻す（再表示して戻した、チェック済みだった項目）
         undoHidden?: boolean;
+        // D-293：そのとき再表示したグループの、前の状態
+        reopened?: ReopenedGroup;
       }
     >(),
   );
@@ -2249,23 +2327,22 @@ export function ListDetail({
     // 送る前に押し直して元に戻っていれば、送らない
     if (!pending || pending.wanted === pending.before.is_checked) return;
     try {
-      const saved = await clientApi<PackingListItem>(`/items/${itemId}`, {
+      const undoing = pending.undoReuse
+        ? { was_checked: true, was_hidden: pending.undoHidden === true }
+        : null;
+      const saved = await clientApi<UndoReuseResult>(`/items/${itemId}`, {
         method: "PATCH",
-        body: pending.undoReuse
-          ? {
-              is_checked: true,
-              ...(pending.undoHidden && { is_hidden: true }),
-              undo_reuse: true,
-            }
+        body: undoing
+          ? undoReuseBody(undoing, pending.reopened)
           : { is_checked: pending.wanted },
       });
       // D-272：「元に戻す」より先にほかのメンバーが変えていたら、Laravel はチェックを付けない（新しい購入にもしない）。
       // その後にまた押していなければ、行を外れたままに戻して知らせる。
-      // D-285：非表示へも戻すはずだった項目は、非表示・チェック済みの両方になっていなければ断られている。
+      // D-285：隠した状態へも戻すはずだった項目は、隠れた・チェック済みの両方になっていなければ断られている。
       // 画面で先に隠した行を、今の状態に直す
       if (
-        pending.undoReuse &&
-        !(saved.is_checked && (!pending.undoHidden || saved.is_hidden)) &&
+        undoing &&
+        !isReuseUndone(saved, undoing) &&
         !pendingItemChecks.current.has(itemId)
       ) {
         cancelHide(itemId);
@@ -2287,6 +2364,7 @@ export function ListDetail({
         );
       }
       mergeSavedCheckDetails([saved]);
+      applyGroupHiddenAgain(saved, pending.reopened);
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       if (isNotFound(failure)) {
@@ -2371,7 +2449,7 @@ export function ListDetail({
 
   // D-265（利用者が決めた）：「チェック済みを削除」の代わりに、選ぶ表示でチェック済みの項目をまとめて選ぶ。
   // 隠しているチェック済みも一覧に出し、消すもの・移すものを見て、残したい項目は押して外せるようにする。
-  // 非表示の項目（D-250）は items に入っていないので選ばない
+  // 隠した項目（D-250）は items に入っていないので選ばない
   function selectCheckedItems() {
     if (!showChecked) {
       setShowChecked(true);
@@ -2404,7 +2482,7 @@ export function ListDetail({
     .map((item) => item.id);
 
   // D-100：選んだグループの中の項目も含め、実際に削除する対象を伝える。
-  // D-259：選んだグループの中の非表示の項目は送らないので、残ることを添える
+  // D-259：選んだグループの中の隠した項目は送らないので、残ることを添える
   function bulkDeleteConfirmation() {
     const itemCount = targetItemIds.length;
     const groupCount = selectedGroupIds.size;
@@ -2448,7 +2526,7 @@ export function ListDetail({
     const removedGroups = new Set(groupIds);
     // D-150：消した持ち物の、まだ送っていない名前・メモの編集は送らない
     for (const itemId of itemIds) discardItemEdit(list.id, itemId);
-    // D-250：消したグループに残った項目（送っていない非表示の項目）は、Laravel と同じく未分類へ移す
+    // D-250：消したグループに残った項目（送っていない隠した項目）は、Laravel と同じく未分類へ移す
     setItems((current) =>
       current.flatMap((item) => {
         if (removedItems.has(item.id)) return [];
@@ -2529,7 +2607,7 @@ export function ListDetail({
 
   // D-105（利用者の指示）：見出しの左スワイプで消すグループは、中の全有効持ち物（隠れたチェック済みも含む）ごと消す。
   // 「選んで削除」でグループを選んだときと同じで、元に戻せない（D-100）
-  // D-257：「非表示」の一覧から消す非表示のグループは、中の項目が全部隠れているので、全部（allItems）を消す
+  // D-257：「隠した項目・グループ」の一覧から消す隠したグループは、中の項目が全部隠れているので、全部（allItems）を消す
   const swipeDeleteItemIds = swipeDeleteGroup
     ? (swipeDeleteGroup.hidden ? allItems : items)
         .filter((item) => item.group_id === swipeDeleteGroup.id)
@@ -2538,7 +2616,7 @@ export function ListDetail({
 
   function swipeDeleteMessage(): string | string[] {
     if (!swipeDeleteGroup) return "";
-    // D-259：中の非表示の項目は送らないので、残ることを添える
+    // D-259：中の隠した項目は送らないので、残ることを添える
     return [
       ...groupDeleteMessage(swipeDeleteGroup.name, swipeDeleteItemIds.length),
       ...unsentGroupItemsNotes(
@@ -2553,7 +2631,7 @@ export function ListDetail({
 
   async function handleSwipeGroupDelete() {
     if (!swipeDeleteGroup) return;
-    // D-257：「非表示」の一覧から消すときは、消した行の代わりのカーソルの移し先を先に決める（キーボードのときだけ、D-189）
+    // D-257：「隠した項目・グループ」の一覧から消すときは、消した行の代わりのカーソルの移し先を先に決める（キーボードのときだけ、D-189）
     // D-275：見出しの「…」から消すときは、押した「…」が見出しごと消えるので、下の帯の「選んで追加」へ移す（同じくキーボードのときだけ）
     const focusAfter = swipeDeleteGroup.hidden
       ? hiddenRemovalFocusId()
@@ -2566,14 +2644,14 @@ export function ListDetail({
     }
   }
 
-  // D-257：「非表示」の一覧の行を消した後のカーソルの移し先。キーボードで操作していたときだけ移す（D-189）。
-  // 「戻す」と同じく、残りがあれば「非表示」のボタンへ。最後の1件ならボタンも一覧も消えるので、隣の「よく使う項目」へ
+  // D-257：「隠した項目・グループ」の一覧の行を消した後のカーソルの移し先。キーボードで操作していたときだけ移す（D-189）。
+  // 「再表示」と同じく、残りがあれば「隠した項目・グループ」のボタンへ。最後の1件ならボタンも一覧も消えるので、隣の「よく使う項目」へ
   function hiddenRemovalFocusId(): string | null {
     if (pointerInput.current) return null;
     return hiddenEntries.length > 1 ? hiddenToggleId : savedItemsButtonId;
   }
 
-  // D-257（利用者が案から選んだ）：「非表示」の一覧から、戻さずに削除する。項目は「…」・左スワイプの削除と同じく、
+  // D-257（利用者が案から選んだ）：「隠した項目・グループ」の一覧から、再表示せずに削除する。項目は「…」・左スワイプの削除と同じく、
   // 確認せずに消して「元に戻す」を出す（D-140・D-255）。グループは見出しの左スワイプと同じ確認を出し、中の項目ごと消す（D-105）。
   // 確認を出している間は一覧を開いたままにし、「キャンセル」で一覧（「…」から選んだときはその「…」）に戻る
   function handleDeleteHiddenEntry(
@@ -2659,7 +2737,7 @@ export function ListDetail({
           if (groupId !== null)
             openFromRowMenu(() => setSavingGroupId(groupId), backToMenu);
         }}
-        // D-250：同じメニュー・左スワイプの「非表示」。見出しも中の項目もまとめて一覧の下の「非表示」へ移す
+        // D-250：同じメニュー・左スワイプの「隠す」。見出しも中の項目もまとめて下の帯の「隠した項目・グループ」へ移す
         onHide={() => {
           if (groupId !== null)
             handleSetHidden({ kind: "group", id: groupId, name: title }, true);
@@ -2686,7 +2764,7 @@ export function ListDetail({
             purchases={purchases}
             onPasteLines={(text) => setPasted({ text, groupId: null })}
             // D-134：SC-07 では画面の下の帯に置くので、まとめ表示のときだけ一覧の下に置く。
-            // D-252：「非表示」は「よく使う項目」の左。分割表示では「よく使う項目」だけ画面の下の帯へ移す（D-233）
+            // D-252：「隠した項目・グループ」は「よく使う項目」の左。分割表示では「よく使う項目」だけ画面の下の帯へ移す（D-233）
             trailing={
               combined ? (
                 <div className="flex items-center gap-3">
@@ -2704,8 +2782,8 @@ export function ListDetail({
     );
   }
 
-  // D-250：「非表示」の一覧に出す行。リストの並び（グループの順、その中は項目の順、未分類は最後）にそろえる。
-  // 非表示のグループの中の項目は、グループの行にまとめる（1件ずつは出さない）
+  // D-250：「隠した項目・グループ」の一覧に出す行。リストの並び（グループの順、その中は項目の順、未分類は最後）にそろえる。
+  // 隠したグループの中の項目は、グループの行にまとめる（1件ずつは出さない）
   const hiddenEntries: HiddenEntry[] = [
     ...allGroups.flatMap((group): HiddenEntry[] =>
       group.is_hidden
@@ -2746,9 +2824,9 @@ export function ListDetail({
   // 最後の1件を戻した後・ほかのメンバーが戻した後に、次に隠したとき一覧が開いて出ないよう閉じておく
   if (hiddenOpen && hiddenEntries.length === 0) setHiddenOpen(false);
 
-  // D-252（利用者が案から選んだ）：非表示の項目・グループ（D-250）は、一覧の下ではなく、下の帯の「よく使う項目」の左の
+  // D-252（利用者が案から選んだ）：隠した項目・グループ（D-250）は、一覧の下ではなく、下の帯の「選んで追加」の左の
   // 小さなボタンにまとめる（一覧の中で目立たせないため）。SC-07 は画面の下の帯、まとめ表示（SC-20）は各リストの下。
-  // SC-07 では、一覧は画面の下に固定した入れ物（通知を含む）の上に、左右の余白 20px の内側で開く（「戻す」の知らせを隠さない）。
+  // SC-07 では、一覧は画面の下に固定した入れ物（通知を含む）の上に、左右の余白 20px の内側で開く（再表示の知らせに重ねない）。
   // まとめ表示では、各リストの下の行（AddItemRow）の幅に合わせて開く（通知は画面に1つの欄に出る）
   const hiddenButton = hiddenEntries.length > 0 && (
     <HiddenEntriesButton
@@ -2781,7 +2859,7 @@ export function ListDetail({
   const savedItemsButton = (
     <button
       type="button"
-      // D-257：「非表示」の一覧の最後の1件を消した後に、キーボードのカーソルをここへ移す
+      // D-257：「隠した項目・グループ」の一覧の最後の1件を消した後に、キーボードのカーソルをここへ移す
       id={savedItemsButtonId}
       onClick={() => setPanelOpen(true)}
       className={SAVED_ITEMS_BUTTON_CLASS}
@@ -2952,13 +3030,13 @@ export function ListDetail({
                   className="tap-target flex min-h-8 items-center gap-1.5 rounded-full border border-line-soft bg-sunken px-3 text-sm text-muted press hover:border-line hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <Icon name="arrow-up" className="size-4 text-brand" />
-                  {/* D-252：幅359px以下では「非表示」「選んで追加」と1行に並ぶよう、矢印だけにする（読み上げは残す） */}
+                  {/* D-252：幅359px以下では「隠した項目・グループ」「選んで追加」と1行に並ぶよう、矢印だけにする（読み上げは残す） */}
                   <span className="max-[359px]:sr-only">先頭へ</span>
                 </button>
               ) : (
                 <span />
               )}
-              {/* D-252（利用者が案から選んだ）：「非表示」は「選んで追加」の左 */}
+              {/* D-252（利用者が案から選んだ）：「隠した項目・グループ」は「選んで追加」の左 */}
               <div className="flex items-center gap-3">
                 {hiddenButton}
                 {savedItemsButton}
@@ -3032,7 +3110,7 @@ export function ListDetail({
 
                       onChecksReset={handleChecksReset}
                       // D-142：「項目を全部削除」。隠れたチェック済み・たたんだグループの中も含めて全部
-                      // D-250：非表示の項目・グループは見えている分ではないので消さずに残す
+                      // D-250：隠した項目・グループは見えている分ではないので消さずに残す
                       allItemIds={items.map((item) => item.id)}
                       allGroupIds={groups.map((group) => group.id)}
                       hiddenCount={hiddenEntries.length}
@@ -3276,7 +3354,7 @@ export function ListDetail({
               intoGroupName={
                 groups.find((group) => group.id === pasted.groupId)?.name
               }
-              // D-250：同じ名前の非表示のグループにも入る（Laravel が名前で探す）ので、名前・数・件数は全部で数える
+              // D-250：同じ名前の隠したグループにも入る（Laravel が名前で探す）ので、名前・数・件数は全部で数える
               groupNames={allGroups.map((group) => group.name)}
               itemCount={allItems.length}
               onAdded={handlePasted}
@@ -3302,12 +3380,12 @@ export function ListDetail({
               categories={categories}
               reuseWords={reuseText}
               // D-270・D-273・D-278・D-286：くり返し使うリストだけ「いつもの」を出す。保存中・失敗した名前の編集は行と同じく書いた内容で出す。
-              // D-285：項目だけを非表示にしたものも出す（非表示のグループの中は除く）
+              // D-285・D-293：隠した項目も、隠したグループの中の項目も出す
               usual={
                 recurring
                   ? usualShopping(
-                      reusable.groups,
-                      reusable.items.map((item) =>
+                      allGroups,
+                      reusable.map((item) =>
                         withUnsavedEdit(
                           item,
                           unsavedChanges.edits.get(item.id),
@@ -3321,20 +3399,25 @@ export function ListDetail({
               onAdded={(result) => {
                 // API-34：項目は選んだ順に末尾へ、よく使うグループは同じ名前のグループの最後か新しいグループに入った（D-172）。
                 // SC-08-6：成功したらパネルを閉じて SC-07 に足す
-                const intoHiddenGroup =
-                  result.items.filter(inHiddenGroup).length;
+                const reopened = result.reopened_groups ?? [];
+                const intoHiddenGroup = result.items.filter(
+                  (item) =>
+                    inHiddenGroup(item) &&
+                    !reopened.some((group) => group.id === item.group_id),
+                ).length;
                 applyAddedWithGroups(result);
                 const { returned, bought, hidden } = applyUnchecked(result);
                 // D-289：知らせが消えた後も、「選んで追加」の「追加済み」の行から取り消せるように覚える
                 rememberReuses(
                   result.unchecked_items,
                   result.reused_items ?? [],
+                  reopened,
                 );
                 setPanelOpen(false);
                 // D-271：戻した項目は「元に戻す」を添えて知らせる（お気に入り・グループから足した分は戻さない）。
                 // D-280：見た後に買われていて戻さなかった項目も知らせる。
-                // D-285：ほかのメンバーが非表示にしていて戻さなかった項目も知らせる。
-                // D-250：非表示のグループに入った項目は見えないので、知らせる
+                // D-285：ほかのメンバーが隠していて戻さなかった項目も知らせる。
+                // D-250：隠したグループに入った項目は見えないので、知らせる
                 const text = `${reuseNotice(reuseText, returned, bought, result.items.length, hidden)}${hiddenGroupNotice(intoHiddenGroup)}`;
                 if (returned.length > 0) {
                   setRestoreError(null);
@@ -3349,7 +3432,10 @@ export function ListDetail({
               }}
               onHistoryChanged={applyHistoryChange}
               onHistoryOutOfDate={() => syncNow()}
-              onReuseUndone={applyHistoryChange}
+              onReuseUndone={(saved, reopened) => {
+                applyHistoryChange(saved);
+                applyGroupHiddenAgain(saved, reopened);
+              }}
               onListReloaded={(latest) => {
                 // SC-08-6：409 で読み直した最新の持ち物を表示する。表示切替は残す。
                 // API-29 が返さない値（チェックした人・普段の購入間隔など）は前のまま。
@@ -3628,7 +3714,7 @@ export function ListDetail({
         onCancel={() => {
           setSwipeDeleteGroup(null);
           setBulkDeleteError(null);
-          // D-257・D-275：見出し・「非表示」の一覧の「…」から開いたときは、その「…」を開き直す（D-189）
+          // D-257・D-275：見出し・「隠した項目・グループ」の一覧の「…」から開いたときは、その「…」を開き直す（D-189）
           swipeDeleteGroup?.reopenMenu?.();
         }}
       />
@@ -3645,12 +3731,12 @@ function reorderErrorMessage(error: unknown): string {
   return NETWORK_ERROR_MESSAGE;
 }
 
-// D-250：非表示のグループに入れた項目の知らせ。入れていなければ空
+// D-250：隠したグループに入れた項目の知らせ。入れていなければ空
 function hiddenGroupNotice(count: number): string {
-  return count > 0 ? `非表示のグループに入れた${count}件は隠れています。` : "";
+  return count > 0 ? `${count}件は隠したグループに入りました。` : "";
 }
 
-// D-250・V-44：非表示の保存に失敗したとき。入力の違反は Laravel の文を出す
+// D-250・V-44：隠す・再表示の保存に失敗したとき。入力の違反は Laravel の文を出す
 function hiddenErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
     return (

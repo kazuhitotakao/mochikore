@@ -48,7 +48,7 @@ type Props = {
   // D-142：「項目を全部削除」で消すもの。隠れたチェック済み・たたんだグループの中も含む全部の持ち物とグループ
   allItemIds: number[];
   allGroupIds: number[];
-  // D-250：非表示の項目・グループの数。全部削除では消さずに残すので、あるときだけ確認に添える
+  // D-250：隠した項目・グループの数。全部削除では消さずに残すので、あるときだけ確認に添える
   hiddenCount?: number;
   onAllDeleted: (
     itemIds: number[],
@@ -700,7 +700,7 @@ export function ListMenu({
         }
         caution={
           hiddenCount > 0
-            ? "※ 削除すると元に戻せません。非表示の項目・グループは残ります。"
+            ? "※ 削除すると元に戻せません。隠した項目・グループは残ります。"
             : "※ 削除すると元に戻せません。"
         }
         confirmLabel="削除する"

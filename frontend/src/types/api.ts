@@ -191,7 +191,7 @@ export type PackingListGroup = {
   name: string;
   sort_order: number;
   check_mode: GroupCheckMode;
-  // D-250：非表示にしたグループ。中の項目もまとめて隠れる。共同編集のメンバーにも同じに隠れ、
+  // D-250：隠したグループ。中の項目もまとめて隠れる。共同編集のメンバーにも同じに隠れ、
   // 公開・限定公開の内容には入れないので、公開の画面の型にはない
   is_hidden: boolean;
 };
@@ -205,7 +205,7 @@ export type PackingListItem = {
   group_id: number | null;
   sort_order: number;
   is_checked: boolean;
-  // D-250：非表示にした項目。共同編集のメンバーにも同じに隠れる。公開・限定公開の内容には入れない
+  // D-250：隠した項目。共同編集のメンバーにも同じに隠れる。公開・限定公開の内容には入れない
   is_hidden: boolean;
   // D-122：最後にチェックを付けた日時（UTC）。チェックしたことがなければ null。
   // D-264：行に「前回」として出す（すべての項目）
@@ -309,6 +309,10 @@ export type BulkAddResult = {
   // D-285：この通信で実際に戻した持ち物と、戻す前の状態。「元に戻す」は、この状態へ戻す。
   // 画面より先に Laravel が新しくなるとは限らないので、届かないときも落とさない（戻した項目なしとして扱う）
   reused_items?: ReusedItem[];
+  // D-293：この通信で再表示したグループと、再表示する前の状態。中の、選んでいない項目は個別に隠れている
+  reopened_groups?: ReopenedGroup[];
+  // D-285・D-293：項目かグループが隠れていて、戻さなかった項目（ほかのメンバーが隠した直後など）
+  hidden_item_ids?: number[];
 };
 
 // API-34 で戻した持ち物の、戻す前の状態（D-285）
@@ -317,6 +321,17 @@ export type ReusedItem = {
   was_checked: boolean;
   was_hidden: boolean;
 };
+
+// API-34 で再表示したグループの、再表示する前の状態（D-293）。was_checked は空のグループに付けたチェック（D-106）、
+// item_ids は個別には隠していなかった項目。取り消すとき（API-11 の reopened_group）に、このまま送る
+export type ReopenedGroup = {
+  id: number;
+  was_checked: boolean;
+  item_ids: number[];
+};
+
+// API-11 で追加を取り消した結果。reopened_group を送ったときだけ、グループごと隠れたかも届く（D-293）
+export type UndoReuseResult = PackingListItem & { is_group_hidden?: boolean };
 
 // API-74 貼り付けた文からまとめて追加した結果（D-161）。groups は新しく作ったグループだけ、items は足した順
 export type PasteItemsResult = {

@@ -75,7 +75,7 @@ type Props = {
   onShowHistory?: (item: PackingListItem, backToMenu: () => void) => void;
   // D-166：「グループにする」を選んだとき。項目の名前で空のグループを作り、この項目は見出しに変わる
   onConvertToGroup: (item: PackingListItem) => void;
-  // D-250：「非表示にする」を選んだとき。行を一覧から外して下の「非表示」へ移すのはリストの側。渡さなければ出さない
+  // D-250：「隠す」を選んだとき。行を一覧から外して下の帯の「隠した項目・グループ」へ移すのはリストの側。渡さなければ出さない
   onHide?: (item: PackingListItem) => void;
   // 並べ替えの保存中は、続けて動かせないようにする
   sortDisabled: boolean;
@@ -343,16 +343,16 @@ export function ItemRow({
             },
           ]
         : []),
-      // D-250（利用者が案から選んだ）：左スワイプでは削除のすぐ前に置く。項目は消さず、一覧の下の「非表示」から戻せる
+      // D-250（利用者が案から選んだ）：左スワイプでは削除のすぐ前に置く。項目は消さず、下の帯の「隠した項目・グループ」から再表示できる
       ...(onHide
         ? [
             {
               key: "hide",
-              label: "非表示にする",
+              label: "隠す",
               icon: "eye-off",
               swipe: {
-                label: "非表示",
-                ariaLabel: `${shown.name}を非表示にする`,
+                label: "隠す",
+                ariaLabel: `${shown.name}を隠す`,
                 tone: "deep",
               },
               onSelect: () => onHide(item),

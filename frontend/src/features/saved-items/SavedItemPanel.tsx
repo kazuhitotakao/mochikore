@@ -34,9 +34,10 @@ import {
   purchaseIntervalLabel,
   RESTOCK_INITIAL,
 } from "@/features/lists/restock";
-import { isOnList } from "@/features/lists/shownContents";
 import {
   forgetReuse,
+  isReuseUndone,
+  reopenedGroupOf,
   UNDO_REUSE_REFUSED_MESSAGE,
   undoableReuse,
   undoReuseBody,
@@ -66,8 +67,10 @@ import type {
   Category,
   GroupingState,
   PackingListItem,
+  ReopenedGroup,
   SavedGroup,
   SavedItem,
+  UndoReuseResult,
 } from "@/types/api";
 
 // V-13：一括追加（API-34）の競合と、入力が正しくないときの文言
@@ -124,7 +127,7 @@ type Props = {
   // D-283：消そうとした履歴が、ほかの端末・メンバーの操作で変わっていた。親がリストを読み直す
   onHistoryOutOfDate: () => void;
   // D-289：「追加済み」の「取り消す」で、追加する前の状態へ戻した後の項目。親が一覧へ反映する
-  onReuseUndone: (item: PackingListItem) => void;
+  onReuseUndone: (item: UndoReuseResult, reopened?: ReopenedGroup) => void;
 };
 
 // 読み込んだ結果。どの読み込みの結果かを key で区別し、古い結果を表示しない
@@ -430,7 +433,7 @@ export function SavedItemPanel({
             saved_group_ids: selectedGroupIds,
             // D-270：「いつもの」で選んだ項目は、新しく作らずにチェックを外して戻す
             // D-280：選んだときに見ていた前回のチェックも送る（その後に買われていた項目は、Laravel が戻さない）
-            // D-285：非表示にした項目として選んだものは、非表示も解除する
+            // D-285・D-293：隠した項目として選んだものは、再表示もする
             ...(itemIds.length > 0 && {
               item_ids: itemIds,
               item_last_checked_ats: seenCheckedAts(usualSelections, itemIds),
@@ -473,7 +476,7 @@ export function SavedItemPanel({
   }
 
   // D-289（利用者が案から選んだ）：「追加済み」の行の「取り消す」。画面下の「元に戻す」（D-271）と同じく、チェックの履歴を
-  // 増やさずに追加する前の状態（チェック済み・非表示）へ戻す。保存できてから行を変え、できなかった理由はこのパネルの下に出す
+  // 増やさずに追加する前の状態（チェック済み・隠した状態）へ戻す。保存できてから行を変え、できなかった理由はこのパネルの下に出す
   async function handleUndoReuse(item: PackingListItem) {
     const reused = undoableReuse(item);
     if (!reused || undoingId !== null || adding) return;
@@ -482,15 +485,17 @@ export function SavedItemPanel({
     setAddError(null);
     try {
       await waitForItemSaves(listId);
-      const saved = await clientApi<PackingListItem>(`/items/${item.id}`, {
+      const reopened = reopenedGroupOf(item, reused);
+      const saved = await clientApi<UndoReuseResult>(`/items/${item.id}`, {
         method: "PATCH",
-        body: undoReuseBody(reused),
+        body: undoReuseBody(reused, reopened),
       });
       forgetReuse(item.id);
       focusAfterUndo.current = item.id;
-      onReuseUndone(saved);
-      // ほかのメンバーが先に変えていて、Laravel が戻さなかった（今日のリストに残っている）
-      if (isOnList(saved)) setAddError(UNDO_REUSE_REFUSED_MESSAGE);
+      onReuseUndone(saved, reopened);
+      if (!isReuseUndone(saved, reused)) {
+        setAddError(UNDO_REUSE_REFUSED_MESSAGE);
+      }
     } catch (failure) {
       if (redirectIfAuthError(failure)) return;
       if (failure instanceof ApiError && failure.status === 404) {
@@ -1035,8 +1040,8 @@ type UsualListProps = {
 // チェック済みの項目は行を押して選び、「追加」でチェックを外して戻す。今チェックが外れている項目は今日のリストに
 // あるので、「追加済み」として選べない形で出す（家族が先に戻したと分かるように）。
 // D-284：見分けのつかない同じ項目は1行にまとまって届く（usualShopping）。今日のリストに同じ項目があれば「追加済み」。
-// D-285（利用者の指示）：項目だけを非表示にしたものも並べ、名前の後ろに目に斜線の印を添える。選んで「追加」すると、
-// 非表示を解除して今日のリストへ戻す（チェック済みならチェックも外す）。
+// D-285（利用者の指示）：隠した項目（隠したグループの中の項目も、D-293）も並べ、名前の後ろに目に斜線の印を添える。選んで「追加」すると、
+// 再表示して今日のリストへ戻す（チェック済みならチェックも外す）。
 // D-278（利用者の指示）：その上に「買い足し候補」。そろそろ買う時期の項目を、前回と普段の間隔を添えて出す。自動では選ばない。
 // D-273（利用者が案から選んだ）：下に「最近買ったもの」。1回だけチェックした項目を、前回のチェックが新しい順に並べる。
 // D-287（利用者の指示）：買い物以外のリストでは、見出しを「そろそろやること」「最近チェックしたもの」にする（words）。
@@ -1205,7 +1210,7 @@ type UsualRowProps = {
 };
 
 // D-270：「いつもの」の1行。選ぶ印・名前（メモがあれば下に1行。見分けに要るときはグループ名も）と、右端に前回のチェック。
-// D-285：非表示にした項目は、名前の後ろに下の帯の「非表示」と同じ目に斜線の印を小さく出す（読み上げは「（非表示）」）。
+// D-285：隠した項目は、名前の後ろに下の帯の「隠した項目・グループ」と同じ目に斜線の印を小さく出す（読み上げは「（隠した項目）」）。
 // 前回の日付は SC-07 の行と同じく押すとチェックの履歴を開く（押せる範囲は44px四方、D-249）。選ぶ操作とは分ける。
 // D-289：このアプリを開いている間に「選んで追加」から追加した項目は、「追加済み」の横に「取り消す」を出す
 function UsualRow({

@@ -411,7 +411,7 @@ test("保存の前に選んだ項目は、端末の時刻ではなく保存で�
   assert.equal(savedCheckedAt(11, shown), shown);
 });
 
-test("戻した結果を、戻した項目と、買われていて・非表示にされていて戻さなかった項目に分ける（D-280・D-285）", () => {
+test("戻した結果を、戻した項目と、買われていて・隠されていて戻さなかった項目に分ける（D-280・D-285・D-293）", () => {
   const screen = [
     item(1, "牛乳", null, 2),
     item(2, "卵", null, 2),
@@ -429,13 +429,13 @@ test("戻した結果を、戻した項目と、買われていて・非表示�
     { ...screen[1], last_checked_at: "2026-12-25T03:00:00Z" },
     // 家族が先に戻していた（画面でも、もう外れている）
     { ...screen[2], is_checked: false },
-    // 非表示を解除して戻した（チェックは元から外れている）
+    // 再表示して戻した（チェックは元から外れている）
     { ...screen[4], is_hidden: false },
-    // 見た後に家族が非表示にしていたので、Laravel が何も変えずに返した
-    { ...screen[5], is_hidden: true },
+    // 見た後に家族がグループごと隠していたので、Laravel が何も変えずに返した（項目の is_hidden は false のまま）
+    screen[5],
     // 画面にはまだチェック済みと出ているが、家族が先に戻していた（Laravel は戻していない）
     { ...screen[6], is_checked: false },
-    // 非表示と分かって選んだ項目が、見た後に買われていた（非表示のまま、チェック済みで返した）
+    // 隠れていると分かって選んだ項目が、見た後に買われていた（隠れたまま、チェック済みで返した）
     { ...screen[7], last_checked_at: "2026-12-25T03:00:00Z" },
   ];
   const { returned, bought, hidden } = splitReturned(
@@ -454,6 +454,7 @@ test("戻した結果を、戻した項目と、買われていて・非表示�
       { id: 1, was_checked: true, was_hidden: false },
       { id: 5, was_checked: false, was_hidden: true },
     ],
+    [6],
   );
   assert.deepEqual(
     [returned, bought, hidden].map((rows) => rows.map((row) => row.name)),
@@ -462,7 +463,7 @@ test("戻した結果を、戻した項目と、買われていて・非表示�
   // 名前は、画面の行のもの（保存中の編集を含む）を返す
   assert.equal(returned[0], screen[0]);
   // 戻した項目の答えが届かなければ、戻した項目なしとして扱う
-  assert.deepEqual(splitReturned(screen, saved, []).returned, []);
+  assert.deepEqual(splitReturned(screen, saved, [], []).returned, []);
 });
 
 test("戻した結果の知らせは「追加しました」と書き、買われていた項目があるときに短い文で続ける（D-271・D-280・D-281）", () => {
@@ -502,27 +503,30 @@ test("戻した結果の知らせは「追加しました」と書き、買わ�
   assert.equal(reuseNotice(shopping, [], [milk], 3), "牛乳は購入済みです。");
 });
 
-test("ほかのメンバーが非表示にしていて戻さなかった項目は、最後に続けて知らせる（D-285）", () => {
+test("ほかのメンバーが隠していて戻さなかった項目は、最後に続けて知らせる（D-285）", () => {
   const milk = { name: "牛乳" };
   const egg = { name: "卵" };
   const rice = { name: "米" };
-  assert.equal(reuseNotice(shopping, [], [], 0, [milk]), "牛乳は非表示です。");
+  assert.equal(
+    reuseNotice(shopping, [], [], 0, [milk]),
+    "牛乳は隠されています。",
+  );
   assert.equal(
     reuseNotice(shopping, [], [], 0, [milk, egg]),
-    "2件は非表示です。",
+    "2件は隠されています。",
   );
   assert.equal(
     reuseNotice(shopping, [egg], [], 0, [milk]),
-    "「卵」を追加しました。牛乳は非表示です。",
+    "「卵」を追加しました。牛乳は隠されています。",
   );
   assert.equal(
     reuseNotice(shopping, [egg, rice], [milk], 0, [milk]),
-    "2件を追加しました。牛乳は購入済みです。牛乳は非表示です。",
+    "2件を追加しました。牛乳は購入済みです。牛乳は隠されています。",
   );
-  // 非表示の項目も選んでいたので、「すべて購入済み」とは書かない
+  // 隠された項目も選んでいたので、「すべて購入済み」とは書かない
   assert.equal(
     reuseNotice(shopping, [], [egg, rice], 0, [milk]),
-    "2件は購入済みです。牛乳は非表示です。",
+    "2件は購入済みです。牛乳は隠されています。",
   );
 });
 
@@ -555,7 +559,7 @@ test("買い物以外のリストでは、知らせに「購入」「商品」�
   );
   assert.equal(
     reuseNotice(general, [], [car], 0, [sheets]),
-    "車の洗車はチェック済みです。シーツの洗濯は非表示です。",
+    "車の洗車はチェック済みです。シーツの洗濯は隠されています。",
   );
   for (const text of [
     reuseNotice(general, [car], [sheets]),
@@ -567,14 +571,14 @@ test("買い物以外のリストでは、知らせに「購入」「商品」�
   }
 });
 
-// D-285：非表示にした項目の再利用
+// D-285：隠した項目の再利用
 const hiddenItem = (id, name, groupId, times, isChecked = true) => ({
   ...item(id, name, groupId, times, isChecked),
   is_hidden: true,
 });
 
-test("非表示のグループとその中の項目は除き、項目だけを非表示にしたものは残す（D-285）", async () => {
-  const { isOnList, reusableContents, shownContents } =
+test("隠したグループの中の項目は、項目を隠していなくても、隠れているものとして渡す（D-285・D-293）", async () => {
+  const { isOnList, reusableItems, shownContents } =
     await import("../src/features/lists/shownContents.ts");
   const groups = [
     group(1, "食品"),
@@ -587,15 +591,20 @@ test("非表示のグループとその中の項目は除き、項目だけを�
     item(4, "カイロ", 2, 2),
     hiddenItem(5, "日焼け止め", 2, 2),
   ];
-  const reusable = reusableContents(groups, items);
+  const reusable = reusableItems(groups, items);
   assert.deepEqual(
+    reusable.map((row) => [row.name, row.is_hidden]),
     [
-      reusable.groups.map((row) => row.name),
-      reusable.items.map((row) => row.name),
+      ["牛乳", false],
+      ["小麦粉", true],
+      ["片栗粉", true],
+      ["カイロ", true],
+      ["日焼け止め", true],
     ],
-    [["食品"], ["牛乳", "小麦粉", "片栗粉"]],
   );
-  // 一覧に見えている分（D-250）は今までどおり、項目だけの非表示も除く
+  // 画面が持つ項目そのものは変えない（グループを再表示したときに、個別に隠した印が残らないように）
+  assert.equal(items[3].is_hidden, false);
+  // 一覧に見えている分（D-250）は今までどおり、隠した項目も隠したグループの中も除く
   assert.deepEqual(
     shownContents(groups, items).items.map((row) => row.name),
     ["牛乳"],
@@ -612,14 +621,14 @@ test("非表示のグループとその中の項目は除き、項目だけを�
   );
 });
 
-test("非表示にした項目も、定番・「最近買ったもの」に出す。チェックが外れていても「追加済み」にしない（D-285）", () => {
+test("隠した項目も、定番・「最近買ったもの」に出す。チェックが外れていても「追加済み」にしない（D-285）", () => {
   const usual = usualShopping(
     [group(1, "食品")],
     [
       hiddenItem(1, "小麦粉", 1, 2),
       hiddenItem(2, "片栗粉", 1, 2, false),
       hiddenItem(3, "カード", null, 1, false),
-      // 一度もチェックしていない項目は、非表示でも出さない
+      // 一度もチェックしていない項目は、隠していても出さない
       hiddenItem(4, "新しい品", null, 0, false),
       item(5, "牛乳", 1, 2, false),
     ],
@@ -636,7 +645,7 @@ test("非表示にした項目も、定番・「最近買ったもの」に出�
   assert.deepEqual([...usual.addedIds], [5]);
 });
 
-test("見えている項目と非表示にした項目が同じなら、見えている項目を出す（D-285）", () => {
+test("見えている項目と隠した項目が同じなら、見えている項目を出す（D-285）", () => {
   const shown = named(1, "牛乳", "1リットル", null, before);
   const hidden = named(2, "牛乳", "1リットル", null, day, { is_hidden: true });
   const rows = (...items) => {
@@ -646,18 +655,18 @@ test("見えている項目と非表示にした項目が同じなら、見え�
       usual.addedIds.has(row.id),
     ]);
   };
-  // 非表示のほうが新しくても、見えているほうを出す（選んで、非表示にした項目を戻さない）
+  // 隠したほうが新しくても、見えているほうを出す（選んで、隠した項目を戻さない）
   assert.deepEqual(rows(shown, hidden), [[1, false]]);
   assert.deepEqual(rows(hidden, shown), [[1, false]]);
   // 見えているほうが今日のリストにあれば「追加済み」
   assert.deepEqual(rows({ ...shown, is_checked: false }, hidden), [[1, true]]);
-  // 非表示のほうだけチェックが外れていても、今日のリストにはないので「追加済み」にしない
+  // 隠したほうだけチェックが外れていても、今日のリストにはないので「追加済み」にしない
   assert.deepEqual(rows(shown, { ...hidden, is_checked: false }), [[1, false]]);
-  // どちらも非表示なら、最後にチェックしたほう
+  // どちらも隠れているなら、最後にチェックしたほう
   assert.deepEqual(rows({ ...shown, is_hidden: true }, hidden), [[2, false]]);
 });
 
-test("選んだ後に、非表示にされた・非表示から戻された項目は、選んだままにしない（D-285）", async () => {
+test("選んだ後に、隠された・再表示された項目は、選んだままにしない（D-285）", async () => {
   const { hiddenSelections, selectedUsualIds } =
     await import("../src/features/saved-items/usualShopping.ts");
   const milk = item(1, "牛乳", null, 2);
@@ -670,7 +679,7 @@ test("選んだ後に、非表示にされた・非表示から戻された項�
     selectedUsualIds(usualShopping([], items, "2026-12-18"), selections);
 
   assert.deepEqual(selected(milk, flour), [2, 1]);
-  // 選んだ後に、ほかのメンバーが牛乳を非表示にした（気づかずに戻さない）
+  // 選んだ後に、ほかのメンバーが牛乳を隠した（気づかずに戻さない）
   assert.deepEqual(selected({ ...milk, is_hidden: true }, flour), [2]);
   // 選んだ後に、ほかのメンバーが小麦粉を表示に戻した（今日のリストにあるので「追加済み」）
   assert.deepEqual(selected(milk, { ...flour, is_hidden: false }), [1]);
@@ -679,7 +688,7 @@ test("選んだ後に、非表示にされた・非表示から戻された項�
     selected(milk, { ...flour, is_hidden: false, is_checked: true }),
     [1],
   );
-  // 非表示として選んだ項目だけを、非表示の解除として送る（送るIDの順）
+  // 隠した項目として選んだものだけを、再表示する項目として送る（送るIDの順）
   assert.deepEqual(hiddenSelections(selections, [1, 2]), [2]);
   assert.deepEqual(hiddenSelections(selections, [1]), []);
 });
@@ -717,4 +726,103 @@ test("保存できなかったチェックの項目は、戻す対象から除�
   rememberSavedCheck(21, again, "2026-12-26T03:01:01.000000Z");
   assert.equal(isFailedCheck(21, again), false);
   assert.equal(isFailedCheck(21, shown), false);
+});
+
+// D-293：隠したグループの中の項目の再利用
+const { reusableItems } =
+  await import("../src/features/lists/shownContents.ts");
+
+test("隠したグループの中の項目は「いつもの」「最近買ったもの」に出し、買い足し候補には出さない（D-293）", () => {
+  const today = "2026-12-25";
+  const babyGroup = { ...group(2, "赤ちゃん用品"), is_hidden: true };
+  const groups = [group(1, "食品"), babyGroup];
+  const due = { purchase_interval_days: 7 };
+  const items = [
+    // 項目だけを隠したものは、今までどおり買い足し候補に出す（D-285）
+    { ...hiddenItem(1, "小麦粉", 1, 2), ...due },
+    { ...item(2, "おむつ", 2, 2), ...due },
+    { ...item(3, "おしりふき", 2, 2, false), ...due },
+    item(4, "哺乳瓶", 2, 1),
+    item(5, "粉ミルク", 2, 0, false),
+  ];
+  const usual = usualShopping(groups, reusableItems(groups, items), today);
+  assert.deepEqual(
+    usual.restock.map((row) => row.name),
+    ["小麦粉"],
+  );
+  assert.deepEqual(
+    usual.sections.map((section) => [
+      section.name,
+      section.items.map((row) => [row.name, row.is_hidden]),
+    ]),
+    [
+      [
+        "赤ちゃん用品",
+        [
+          ["おむつ", true],
+          ["おしりふき", true],
+        ],
+      ],
+    ],
+  );
+  assert.deepEqual(
+    usual.recent.map((row) => row.name),
+    ["哺乳瓶"],
+  );
+  // チェックが外れていても、隠れているので「追加済み」にしない
+  assert.equal(usual.addedIds.size, 0);
+});
+
+test("グループを再表示し、選んでいない項目だけを個別に隠す。取り消すと元の形に戻る（D-293）", async () => {
+  const {
+    shownContents,
+    withGroupHiddenAgain,
+    withGroupsReopened,
+    withOthersHidden,
+    withOthersShown,
+  } = await import("../src/features/lists/shownContents.ts");
+  const groups = [
+    group(1, "食品"),
+    { ...group(2, "赤ちゃん用品"), is_hidden: true, is_checked: true },
+  ];
+  const items = [
+    item(1, "米", 1, 1),
+    item(2, "おむつ", 2, 2),
+    item(3, "おしりふき", 2, 2),
+    // もともと個別にも隠していた項目（item_ids には入らない）
+    hiddenItem(4, "粉ミルク", 2, 2),
+  ];
+  const reopened = { id: 2, was_checked: true, item_ids: [2, 3] };
+  const afterGroups = withGroupsReopened(groups, [reopened]);
+  const afterItems = withOthersHidden(items, [reopened], [2]);
+  const names = (contents) => [
+    contents.groups.map((row) => row.name),
+    contents.items.map((row) => row.name),
+  ];
+  assert.deepEqual(names(shownContents(afterGroups, afterItems)), [
+    ["食品", "赤ちゃん用品"],
+    ["米", "おむつ"],
+  ]);
+  assert.equal(afterGroups[1].is_checked, false);
+
+  // 取り消し：おむつを隠した後、Laravel がグループごと隠したら、個別の印を外す
+  const undone = afterItems.map((row) =>
+    row.id === 2 ? { ...row, is_hidden: true } : row,
+  );
+  assert.deepEqual(withGroupHiddenAgain(afterGroups, reopened), groups);
+  assert.deepEqual(withOthersShown(undone, reopened), items);
+
+  // 保存が終わるまでは、見える項目がなくなったグループの見出しだけを先に隠す
+  assert.deepEqual(names(shownContents(afterGroups, undone)), [
+    ["食品", "赤ちゃん用品"],
+    ["米"],
+  ]);
+  assert.deepEqual(names(shownContents(afterGroups, undone, [2])), [
+    ["食品"],
+    ["米"],
+  ]);
+  assert.deepEqual(names(shownContents(afterGroups, afterItems, [2])), [
+    ["食品", "赤ちゃん用品"],
+    ["米", "おむつ"],
+  ]);
 });

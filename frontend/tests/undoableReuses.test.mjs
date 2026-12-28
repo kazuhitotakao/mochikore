@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./resolveSource.mjs";
 
-const { forgetReuse, rememberReuses, undoableReuse, undoReuseBody } =
-  await import("../src/features/lists/undoableReuses.ts");
+const {
+  forgetReopenedGroup,
+  forgetReuse,
+  isReuseUndone,
+  rememberReuses,
+  reopenedGroupOf,
+  undoableReuse,
+  undoReuseBody,
+} = await import("../src/features/lists/undoableReuses.ts");
 
 const FIVE_DAYS_AGO = "2026-12-23T01:00:00.000000Z";
 const NOW = "2026-12-28T01:00:00.000000Z";
@@ -29,7 +36,7 @@ test("追加したままの項目だけ取り消せる", () => {
   assert.equal(undoableReuse(added(3)), null);
 });
 
-test("追加した後にチェックした・非表示にした項目は取り消せない", () => {
+test("追加した後にチェックした・隠した項目は取り消せない", () => {
   rememberReuses([added(11)], [wasChecked(11)]);
 
   assert.equal(undoableReuse(added(11, { is_checked: true })), null);
@@ -50,7 +57,7 @@ test("一度戻した項目は、もう一度追加するまで取り消せな�
   assert.deepEqual(undoableReuse(added(21)), hidden);
 });
 
-test("追加する前の状態（チェック・非表示）だけを送る", () => {
+test("追加する前の状態（チェック・隠した状態）だけを送る", () => {
   assert.deepEqual(undoReuseBody(wasChecked(1)), {
     is_checked: true,
     undo_reuse: true,
@@ -63,4 +70,68 @@ test("追加する前の状態（チェック・非表示）だけを送る", ()
     undoReuseBody({ id: 1, was_checked: false, was_hidden: true }),
     { is_hidden: true, undo_reuse: true },
   );
+});
+
+// D-293：隠したグループの中から追加した項目
+const baby = { id: 7, was_checked: false, item_ids: [31, 32] };
+const wasHidden = (id) => ({ id, was_checked: false, was_hidden: true });
+
+test("再表示したグループの前の状態は、そのグループの隠していた項目の取り消しにだけ添える（D-293）", () => {
+  rememberReuses([added(31, { group_id: 7 })], [wasHidden(31)], [baby]);
+  // 続けて追加した別の項目。グループはもう表示しているので、再表示したグループは届かない
+  rememberReuses([added(33, { group_id: 7 })], [wasHidden(33)], []);
+
+  assert.equal(
+    reopenedGroupOf(added(31, { group_id: 7 }), wasHidden(31)),
+    baby,
+  );
+  assert.equal(
+    reopenedGroupOf(added(33, { group_id: 7 }), wasHidden(33)),
+    baby,
+  );
+  // 見えていた項目・ほかのグループ・グループの外
+  for (const [groupId, reused] of [
+    [7, wasChecked(31)],
+    [8, wasHidden(31)],
+    [null, wasHidden(31)],
+  ]) {
+    assert.equal(
+      reopenedGroupOf(added(31, { group_id: groupId }), reused),
+      undefined,
+    );
+  }
+  // 手で隠した・再表示した後は、古い状態へ戻さない
+  forgetReopenedGroup(7);
+  assert.equal(
+    reopenedGroupOf(added(31, { group_id: 7 }), wasHidden(31)),
+    undefined,
+  );
+});
+
+test("再表示したグループは、隠した状態へ戻すときだけ送る（D-293）", () => {
+  assert.deepEqual(undoReuseBody(wasHidden(31), baby), {
+    is_hidden: true,
+    undo_reuse: true,
+    reopened_group: baby,
+  });
+  assert.deepEqual(undoReuseBody(wasChecked(31), baby), {
+    is_checked: true,
+    undo_reuse: true,
+  });
+});
+
+test("取り消せたかは、チェックと隠れ方の両方で見る。グループごと隠れたときは、項目の is_hidden が false でもよい（D-293）", () => {
+  const both = { was_checked: true, was_hidden: true };
+  const undone = (saved, reused) => isReuseUndone(added(1, saved), reused);
+  assert.equal(undone({ is_checked: true }, wasChecked(1)), true);
+  assert.equal(undone({}, wasChecked(1)), false);
+  assert.equal(undone({ is_checked: true, is_hidden: true }, both), true);
+  assert.equal(undone({ is_checked: true, is_group_hidden: true }, both), true);
+  // ほかのメンバーが先に買った・グループを隠した・変えた
+  assert.equal(
+    undone({ is_checked: true, is_group_hidden: false }, both),
+    false,
+  );
+  assert.equal(undone({ is_group_hidden: true }, both), false);
+  assert.equal(undone({}, wasHidden(1)), false);
 });
