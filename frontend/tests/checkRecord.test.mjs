@@ -20,8 +20,10 @@ test("1分を過ぎた付け直しと、外した覚えのない項目は、新�
 test("前のチェックから1分を過ぎて外したら、外した時刻を覚える", () => {
   assert.equal(opensRecheckWindow("2026-12-16T03:00:00Z", now), true);
   assert.equal(opensRecheckWindow("2026-12-19T02:58:59Z", now), true);
-  // チェックの記録がない項目
-  assert.equal(opensRecheckWindow(null, now), true);
+});
+
+test("チェックの記録がない項目は残す記録がないので、覚えない（D-288）", () => {
+  assert.equal(opensRecheckWindow(null, now), false);
 });
 
 test("付けてから1分以内に外したのは付け間違いの取り消しなので、覚えない（D-122）", () => {

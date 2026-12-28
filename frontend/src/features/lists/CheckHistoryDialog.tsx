@@ -10,13 +10,6 @@ import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { ItemCheck, PackingListItem } from "@/types/api";
-import {
-  NEWER_CHECK_MESSAGE,
-  checkHistoryAction,
-  checkHistoryConfirm,
-  keptNewerCheck,
-  type CheckHistoryAction,
-} from "./checkHistoryAction";
 import { waitForItemSaves } from "./itemSaveQueue";
 import { checkHistoryDateLabel } from "./lastChecked";
 import { PreviewError, PreviewLoading } from "./ListPreviewDialog";
@@ -37,23 +30,20 @@ type Props = {
   itemName: string;
   // D-278：普段の購入間隔（日数）。くり返し使うリスト（D-286）で計算できた項目だけ。なければ何も出さない
   intervalDays?: number | null;
-  // D-283：項目が今チェック済みか。いちばん新しい履歴の操作を「チェックを取り消す」にするかを決める
-  isChecked: boolean;
-  // D-283：履歴を消した後の項目（チェック・前回の日時・普段の購入間隔）。親が一覧へ反映する
+  // D-283：履歴を消した後の項目（前回の日時・普段の購入間隔）。親が一覧へ反映する
   onChanged: (item: PackingListItem) => void;
-  // D-283：消そうとした履歴・チェックの状態が、ほかの端末・メンバーの操作で変わっていた。親がリストを読み直す
+  // D-283：消そうとした履歴・メンバーが、ほかの端末・メンバーの操作で変わっていた。親がリストを読み直す
   onOutOfDate: () => void;
   onClose: () => void;
 };
 
-// 確かめている操作。消す履歴は番号で決める（日時・順番では決めない）
-type Target = { check: ItemCheck & { id: number }; action: CheckHistoryAction };
+// 確かめている履歴。消す履歴は番号で決める（日時・順番では決めない）
+type Target = ItemCheck & { id: number };
 
 /**
  * SC-07-28・D-249（利用者が案から選んだ）・D-264：項目のチェックの履歴。新しい順に10件まで、日付と曜日だけを出す。
  * 共同編集のリストでは、チェックした人の表示名も出す（D-130）。くり返し使うリスト（D-286）では、普段の間隔も出す（D-278）。
- * D-283（利用者の指示）：行の右端の「…」から、1件ずつ直せる。いちばん新しい履歴で項目がチェック済みなら
- * 「チェックを取り消す」（履歴を消してチェックも外す）、それ以外は「履歴を削除」（チェックは変えない）。
+ * D-283（利用者の指示）：行の右端の「…」の「履歴を削除」から、1件ずつ消せる。どの履歴を消しても、項目のチェックは変えない（D-288）。
  * 消せない履歴（共同編集のほかのメンバーのチェック）には「…」を出さない。
  * Esc・外枠・「閉じる」で閉じる（02_画面配置 共通5）。開いたときだけ置き、閉じたら親が外す
  */
@@ -62,7 +52,6 @@ export function CheckHistoryDialog({
   itemId,
   itemName,
   intervalDays = null,
-  isChecked,
   onChanged,
   onOutOfDate,
   onClose,
@@ -77,7 +66,7 @@ export function CheckHistoryDialog({
   const [target, setTarget] = useState<Target | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  // 読み直した後に、一覧の上に出す知らせ（先に消されていた・状態が変わっていた・後からのチェックが残った）
+  // 読み直した後に、一覧の上に出す知らせ（先に消されていた・消せなくなっていた）
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
   const list = useRef<HTMLOListElement>(null);
@@ -174,40 +163,28 @@ export function CheckHistoryDialog({
   // D-283：保存できてから一覧を変える（通信に失敗したのに、画面だけ消えたままにしない）
   async function handleDelete() {
     if (!target || deleting) return;
-    const { check, action } = target;
     setDeleting(true);
     setDeleteError(null);
     try {
       await waitForItemSaves(listId);
       const saved = await clientApi<PackingListItem>(
-        `/items/${itemId}/check-history/${check.id}`,
-        // チェックも外すのは、「チェックを取り消す」と確かめたときだけ
-        { method: "DELETE", body: { uncheck: action === "cancel" } },
+        `/items/${itemId}/check-history/${target.id}`,
+        { method: "DELETE" },
       );
       if (!mounted.current) return;
       focusAfterDelete.current =
-        checks?.findIndex((row) => row.id === check.id) ?? null;
+        checks?.findIndex((row) => row.id === target.id) ?? null;
       setChecks(
-        (current) => current?.filter((row) => row.id !== check.id) ?? null,
+        (current) => current?.filter((row) => row.id !== target.id) ?? null,
       );
-      // 古い画面から取り消したとき：後からのチェックが残る。知らせて、そのチェックが見えるよう履歴を読み直す
-      const kept = keptNewerCheck(action, saved.is_checked);
-      setNotice(kept ? NEWER_CHECK_MESSAGE : null);
+      setNotice(null);
       setTarget(null);
       onChanged(saved);
-      if (kept) {
-        try {
-          const latest = await fetchChecks();
-          if (mounted.current) setChecks(latest);
-        } catch (reloadFailure) {
-          showLoadFailure(reloadFailure);
-        }
-      }
     } catch (failure) {
       if (!mounted.current || redirectIfAuthError(failure)) return;
       const status = failure instanceof ApiError ? failure.status : null;
       if (status === 404 || status === 422) {
-        // 先に消されていた（404）・チェックの状態やメンバーが変わっていた（422）。
+        // 先に消されていた（404）・付けた人が今のメンバーになっていた（422）。
         // 確認を閉じ、履歴とリストを読み直して、今の状態から選び直してもらう
         setTarget(null);
         setNotice(
@@ -241,12 +218,6 @@ export function CheckHistoryDialog({
   // 「…」のない行も、名前の右端を「…」のある行とそろえる
   const anyMenu =
     checks?.some((check) => check.id !== null && check.can_delete) ?? false;
-  const confirm = target
-    ? checkHistoryConfirm(
-        target.action,
-        checkHistoryDateLabel(target.check.checked_at),
-      )
-    : null;
 
   return (
     <dialog
@@ -293,16 +264,12 @@ export function CheckHistoryDialog({
         ) : checks === null ? (
           <PreviewLoading />
         ) : checks.length === 0 ? (
-          <p className="pt-2 text-muted">まだチェックしていません。</p>
+          <p className="pt-2 text-muted">履歴はありません。</p>
         ) : (
           <ol ref={list} className="flex flex-col">
             {checks.map((check, index) => {
               const { id } = check;
               const dateLabel = checkHistoryDateLabel(check.checked_at);
-              const action =
-                id !== null && check.can_delete
-                  ? checkHistoryAction(index, isChecked)
-                  : null;
               return (
                 <li
                   key={id ?? `${check.checked_at}-${index}`}
@@ -328,7 +295,7 @@ export function CheckHistoryDialog({
                       </span>
                     </span>
                   )}
-                  {id !== null && action ? (
+                  {id !== null && check.can_delete ? (
                     <RowMenu
                       label={`${dateLabel}の操作`}
                       open={menuId === id}
@@ -337,17 +304,14 @@ export function CheckHistoryDialog({
                       className={`-mr-2 shrink-0 ${check.checked_by ? "" : "ml-auto"}`}
                       items={[
                         {
-                          key: action,
-                          label:
-                            action === "cancel"
-                              ? "チェックを取り消す"
-                              : "履歴を削除",
-                          icon: action === "cancel" ? "undo" : "trash",
+                          key: "delete",
+                          label: "履歴を削除",
+                          icon: "trash",
                           danger: true,
                           onSelect: () => {
                             setMenuId(null);
                             setDeleteError(null);
-                            setTarget({ check: { ...check, id }, action });
+                            setTarget({ ...check, id });
                           },
                         },
                       ]}
@@ -379,11 +343,18 @@ export function CheckHistoryDialog({
       </div>
 
       <ConfirmDialog
-        open={confirm !== null}
-        title={confirm?.title ?? ""}
-        message={confirm?.message ?? ""}
-        caution={confirm?.caution}
-        confirmLabel={confirm?.confirmLabel ?? ""}
+        open={target !== null}
+        title="履歴の削除"
+        message={
+          target
+            ? [
+                `${checkHistoryDateLabel(target.checked_at)}の履歴を削除しますか？`,
+                "項目とチェックは変わりません。",
+              ]
+            : ""
+        }
+        caution="※ 削除すると元に戻せません。"
+        confirmLabel="削除する"
         cancelLabel="キャンセル"
         busy={deleting}
         destructive
@@ -391,7 +362,7 @@ export function CheckHistoryDialog({
         onConfirm={() => void handleDelete()}
         // D-189（利用者の指示）：「キャンセル」（Esc・外枠も同じ）では、その行の「…」を開き直す
         onCancel={() => {
-          if (target) setMenuId(target.check.id);
+          if (target) setMenuId(target.id);
           setTarget(null);
           setDeleteError(null);
         }}

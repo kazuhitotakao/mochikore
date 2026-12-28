@@ -999,7 +999,8 @@ export function ListDetail({
 
   // D-283（利用者の指示）：チェックの履歴を消した後の項目（API-97）を、一覧へ反映する。
   // 「選んで追加」の「追加済み」の行から追加を取り消した後の項目（D-289、API-11）も同じ。
-  // チェックを取り消したときは行が未チェックへ戻るので、隠れるのを待っている・下へ動くのを待っている分はやめる。
+  // 消してもチェックは変わらない（D-288）。ほかのメンバーが先に外していたら行が未チェックへ戻るので、
+  // 隠れるのを待っている・下へ動くのを待っている分はやめる。
   // 前回の日時・1つ前・普段の購入間隔が変わり、「いつもの」「最近買ったもの」「買い足し候補」・追加欄の候補も、この値から出し直される
   function applyHistoryChange(saved: PackingListItem) {
     if (!saved.is_checked) {
@@ -3410,10 +3411,6 @@ export function ListDetail({
                   ? allItems.find((item) => item.id === historyItem.id)
                       ?.purchase_interval_days
                   : null
-              }
-              isChecked={
-                allItems.find((item) => item.id === historyItem.id)
-                  ?.is_checked ?? historyItem.is_checked
               }
               onChanged={applyHistoryChange}
               onOutOfDate={() => syncNow()}
