@@ -24,14 +24,15 @@ class GroupingService
     public function __construct(
         private ItemAdditionLimiter $additionLimiter,
         private PackingListItemService $itemService,
+        private UngroupedPlacementService $placements,
     ) {}
 
     /**
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups  配列の順が見出しの順
-     * @param  list<array{item_id: int, group_key: string|null}>  $assignments
+     * @param  list<array{item_id: int, group_key: string|null, above_group_key?: string|null}>  $assignments
      * @param  list<int|string>|null  $itemOrder  D-180：全有効持ち物の新しい順。null（省略）なら順番を変えない。
      *                                            D-183：新しい項目は new_items の key で入れる
-     * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems  D-183：グループ整理で足した項目
+     * @param  list<array{key: string, name: string, group_key: string|null, above_group_key?: string|null}>  $newItems  D-183：グループ整理で足した項目
      * @param  list<int>  $deletedItemIds  D-186：グループ整理で消した項目（assignments・itemOrder には入れない）
      * @return array<string, int> groups の key と、保存後のグループIDの対応（group_key_map）
      */
@@ -51,9 +52,9 @@ class GroupingService
 
     /**
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups
-     * @param  list<array{item_id: int, group_key: string|null}>  $assignments
+     * @param  list<array{item_id: int, group_key: string|null, above_group_key?: string|null}>  $assignments
      * @param  list<int|string>|null  $itemOrder
-     * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems
+     * @param  list<array{key: string, name: string, group_key: string|null, above_group_key?: string|null}>  $newItems
      * @param  list<int>  $deletedItemIds
      * @return array<string, int>
      */
@@ -70,7 +71,9 @@ class GroupingService
 
             $currentGroups = $locked->groups()->orderBy('sort_order')->orderBy('id')->get();
             // 表示順（全体の sort_order ASC、id ASC）で読み、順番が変わったかを比べる
-            $currentItems = $locked->items()->orderBy('sort_order')->orderBy('id')->pluck('group_id', 'id');
+            $current = $locked->items()->orderBy('sort_order')->orderBy('id')->get(['id', 'group_id', 'above_group_id']);
+            $currentItems = $current->pluck('group_id', 'id');
+            $currentPlaces = $current->pluck('above_group_id', 'id');
             $this->ensureComplete($groups, $assignments, $itemOrder, $newItems, $deletedItemIds, $currentGroups->pluck('id')->all(), $currentItems->keys()->all());
             // D-248・D-264：旧画面が送る repeat も normal で保存する（繰り返し利用の設定はもう使わないので、項目も変えない）
             $groups = array_map(fn (array $group) => [...$group, 'check_mode' => GroupCheckMode::Normal->value], $groups);
@@ -89,7 +92,7 @@ class GroupingService
             }
 
             // 28-05：何も変わっていない保存では、revision も更新日時も変えない
-            if (! $reordered && $deletedItemIds === [] && $this->isUnchanged($groups, $assignments, $currentGroups, $currentItems->all(), $keyToId)) {
+            if (! $reordered && $deletedItemIds === [] && $this->isUnchanged($groups, $assignments, $currentGroups, $currentItems->all(), $currentPlaces->all(), $keyToId)) {
                 return $keyToId;
             }
 
@@ -98,6 +101,10 @@ class GroupingService
             if ($deletedItemIds !== []) {
                 $locked->items()->whereKey($deletedItemIds)->delete();
             }
+
+            // D-295：消すグループの上に置いた項目は、今の順で次に残るグループの上へ付け替える（送られた置き場所は、この後で優先する）
+            $removedIds = array_values(array_diff($currentGroups->modelKeys(), array_filter(array_column($groups, 'id'))));
+            $this->placements->releaseGroups($locked, $removedIds);
 
             $byId = $currentGroups->keyBy('id');
             foreach ($groups as $index => $group) {
@@ -109,7 +116,8 @@ class GroupingService
                 }
             }
 
-            // 所属が変わる持ち物だけを、移る先ごとにまとめて更新する（group_id だけを変える）
+            // 所属が変わる持ち物だけを、移る先ごとにまとめて更新する（group_id と、未分類の置き場所だけを変える。
+            // D-295：グループから未分類へ移した項目は、置き場所が送られなければいちばん下）
             $moves = [];
             foreach ($assignments as $assignment) {
                 $target = $assignment['group_key'] === null ? null : $keyToId[$assignment['group_key']];
@@ -118,16 +126,30 @@ class GroupingService
                 }
             }
             foreach ($moves as $target => $itemIds) {
-                $locked->items()->whereKey($itemIds)->update(['group_id' => $target === 0 ? null : $target]);
+                $locked->items()->whereKey($itemIds)->update(['group_id' => $target === 0 ? null : $target, 'above_group_id' => null]);
                 if ($target !== 0) {
                     // D-106：空グループに持ち物が入ったら、保存していた印を外す。
                     $locked->groups()->whereKey($target)->update(['is_checked' => false]);
                 }
             }
 
+            // D-295：未分類の置き場所。送られた項目で、今と違うものだけを変える（省略したら今のまま）
+            $places = [];
+            foreach ($assignments as $assignment) {
+                if (! array_key_exists('above_group_key', $assignment)) {
+                    continue;
+                }
+                $above = $assignment['above_group_key'] === null ? null : $keyToId[$assignment['above_group_key']];
+                if ($currentPlaces[$assignment['item_id']] !== $above) {
+                    $places[$above ?? 0][] = $assignment['item_id'];
+                }
+            }
+            foreach ($places as $above => $itemIds) {
+                $locked->items()->whereKey($itemIds)->update(['above_group_id' => $above === 0 ? null : $above]);
+            }
+
             // D-61：送られなかった既存グループは削除する。中の持ち物は、削除済みも含めて
             // DB（ON DELETE SET NULL）が未分類にする。所属を先に移してから消すので、ほかのグループへ移した項目は残る
-            $removedIds = array_values(array_diff($currentGroups->modelKeys(), array_filter(array_column($groups, 'id'))));
             if ($removedIds !== []) {
                 $locked->groups()->whereKey($removedIds)->delete();
             }
@@ -140,6 +162,7 @@ class GroupingService
             if ($reordered) {
                 $this->itemService->writeOrder($locked, $itemOrder);
             }
+            $this->placements->arrange($locked);
 
             // D-24・D-59：実際に変わったときだけ revision を1増やし、一覧の上に戻す（increment は updated_at も更新する）
             $locked->increment('grouping_revision');
@@ -153,7 +176,7 @@ class GroupingService
      * 作るときの番号は item_ids の中の位置にしておき、その番号で作った項目のIDを読み戻して、
      * item_ids の key を作った項目のIDに置き換えた順番を返す（親リストをロックしているので、ほかの追加は混ざらない）。
      *
-     * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems
+     * @param  list<array{key: string, name: string, group_key: string|null, above_group_key?: string|null}>  $newItems
      * @param  list<int|string>  $itemOrder
      * @param  array<string, int>  $keyToId  グループの key → 保存後のグループID
      * @param  list<int>  $currentItemIds  作る前からある削除していない持ち物
@@ -172,6 +195,7 @@ class GroupingService
         $rows = array_map(fn (array $item) => [
             'packing_list_id' => $locked->id,
             'group_id' => $item['group_key'] === null ? null : $keyToId[$item['group_key']],
+            'above_group_id' => ($item['above_group_key'] ?? null) === null ? null : $keyToId[$item['above_group_key']],
             'name' => $item['name'],
             'sort_order' => $positions[$item['key']],
             'is_checked' => false,
@@ -206,9 +230,9 @@ class GroupingService
      * D-186：消す項目は、このリストの削除していない項目だけ。所属・項目の順番は、消す項目を除いた残りを1件ずつ含むこと。
      *
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups
-     * @param  list<array{item_id: int, group_key: string|null}>  $assignments
+     * @param  list<array{item_id: int, group_key: string|null, above_group_key?: string|null}>  $assignments
      * @param  list<int|string>|null  $itemOrder
-     * @param  list<array{key: string, name: string, group_key: string|null}>  $newItems
+     * @param  list<array{key: string, name: string, group_key: string|null, above_group_key?: string|null}>  $newItems
      * @param  list<int>  $deletedItemIds
      * @param  list<int>  $currentGroupIds
      * @param  list<int>  $activeItemIds
@@ -219,6 +243,15 @@ class GroupingService
         foreach ($groups as $index => $group) {
             if ($group['id'] !== null && ! in_array($group['id'], $currentGroupIds, true)) {
                 $errors["groups.{$index}.id"] = [__('validation.grouping.reload')];
+            }
+        }
+
+        // D-295：グループの中に入れる項目に、未分類の置き場所は付けられない
+        foreach (['assignments' => $assignments, 'new_items' => $newItems] as $field => $entries) {
+            foreach ($entries as $entry) {
+                if ($entry['group_key'] !== null && ($entry['above_group_key'] ?? null) !== null) {
+                    $errors[$field] = [__('validation.grouping.reload')];
+                }
             }
         }
 
@@ -254,12 +287,13 @@ class GroupingService
 
     /**
      * @param  list<array{key: string, id: int|null, name: string, check_mode: string}>  $groups
-     * @param  list<array{item_id: int, group_key: string|null}>  $assignments
+     * @param  list<array{item_id: int, group_key: string|null, above_group_key?: string|null}>  $assignments
      * @param  Collection<int, PackingListGroup>  $currentGroups  表示順
      * @param  array<int, int|null>  $currentItems  持ち物ID → 今の group_id
+     * @param  array<int, int|null>  $currentPlaces  持ち物ID → 今の above_group_id（D-295）
      * @param  array<string, int|null>  $keyToId
      */
-    private function isUnchanged(array $groups, array $assignments, $currentGroups, array $currentItems, array $keyToId): bool
+    private function isUnchanged(array $groups, array $assignments, $currentGroups, array $currentItems, array $currentPlaces, array $keyToId): bool
     {
         if (count($groups) !== $currentGroups->count()) {
             return false;
@@ -278,6 +312,12 @@ class GroupingService
             if ($currentItems[$assignment['item_id']] !== $target) {
                 return false;
             }
+            if (array_key_exists('above_group_key', $assignment)) {
+                $above = $assignment['above_group_key'] === null ? null : $keyToId[$assignment['above_group_key']];
+                if ($currentPlaces[$assignment['item_id']] !== $above) {
+                    return false;
+                }
+            }
         }
 
         return true;
@@ -285,13 +325,16 @@ class GroupingService
 
     /**
      * API-36 グループの順番を保存する（F-24、D-98）。SC-07 で見出しを動かしたとき、
-     * 送られた順に sort_order を0から振り直す。持ち物の所属・順番・チェックは変えない。
+     * 送られた順に sort_order を0から振り直す。持ち物の所属・チェックは変えない。
+     * D-295：見出しが未分類の項目を越えたときは、置き場所の変わった項目を placements で受け取る。
+     * 省略した項目は、今のグループのすぐ上のまま（グループと一緒に動く）。
      *
      * @param  list<int>  $groupIds  同じリストの全グループのID（新しい順）
+     * @param  list<array{item_id: int, above_group_id: int|null}>  $placements
      */
-    public function reorderGroups(PackingList $list, array $groupIds): void
+    public function reorderGroups(PackingList $list, array $groupIds, array $placements = []): void
     {
-        DB::transaction(function () use ($list, $groupIds) {
+        DB::transaction(function () use ($list, $groupIds, $placements) {
             $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
 
             // V-18：ロックした後で、同じリストの全グループを1回ずつ含むか確かめる。違えば何も変えない
@@ -302,11 +345,25 @@ class GroupingService
                     'group_ids' => [__('validation.custom.group_ids.list')],
                 ]);
             }
+            // D-295：同じリストの未分類の項目と、同じリストのグループだけ。違えば全体を拒否する
+            $itemIds = array_column($placements, 'item_id');
+            $aboveIds = array_filter(array_column($placements, 'above_group_id'));
+            if (array_diff($aboveIds, $groupIds) !== []
+                || $locked->items()->whereNull('group_id')->whereKey($itemIds)->count() !== count($itemIds)) {
+                throw ValidationException::withMessages([
+                    'placements' => [__('validation.custom.group_ids.list')],
+                ]);
+            }
 
             // グループは1リスト20件までなので、1件ずつ更新する
             foreach ($groupIds as $index => $groupId) {
                 $locked->groups()->whereKey($groupId)->update(['sort_order' => $index]);
             }
+            foreach (collect($placements)->groupBy(fn (array $placement) => $placement['above_group_id'] ?? 0) as $aboveId => $placed) {
+                $locked->items()->whereKey($placed->pluck('item_id')->all())
+                    ->update(['above_group_id' => $aboveId === 0 ? null : $aboveId]);
+            }
+            $this->placements->arrange($locked);
 
             // D-24・D-59：構造が変わったので revision を増やし、更新日時も新しくする
             $locked->increment('grouping_revision');
@@ -368,7 +425,8 @@ class GroupingService
     /**
      * API-75 項目をグループにする（D-166）。SC-07 の項目の「…」の「グループにする」から呼ぶ。
      * その項目の名前で空のグループを作り、項目は見出しに変わるので一時削除する（戻す候補にはしない）。
-     * グループの中の項目ならそのグループのすぐ下、グループに入っていない項目なら名前付きグループの最後に置く。
+     * グループの中の項目ならそのグループのすぐ下、グループの間・上に置いた項目（D-295）ならその場所、
+     * いちばん下の未分類の項目なら名前付きグループの最後に置く。
      * ほかの項目の所属・順番は変えない（中へ入れるのは利用者が長押しで行う）。
      */
     public function convertItemToGroup(PackingListItem $item): PackingListGroup
@@ -383,15 +441,27 @@ class GroupingService
 
             // 項目があった所の近くに出す。グループの中からなら、そのグループのすぐ下へ入れるため後ろのグループを1つずつずらす
             $from = $target->group_id === null ? null : $locked->groups()->whereKey($target->group_id)->first();
-            if ($from === null) {
-                $sortOrder = (int) ($locked->groups()->max('sort_order') ?? -1) + 1;
-            } else {
+            // D-295：グループの間・上に置いた項目は、すぐ下のグループの前に入れる
+            $below = $target->above_group_id === null ? null : $locked->groups()->whereKey($target->above_group_id)->first();
+            if ($from !== null) {
                 $sortOrder = $from->sort_order + 1;
                 $locked->groups()->where('sort_order', '>', $from->sort_order)->increment('sort_order');
+            } elseif ($below !== null) {
+                $sortOrder = $below->sort_order;
+                $locked->groups()->where('sort_order', '>=', $below->sort_order)->increment('sort_order');
+            } else {
+                $sortOrder = (int) ($locked->groups()->max('sort_order') ?? -1) + 1;
             }
 
             // D-106・D-122：新しいグループのチェックは付けず、チェックの動きは「通常」（DB の既定値）
             $group = $locked->groups()->create(['name' => $target->name, 'sort_order' => $sortOrder]);
+            if ($below !== null) {
+                // 同じ場所でこの項目より前にあった項目は、新しいグループの上に残す（後ろの項目は、新しいグループの下になる）
+                $locked->items()->where('above_group_id', $below->id)
+                    ->where(fn ($query) => $query->where('sort_order', '<', $target->sort_order)
+                        ->orWhere(fn ($same) => $same->where('sort_order', $target->sort_order)->where('id', '<', $target->id)))
+                    ->update(['above_group_id' => $group->id]);
+            }
             $target->delete();
 
             // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）
@@ -442,6 +512,8 @@ class GroupingService
                     'sort_order' => DB::raw('sort_order + '.$offset),
                 ]);
             }
+            // D-295：この見出しの上に置いた項目は、次のグループの上へ付け替えて場所を変えない
+            $this->placements->releaseGroups($locked, [$target->id]);
             $target->delete();
 
             // D-24・D-59：構造の変更なので revision を増やし、一覧の上に戻す（increment は updated_at も更新する）

@@ -41,6 +41,7 @@ class UpdatePackingListItemTest extends ListApiTestCase
                     'name' => '厚手の靴下',
                     'memo' => null,
                     'group_id' => null,
+                    'above_group_id' => null,
                     'sort_order' => 2,
                     'is_checked' => false,
                     'is_hidden' => false,

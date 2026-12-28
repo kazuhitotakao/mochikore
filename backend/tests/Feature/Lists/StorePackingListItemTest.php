@@ -39,6 +39,7 @@ class StorePackingListItemTest extends ListApiTestCase
                 'name' => '歯ブラシ',
                 'memo' => null,
                 'group_id' => null,
+                'above_group_id' => null,
                 'sort_order' => 5,
                 'is_checked' => false,
                 'is_hidden' => false,

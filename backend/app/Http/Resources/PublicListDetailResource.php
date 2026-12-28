@@ -36,6 +36,8 @@ class PublicListDetailResource extends PublicListSummaryResource
                 // D-141：公開した時点のメモ。元のメモを変えても変わらない（D-136）
                 'memo' => $item->memo,
                 'group_id' => $item->group_id,
+                // D-295：未分類の項目の置き場所。どのグループのすぐ上か（null は全部のグループの下・グループの中の項目）
+                'above_group_id' => $item->above_group_id,
                 'sort_order' => $item->sort_order,
             ]),
         ];

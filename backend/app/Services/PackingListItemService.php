@@ -25,6 +25,7 @@ class PackingListItemService
     public function __construct(
         private ItemAdditionLimiter $additionLimiter,
         private CheckHistoryService $checkHistory,
+        private UngroupedPlacementService $placements,
     ) {}
 
     /**
@@ -364,7 +365,10 @@ class PackingListItemService
                 $locked->items()->whereKey($itemIds)->delete();
             }
             if ($groupIds !== []) {
+                // D-295：消すグループの上に置いた項目は、次のグループの上へ付け替えて場所を変えない
+                $this->placements->releaseGroups($locked, $groupIds);
                 $locked->groups()->whereKey($groupIds)->delete();
+                $this->placements->arrange($locked);
             }
 
             // updated_at も新しくなり、削除したリストは一覧の上に戻る（D-24・D-59）。
@@ -403,6 +407,7 @@ class PackingListItemService
                 // D-106：持ち物が戻った後に、空だったときのチェックを復活させない。
                 $locked->groups()->whereKey($target->group_id)->update(['is_checked' => false]);
             }
+            $this->placements->arrange($locked);
 
             // 構造が変わったので revision を増やす。updated_at も新しくなり一覧の上に戻る（D-24・D-59）。
             // 公開内容（写し）は変えない（D-136）
@@ -420,9 +425,10 @@ class PackingListItemService
     /**
      * API-19 並べ替えた順番を保存する。全体の sort_order を配列の順に振り直す。
      * チェックは変えない。所属は、別のグループ・未分類へ動かした1件（move）だけ変える（D-98）。
+     * D-295：未分類の置き場所（どのグループのすぐ上か）が変わったときも move で送る。above_group_id の省略・null はいちばん下。
      *
      * @param  list<int>  $itemIds  同じリストの削除していない持ち物すべてのID（新しい順）
-     * @param  array{item_id: int, group_id: int|null}|null  $move
+     * @param  array{item_id: int, group_id: int|null, above_group_id?: int|null}|null  $move
      */
     public function reorder(PackingList $list, array $itemIds, ?array $move = null): void
     {
@@ -441,15 +447,21 @@ class PackingListItemService
 
             // V-17：動かした持ち物は並べ替える持ち物の中にあり、移動先は同じリストのグループ（または未分類）だけ
             if ($move !== null) {
-                $validTarget = $move['group_id'] === null
-                    || $locked->groups()->whereKey($move['group_id'])->exists();
+                $aboveGroupId = $move['above_group_id'] ?? null;
+                // D-295：グループの中と、グループの上は同時に選べない。上に置くグループも同じリストのものだけ
+                $targetGroupId = $move['group_id'] ?? $aboveGroupId;
+                $validTarget = ($move['group_id'] === null || $aboveGroupId === null)
+                    && ($targetGroupId === null || $locked->groups()->whereKey($targetGroupId)->exists());
                 if (! in_array($move['item_id'], $itemIds, true) || ! $validTarget) {
                     throw ValidationException::withMessages([
                         'move' => [__('validation.custom.move.list')],
                     ]);
                 }
                 // group_id は Fillable に入れていないので、クエリで直接変える
-                $locked->items()->whereKey($move['item_id'])->update(['group_id' => $move['group_id']]);
+                $locked->items()->whereKey($move['item_id'])->update([
+                    'group_id' => $move['group_id'],
+                    'above_group_id' => $aboveGroupId,
+                ]);
                 if ($move['group_id'] !== null) {
                     // D-106：グループに入ったら、中の持ち物からチェックを決める。
                     $locked->groups()->whereKey($move['group_id'])->update(['is_checked' => false]);
@@ -457,6 +469,7 @@ class PackingListItemService
             }
 
             $this->writeOrder($locked, $itemIds);
+            $this->placements->arrange($locked);
 
             // D-24・D-59：並べ替えたリストは一覧の上に戻り、revision も増える
             $locked->increment('grouping_revision');

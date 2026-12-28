@@ -45,6 +45,7 @@ class RestorePackingListItemTest extends ListApiTestCase
                     'name' => '歯ブラシ',
                     'memo' => null,
                     'group_id' => null,
+                    'above_group_id' => null,
                     'sort_order' => 2,
                     'is_checked' => true,
                     'is_hidden' => false,
