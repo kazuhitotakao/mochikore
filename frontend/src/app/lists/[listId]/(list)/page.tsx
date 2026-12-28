@@ -7,6 +7,7 @@ import {
 } from "@/features/combined-views/returnPath";
 import { serverApi } from "@/lib/api/server";
 import { realtimeConfig } from "@/lib/realtime/config";
+import { tokyoDayKey } from "@/features/lists/lastChecked";
 import { ListDetail } from "@/features/lists/ListDetail";
 import { isShowChecked } from "@/features/lists/showChecked";
 import type { Category, PackingListDetail } from "@/types/api";
@@ -34,6 +35,8 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
   const combinedViewId = combinedViewIdOf(searchParams);
   // D-148：描くたびに作る印。手元に残した画面を使い回したときに、ListDetail が最後に見ていた状態で始めて裏で読み直す
   const renderId = crypto.randomUUID();
+  // D-279：上の買い足し候補の行（SC-07-30）を、端末がサーバーの描いたとおりに引き継げるよう、描いた日を渡す
+  const renderedDay = tokyoDayKey(new Date());
 
   return (
     // D-134：画面の下まで広げ、一覧の下の空き（押すと持ち物を追加）を画面の下まで届かせる
@@ -44,6 +47,7 @@ export default async function ListPage(props: PageProps<"/lists/[listId]">) {
         key={list.id}
         list={list}
         renderId={renderId}
+        renderedDay={renderedDay}
         categories={categories}
         initialShowChecked={isShowChecked(searchParams.show_checked)}
         // SC-07-4・D-73：「…」を「←」と同じ行に置くので、「←」と通知も ListDetail の中に並べる

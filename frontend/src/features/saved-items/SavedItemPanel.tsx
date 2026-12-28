@@ -116,6 +116,9 @@ type Props = {
   // D-270・D-273・D-278：「いつもの」に並べる、このリストの一度チェックした項目（usualShopping。買い足し候補・定番・最近買ったもの）。
   // くり返し使うリスト（D-286）でなければ null（タブを出さない）
   usual: UsualShopping | null;
+  // D-279：リストの上の行（SC-07-30）から開いたとき、行に出している候補が買い足し候補の最初の5件の後ろにあれば true。
+  // 「もっと見る（n件）」を押した状態で開き、行に出した候補を押さなくても見られるようにする。ほかは今までと同じ
+  showAllRestock?: boolean;
   onClose: () => void;
   // 追加できた持ち物（選んだ順）と、よく使うグループから新しく作ったグループ、チェックを外して戻した持ち物（D-270）。
   // 親は SC-07 に足してパネルを閉じる
@@ -145,6 +148,7 @@ export function SavedItemPanel({
   categories,
   reuseWords,
   usual,
+  showAllRestock = false,
   onClose,
   onAdded,
   onListReloaded,
@@ -187,7 +191,7 @@ export function SavedItemPanel({
   const [usualSelections, setUsualSelections] = useState<UsualSelection[]>([]);
   // D-273・D-278：「最近買ったもの」・買い足し候補の「もっと見る（n件）」を押したか。タブを切り替えても、開いている間は残す
   const [recentExpanded, setRecentExpanded] = useState(false);
-  const [restockExpanded, setRestockExpanded] = useState(false);
+  const [restockExpanded, setRestockExpanded] = useState(showAllRestock);
   // D-270：「いつもの」の日付を押して開いた、チェックの履歴（SC-07-28）
   const [historyItem, setHistoryItem] = useState<PackingListItem | null>(null);
   // 中の項目を開いているよく使うグループ。選ぶ操作とは別に持つ（D-172、利用者の指示）

@@ -13,6 +13,7 @@ import {
 } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon, type IconName } from "@/components/Icon";
+import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { TextSizeMenuRow } from "@/components/TextSizeMenuRow";
 import {
   focusMenuButton,
@@ -91,6 +92,13 @@ type Props = {
   // 項目が1件もなければ押せない
   getTextSource: () => TextSource;
   canExportText: boolean;
+  // D-279：リストの上の買い足し候補の行（SC-07-30）を出すかの設定。くり返し使うリスト（D-286）だけ渡す。
+  // heading は「買い足し候補」（買い物以外のリストでは「そろそろやること」、D-287）
+  restockBar?: {
+    heading: string;
+    shown: boolean;
+    onChange: (shown: boolean) => void;
+  };
 };
 
 type Confirming = "reset-checks" | "delete-all" | null;
@@ -153,6 +161,7 @@ export function ListMenu({
   combinedViewId,
   getTextSource,
   canExportText,
+  restockBar,
 }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -608,6 +617,31 @@ export function ListMenu({
               「項目を全部削除」をいちばん下に保つ（D-142）ため、削除のまとまりの上に置く */}
               <MenuSection divided>
                 <TextSizeMenuRow target="list" />
+                {/* D-279（利用者の指示）：買い足し候補の行（SC-07-30）を出すか。文字の大きさと同じく、この端末に覚える表示の設定で、
+                利用者・リストごとに分ける（メンバーも自分の分を変えられ、ほかの人の画面は変わらない）。押した瞬間に変わり、
+                メニューは開いたままにする。初めはオン。くり返し使うリスト（D-286）がオフなら出さない */}
+                {restockBar && (
+                  <li>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={restockBar.shown}
+                      aria-label={`${restockBar.heading}を上に表示`}
+                      onClick={() => restockBar.onChange(!restockBar.shown)}
+                      className={`${MENU_ITEM} group justify-between`}
+                    >
+                      {/* 「そろそろやることを上に表示」はスイッチと1行に並びきらないので、文の切れ目で折り返す。
+                      分けた所で読み上げが切れないよう、名前は aria-label で1つの文にする */}
+                      <span aria-hidden="true">
+                        <span className="inline-block">
+                          {restockBar.heading}を
+                        </span>
+                        <span className="inline-block">上に表示</span>
+                      </span>
+                      <SwitchIndicator on={restockBar.shown} />
+                    </button>
+                  </li>
+                )}
               </MenuSection>
               {/* ③ チェック操作・持ち物の削除 */}
               <MenuSection divided>

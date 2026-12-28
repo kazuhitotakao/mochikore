@@ -44,6 +44,7 @@ import { SaveGroupDialog } from "@/features/saved-items/SaveGroupDialog";
 import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
 import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
 import {
+  restockOf,
   reuseNotice,
   splitReturned,
   usualShopping,
@@ -142,6 +143,14 @@ import { groupDeleteMessage, useSwipeOpenRow } from "./SwipeDeleteRow";
 import { lastChecked } from "./lastChecked";
 import { hiddenToReturn, purchaseSuggestions } from "./purchaseSuggestions";
 import { isRecurringList, reuseWords } from "./recurring";
+import { RESTOCK_INITIAL } from "./restock";
+import { RestockBarRow } from "./RestockBarRow";
+import {
+  NO_RESTOCK_BAR_MEMORY,
+  restockBarCandidates,
+  restockBarScript,
+  restockBarSkipTargets,
+} from "./restockBar";
 import {
   moveItemTo,
   reorderVisibleItems,
@@ -186,6 +195,7 @@ import {
 } from "./unsavedEdits";
 import { useCollapsedGroups } from "./useCollapsedGroups";
 import { useRemoteListSync } from "./useRemoteListSync";
+import { useRestockBar } from "./useRestockBar";
 import { useTokyoDay } from "./useTokyoDay";
 import { usePublishList } from "./usePublishList";
 import { ModeratedNotice } from "./PublishConfirmDialog";
@@ -348,6 +358,9 @@ type Props = {
   list: PackingListDetail;
   // D-148：ページ（Server Component）が描くたびに作る印。手元に残した画面を使い回したかを見分ける（lib/pageReuse.ts）
   renderId: string;
+  // D-279：ページ（Server Component）がこの画面を描いた日（日本時間）。上の行（SC-07-30）を、サーバーが描いたとおりに
+  // 引き継ぐために使う。0時をまたいで開いたとき・端末の時計がずれているときに、候補が食い違って画面を描き直さないため
+  renderedDay?: string;
   // SC-07-17：お気に入りに保存するときのカテゴリーの選択肢（API-18）
   categories: Category[];
   // D-94：チェック済みを表示したまま SC-06・SC-09 へ行って戻ったときだけ true
@@ -362,12 +375,16 @@ type Props = {
   combined?: CombinedFrame;
 };
 
+// D-279：「いつもの」・上の行に渡す項目を作らない間の、空の並び（同じ入れ物を使い、選び直しを起こさない）
+const NO_USUAL_ITEMS: PackingListItem[] = [];
+
 // SC-07 自分のリストの内容（通常画面）。持ち物の追加・削除で件数や公開の表示が変わるので、
 // 画面の状態として持ち、保存できた値（D-71）で表示を更新する。
 // まとめ表示（SC-20、D-124）でも同じ部品を使い、リストごとに1つずつ並べる（同じ処理を二重に持たない）
 export function ListDetail({
   list,
   renderId,
+  renderedDay,
   categories,
   initialShowChecked,
   backLink,
@@ -558,6 +575,8 @@ export function ListDetail({
   // SC-07-5・SC-08：よく使う項目の選択パネル。この画面の中で開くので、
   // チェック済みの表示（SC-07-20）は、開け閉めしても消えない（D-94）
   const [panelOpen, setPanelOpen] = useState(false);
+  // D-279：上の行（SC-07-30）から開いたときに、買い足し候補をはじめから全部出すか（SavedItemPanel の showAllRestock）
+  const [panelShowsAllRestock, setPanelShowsAllRestock] = useState(false);
   // D-161：追加欄に貼り付けた2行以上の文。「まとめて追加」のダイアログを開いている間だけ持つ。
   // D-247：groupId は貼り付けた追加欄のグループ（null は一覧の下の追加欄）
   const [pasted, setPasted] = useState<{
@@ -587,7 +606,10 @@ export function ListDetail({
     if (!registerSavedPanel) return;
     registerSavedPanel(list.id, {
       title: meta.title,
-      open: () => setPanelOpen(true),
+      open: () => {
+        setPanelShowsAllRestock(false);
+        setPanelOpen(true);
+      },
     });
     return () => registerSavedPanel(list.id, null);
   }, [registerSavedPanel, list.id, meta.title]);
@@ -691,6 +713,77 @@ export function ListDetail({
     !settlingIds.has(item.id) &&
     !delayedIds.has(item.id);
   const today = useTokyoDay();
+  // D-279（利用者の指示）：くり返し使うリスト（D-286）の SC-07 では、リスト名の下に買い足し候補を1行で出す（SC-07-30）。
+  // まとめ表示（SC-20）には出さない。見送りと表示の設定は、見ている本人のIDごとにこの端末へ覚える（通信しない）。
+  // API がまだ本人のIDを返していない間は、行も設定も出さない
+  const restockBarOwner = recurring && !combined ? list.viewer_id : undefined;
+  const restockBar = useRestockBar(restockBarOwner, list.id);
+  // 覚えた値を読む前（サーバーでの表示・ページを読み込んだ直後）は、設定はオン・見送りなしとして描く（RestockBarRow の script が先に直す）
+  const restockBarOn =
+    restockBarOwner !== undefined && restockBar.memory?.off !== true;
+  // D-270・D-278：「いつもの」と上の行に渡す項目。保存中・失敗した名前の編集は、行と同じく書いた内容で出す。
+  // D-285・D-293：隠した項目も、隠したグループの中の項目も入れる。使わない間は作らない
+  const usualItems = useMemo(
+    () =>
+      recurring && (panelOpen || restockBarOn)
+        ? reusable.map((item) =>
+            withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
+          )
+        : NO_USUAL_ITEMS,
+    [recurring, panelOpen, restockBarOn, reusable, unsavedChanges.edits],
+  );
+  // D-279：端末の記録を読む前（サーバーが描くとき・それを引き継ぐとき）は、サーバーが描いた日で候補を選ぶ。
+  // 読んだ後は端末の今日に切り替える（「選んで追加」はその後にしか開けないので、「いつもの」とは食い違わない）
+  const restockDay =
+    restockBar.memory === null && renderedDay !== undefined
+      ? renderedDay
+      : today;
+  // D-279：上の行の候補は、「いつもの」の買い足し候補（D-278）と同じものを1回だけ選び、両方で使う。
+  // 項目・日付が変わったときだけ選び直す（入力中・ドラッグ中は選び直さない）
+  const restock = useMemo(
+    () => (restockBarOn ? restockOf(allGroups, usualItems, restockDay) : null),
+    [restockBarOn, allGroups, usualItems, restockDay],
+  );
+  const skippedRestock =
+    restockBar.memory?.skipped ?? NO_RESTOCK_BAR_MEMORY.skipped;
+  const restockBarItems = useMemo(
+    () =>
+      restock === null
+        ? NO_USUAL_ITEMS
+        : restockBarCandidates(restock, skippedRestock),
+    [restock, skippedRestock],
+  );
+
+  // SC-07-5・SC-08：「選んで追加」を開く。D-279：上の行から開いたときだけ、買い足し候補をはじめから全部出すことがある
+  function openPanel(showAllRestock = false) {
+    setPanelShowsAllRestock(showAllRestock);
+    setPanelOpen(true);
+  }
+
+  // D-279（利用者の指示）：上の行を押したら、「選んで追加」を「いつもの」で開く（今までの入口と同じ画面。何も選ばず、追加もしない）。
+  // 「いつもの」の買い足し候補は、はじめは5件だけ出す（D-278）。行に出している候補が、見送った・隠した候補の後ろに回って
+  // その5件に入らないときだけ、「もっと見る」を押した状態で開く（行に出した候補を、開いてすぐ確かめられるように）
+  function handleRestockOpen() {
+    openPanel(
+      restock !== null &&
+        restockBarItems.some(
+          (item) => restock.indexOf(item) >= RESTOCK_INITIAL,
+        ),
+    );
+  }
+
+  // D-279（利用者の指示）：上の行の「×」。今出している候補（「ほかn件」の分も。同じ商品のほかの項目も）を見送り、この端末に覚える。
+  // 確認も知らせも出さず、通信もしない（項目・チェック・履歴・リストの更新日時・ほかのメンバーの画面は変わらない）。
+  // 「いつもの」の買い足し候補からは消さない。キーボードで押したときは、押した行が消えるので「選んで追加」へカーソルを移す（D-189）
+  function handleRestockSkip() {
+    if (!pointerInput.current) {
+      document.getElementById(savedItemsButtonId)?.focus();
+    }
+    restockBar.skip(
+      restockBarSkipTargets(restockBarItems, usualItems),
+      allItems.map((item) => item.id),
+    );
+  }
 
   // D-254（利用者の指示）：チェック済みを表示している間は、どのグループ（未分類も）も未チェックを上、
   // チェック済みを下に並べる。保存した順番（sort_order）は変えず、表示だけを並べ替える。
@@ -3007,7 +3100,7 @@ export function ListDetail({
       type="button"
       // D-257：「隠した項目・グループ」の一覧の最後の1件を消した後に、キーボードのカーソルをここへ移す
       id={savedItemsButtonId}
-      onClick={() => setPanelOpen(true)}
+      onClick={() => openPanel()}
       className={SAVED_ITEMS_BUTTON_CLASS}
     >
       <SavedItemsButtonLabel />
@@ -3323,6 +3416,16 @@ export function ListDetail({
                         ),
                       })}
                       canExportText={items.length > 0}
+                      // D-279：「買い足し候補を上に表示」。くり返し使うリストで、端末に覚えた値を読めた後にだけ出す
+                      restockBar={
+                        restockBarOwner !== undefined && restockBar.memory
+                          ? {
+                              heading: reuseText.restockHeading,
+                              shown: !restockBar.memory.off,
+                              onChange: restockBar.setShown,
+                            }
+                          : undefined
+                      }
                     />
                   </div>
                 )
@@ -3362,6 +3465,26 @@ export function ListDetail({
             {/* D-268（利用者の指示）：共同編集のリストは、リスト名（説明文があればその下）の下にメンバーを小さく並べる。
             リスト名に寄せて置き、一覧との間は今までどおり空ける */}
             {memberLegend && <div className="-mt-2">{memberLegend}</div>}
+            {/* D-279（利用者の指示）：買い足し候補の行（SC-07-30）。リスト名（共同編集ではメンバー）の下に置き、
+            一覧と一緒に動かす（上に固定しない）。候補が0件なら出さず、余白も残さない */}
+            {restockBarOwner !== undefined && restockBarItems.length > 0 && (
+              <RestockBarRow
+                heading={reuseText.restockHeading}
+                candidates={restockBarItems}
+                onOpen={handleRestockOpen}
+                onSkip={handleRestockSkip}
+                script={
+                  restockBar.memory === null
+                    ? restockBarScript(
+                        restockBarOwner,
+                        list.id,
+                        restockBarItems,
+                      )
+                    : undefined
+                }
+                idle={selecting}
+              />
+            )}
           </>
         )}
 
@@ -3534,20 +3657,18 @@ export function ListDetail({
               reuseWords={reuseText}
               // D-270・D-273・D-278・D-286：くり返し使うリストだけ「いつもの」を出す。保存中・失敗した名前の編集は行と同じく書いた内容で出す。
               // D-285・D-293：隠した項目も、隠したグループの中の項目も出す
+              // D-279：上の行のために選んだ買い足し候補があれば、同じものを使う（2回選ばない）
               usual={
                 recurring
                   ? usualShopping(
                       allGroups,
-                      reusable.map((item) =>
-                        withUnsavedEdit(
-                          item,
-                          unsavedChanges.edits.get(item.id),
-                        ),
-                      ),
+                      usualItems,
                       today,
+                      restock ?? undefined,
                     )
                   : null
               }
+              showAllRestock={panelShowsAllRestock}
               onClose={() => setPanelOpen(false)}
               onAdded={(result) => {
                 // API-34：項目は選んだ順に末尾へ、よく使うグループは同じ名前のグループの最後か新しいグループに入った（D-172）。

@@ -47,6 +47,9 @@ class PackingListDetailResource extends JsonResource
             'public_updated_at' => $isOwner ? $this->publicList?->content_updated_at : null,
             // D-119：所有者かと、共同編集のメンバーの数（所有者を除く）。招待リンクは所有者にだけ、期限内のものを返す
             'is_owner' => $isOwner,
+            // D-279：見ている本人の利用者ID。リストの上の買い足し候補の行（SC-07-30）の見送りと表示の設定を、
+            // 画面が端末に利用者ごとに覚えるための鍵にする（同じ端末の別のアカウントと混ぜない）。ほかの人のIDは返さない（D-119）
+            'viewer_id' => $request->user()->id,
             'member_count' => $this->members_count,
             // D-268：リスト名の下に出す、所有者とメンバー全員の表示名と色の番号（所有者が先、あとは参加した順。自分も入る）。
             // 項目の行は頭文字の丸だけなので、誰の色かをここで見分ける。個人用のリストでは空。利用者のIDは返さない（D-119）
