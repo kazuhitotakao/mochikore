@@ -62,6 +62,7 @@ import type {
   ReopenedGroup,
   ReusedItem,
   UndoReuseResult,
+  UnhideItemsResult,
 } from "@/types/api";
 import { PasteItemsDialog } from "./PasteItemsDialog";
 import { asOneLine } from "./pasteText";
@@ -83,7 +84,8 @@ import { UnsavedItemRow } from "./UnsavedItemRow";
 import { AnimatedItemList } from "./AnimatedItemList";
 import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
-import { HiddenEntriesButton, type HiddenEntry } from "./HiddenEntriesButton";
+import type { HiddenEntry, HiddenSection } from "./hiddenEntries";
+import { HiddenEntriesButton } from "./HiddenEntriesButton";
 import {
   reusableItems,
   shownContents,
@@ -181,6 +183,10 @@ const NOTICE_DURATION_MS = 5000;
 // D-277：候補を押したときに、ほかの画面でその項目が削除されていたとき（API-34 の item_ids の422）。一括削除の文にそろえる
 const RETURN_PURCHASE_GONE_MESSAGE =
   "追加する項目の情報が正しくありません。リストを読み直してください。";
+
+// D-294：「すべて再表示」より先に、ほかのメンバーが全部の項目を消した・移した、またはグループごと隠していたとき
+const UNHIDE_REFUSED_MESSAGE =
+  "ほかのメンバーが変更したため、再表示できませんでした。";
 
 // 自分のリストの間で使うのはコピー・移動だけ。取り込み（import）は公開画面（F-33）
 type OwnTransferMode = Exclude<TransferMode, "import">;
@@ -2044,29 +2050,23 @@ export function ListDetail({
     // D-293：手で隠した・再表示したグループは、後の取り消しで前の状態へ戻さない
     if (entry.kind === "group") forgetReopenedGroup(entry.id);
     setGroupCheckError(null);
-    const active = document.activeElement;
-    const focusLost = !active || active === document.body;
     if (hidden) {
       // 隠れる行（グループは見出しと中の項目）にカーソルがあれば、下の帯の「隠した項目・グループ」のボタンへ移す（D-238 と同じ、D-252）
+      const active = document.activeElement;
+      const focusLost = !active || active === document.body;
       const area =
         entry.kind === "item"
           ? document.getElementById(itemCheckboxId(entry.id))?.closest("li")
           : document.getElementById(sectionId(entry.id));
       if (focusLost || (area && active && area.contains(active)))
         pendingFocusId.current = hiddenToggleId;
-    } else if (focusLost || active?.closest("[data-hidden-entries]")) {
-      // 再表示すると「隠した項目・グループ」の一覧の行が消えるので、まだ残っていればそのボタンへ（一覧は開いたまま）、
-      // 最後の1件なら再表示した項目へ移す（ボタンと一覧も消える）
-      const restoredItem =
+    } else {
+      moveFocusAfterUnhide(
+        1,
         entry.kind === "item"
           ? entry.id
-          : items.find((item) => item.group_id === entry.id)?.id;
-      pendingFocusId.current =
-        hiddenEntries.length > 1
-          ? hiddenToggleId
-          : restoredItem !== undefined
-            ? itemCheckboxId(restoredItem)
-            : null;
+          : items.find((item) => item.group_id === entry.id)?.id,
+      );
     }
     apply(hidden);
     // D-106：戻した項目が空に見えていたグループに入るので、空のときのチェックの記録を外す（Laravel も外す）
@@ -2088,6 +2088,77 @@ export function ListDetail({
         );
       } catch (failure) {
         apply(!hidden);
+        if (redirectIfAuthError(failure)) return;
+        if (isNotFound(failure)) router.refresh();
+        else setGroupCheckError(hiddenErrorMessage(failure));
+      }
+    });
+  }
+
+  // 再表示すると「隠した項目・グループ」の一覧の行が消えるので、まだ残っていればそのボタンへ（一覧は開いたまま）、
+  // 全部なくなるなら再表示した項目へカーソルを移す（ボタンと一覧も消える）。count は消える行の数
+  function moveFocusAfterUnhide(count: number, itemId: number | undefined) {
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body;
+    if (!focusLost && !active.closest("[data-hidden-entries]")) return;
+    pendingFocusId.current =
+      hiddenEntries.length > count
+        ? hiddenToggleId
+        : itemId !== undefined
+          ? itemCheckboxId(itemId)
+          : null;
+  }
+
+  // D-294（利用者が案から選んだ）：隠した一覧の見出しの「すべて再表示」。画面の動きは1件の再表示（handleSetHidden）と同じ。
+  // 1件ずつ送ると途中で止まったときに一部だけ残るので、1回の通信で送る（API-98）。送るのは一覧に出ていた項目だけで、
+  // ほかのメンバーが後から隠した項目は隠れたままになる
+  function handleUnhideGroupItems({ id: groupId, name, items }: HiddenSection) {
+    const itemIds = items.map((item) => item.id);
+    const apply = (ids: readonly number[], value: boolean) =>
+      setItems((current) =>
+        current.map((item) =>
+          ids.includes(item.id) ? { ...item, is_hidden: value } : item,
+        ),
+      );
+    const wasChecked = allGroups.some(
+      (group) => group.id === groupId && group.is_checked,
+    );
+    setGroupCheckError(null);
+    // チェック済みを隠しているときは、一覧に出る未チェックの項目へ移す
+    moveFocusAfterUnhide(
+      itemIds.length,
+      allItems.find(
+        (item) =>
+          itemIds.includes(item.id) && (showChecked || !item.is_checked),
+      )?.id,
+    );
+    apply(itemIds, false);
+    // D-106：空に見えていたグループに項目が入るので、空のときのチェックの記録を外す（Laravel も外す）
+    clearEmptyGroupCheck(groupId);
+    const version = emptyGroupCheckVersions.current.get(groupId);
+    enqueueItemSave(list.id, async () => {
+      try {
+        const { item_ids: shownIds } = await clientApi<UnhideItemsResult>(
+          `/groups/${groupId}/unhide-items`,
+          { method: "POST", body: { item_ids: itemIds } },
+        );
+        // ほかのメンバーが先に消した・移した・グループごと隠した項目は、再表示できていない。読み直して今の状態を出す
+        const missingIds = itemIds.filter((id) => !shownIds.includes(id));
+        if (missingIds.length > 0) {
+          apply(missingIds, true);
+          syncNow();
+        }
+        if (shownIds.length > 0)
+          setNotice(`「${name}」の${shownIds.length}件を再表示しました。`);
+        else setGroupCheckError(UNHIDE_REFUSED_MESSAGE);
+      } catch (failure) {
+        apply(itemIds, true);
+        // 送っている間に項目が入った（チェックは外れている）ときは戻さない（D-106）
+        if (
+          wasChecked &&
+          emptyGroupCheckVersions.current.get(groupId) === version
+        )
+          setGroupCheck(groupId, true);
         if (redirectIfAuthError(failure)) return;
         if (isNotFound(failure)) router.refresh();
         else setGroupCheckError(hiddenErrorMessage(failure));
@@ -2809,7 +2880,7 @@ export function ListDetail({
               kind: "item",
               id: item.id,
               name: item.name,
-              groupName: group.name,
+              group: { id: group.id, name: group.name },
             })),
     ),
     ...allItems
@@ -2818,7 +2889,7 @@ export function ListDetail({
         kind: "item",
         id: item.id,
         name: item.name,
-        groupName: null,
+        group: null,
       })),
   ];
   // 最後の1件を戻した後・ほかのメンバーが戻した後に、次に隠したとき一覧が開いて出ないよう閉じておく
@@ -2835,6 +2906,7 @@ export function ListDetail({
       onOpenChange={setHiddenOpen}
       toggleId={hiddenToggleId}
       onRestore={(entry) => handleSetHidden(entry, false)}
+      onRestoreAll={handleUnhideGroupItems}
       onDelete={handleDeleteHiddenEntry}
       holdOpen={swipeDeleteGroup?.hidden === true}
       panelClassName={
@@ -3740,7 +3812,11 @@ function hiddenGroupNotice(count: number): string {
 function hiddenErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "validation_error") {
     return (
-      error.errors.is_hidden?.[0] ?? error.errors._form?.[0] ?? error.message
+      error.errors.is_hidden?.[0] ??
+      // V-49：「すべて再表示」（API-98）
+      error.errors.item_ids?.[0] ??
+      error.errors._form?.[0] ??
+      error.message
     );
   }
   return NETWORK_ERROR_MESSAGE;

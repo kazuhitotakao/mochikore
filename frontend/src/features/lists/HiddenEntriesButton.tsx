@@ -12,6 +12,11 @@ import { Icon } from "@/components/Icon";
 import { RowMenu, type RowMenuItem } from "@/components/RowMenu";
 import { useDismiss } from "@/components/useDismiss";
 import { useMenuPlacement } from "@/components/useMenuPlacement";
+import {
+  hiddenRows,
+  type HiddenEntry,
+  type HiddenSection,
+} from "./hiddenEntries";
 import { SAVED_ITEMS_BUTTON_CLASS } from "./savedItemsButton";
 import {
   SwipeDeleteRow,
@@ -19,20 +24,14 @@ import {
   useSwipeOpenRow,
 } from "./SwipeDeleteRow";
 
-// D-253：隠したグループの中の項目。押して開いたときに名前とチェックの状態を出す
-export type HiddenGroupItem = { id: number; name: string; isChecked: boolean };
-
-// D-250：隠した項目・グループの1行。グループは中の項目の数、グループの中の項目はそのグループ名を添える
-export type HiddenEntry =
-  | { kind: "group"; id: number; name: string; items: HiddenGroupItem[] }
-  | { kind: "item"; id: number; name: string; groupName: string | null };
-
 type Props = {
   // リストの並び（グループの順、その中は項目の順）で届く
   entries: HiddenEntry[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRestore: (entry: HiddenEntry) => void;
+  // D-294：見出しの「すべて再表示」。そのグループの隠した項目をまとめて再表示する
+  onRestoreAll: (section: HiddenSection) => void;
   // D-257：再表示せずに削除する。reopenMenu は「…」から選んだときだけ渡す（確認を「キャンセル」したら「…」を開き直す、D-189）
   onDelete: (entry: HiddenEntry, reopenMenu?: () => void) => void;
   // D-257：グループの削除の確認を出している間は、確認を押しても一覧を閉じない（「キャンセル」で一覧に戻れるように）
@@ -50,13 +49,15 @@ type Props = {
  * 読み上げとマウスを重ねたときの文は「隠した項目・グループ（n件）」（D-139 の四角と同じ考え、D-292）。
  * 押すと一覧を開き（下に入りきらなければ上に、D-125）、「再表示」で元の位置に出す。外を押す・Esc で閉じる。
  * D-257（利用者が案から選んだ）：再表示せずに削除もできる。リストの行と同じく、指の端末は行の左スワイプ、パソコンは行の右の「…」から。
- * 項目は確認せずに消して「元に戻す」を出し（D-140・D-255）、グループは中の項目ごと確認してから消す（D-105）
+ * 項目は確認せずに消して「元に戻す」を出し（D-140・D-255）、グループは中の項目ごと確認してから消す（D-105）。
+ * D-294（利用者が案から選んだ）：同じグループの隠した項目が2件以上あれば、グループ名の見出しの下にまとめ、見出しの「すべて再表示」で一度に戻せる
  */
 export function HiddenEntriesButton({
   entries,
   open,
   onOpenChange,
   onRestore,
+  onRestoreAll,
   onDelete,
   holdOpen = false,
   toggleId,
@@ -87,6 +88,15 @@ export function HiddenEntriesButton({
     };
   }
   const label = `隠した項目・グループ（${entries.length}件）`;
+  function rowProps(entry: HiddenEntry) {
+    const key = `${entry.kind}-${entry.id}`;
+    return {
+      swipe: swipeProps(key),
+      menu: menuProps(key),
+      onRestore: () => onRestore(entry),
+      onDelete: (reopenMenu?: () => void) => onDelete(entry, reopenMenu),
+    };
+  }
 
   return (
     // 並べ替え（長押し）を始めない（components/dragSensors）。一覧の位置は外側の基準に合わせる（panelClassName）
@@ -121,38 +131,50 @@ export function HiddenEntriesButton({
           </p>
           {/* 多いときは一覧の中だけをスクロールする */}
           <ul className="flex max-h-[min(50dvh,20rem)] flex-col overflow-y-auto pb-1">
-            {entries.map((entry) =>
-              entry.kind === "group" ? (
+            {hiddenRows(entries).map((row) =>
+              row.kind === "group" ? (
                 <HiddenGroupRow
-                  key={`group-${entry.id}`}
-                  entry={entry}
-                  swipe={swipeProps(`group-${entry.id}`)}
-                  menu={menuProps(`group-${entry.id}`)}
-                  onRestore={() => onRestore(entry)}
-                  onDelete={(reopenMenu) => onDelete(entry, reopenMenu)}
+                  key={`group-${row.id}`}
+                  entry={row}
+                  {...rowProps(row)}
                 />
-              ) : (
+              ) : row.kind === "section" ? (
                 <li
-                  key={`item-${entry.id}`}
+                  key={`section-${row.id}`}
                   className="border-b border-line-soft last:border-b-0"
                 >
-                  <EntryRow
-                    name={entry.name}
-                    swipe={swipeProps(`item-${entry.id}`)}
-                    menu={menuProps(`item-${entry.id}`)}
-                    onRestore={() => onRestore(entry)}
-                    onDelete={(reopenMenu) => onDelete(entry, reopenMenu)}
-                  >
+                  <div className="flex items-center gap-3 border-b border-line-soft bg-brand-soft py-1 pr-2 pl-4">
                     <p className="flex min-w-0 flex-1 flex-col py-1.5 wrap-break-word">
-                      <span>{entry.name}</span>
-                      {entry.groupName !== null && (
-                        <span className="text-sm text-muted">
-                          {entry.groupName}
-                        </span>
-                      )}
+                      <span className="font-bold">{row.name}</span>
+                      <span className="text-sm text-muted">{`${row.items.length}件`}</span>
                     </p>
-                  </EntryRow>
+                    <button
+                      type="button"
+                      aria-label={`${row.name}の${row.items.length}件をすべて再表示`}
+                      onClick={() => onRestoreAll(row)}
+                      className="tap-target shrink-0 btn-outline btn-sm"
+                    >
+                      すべて再表示
+                    </button>
+                  </div>
+                  <ul aria-label={`${row.name}の隠した項目`}>
+                    {row.items.map((entry) => (
+                      <HiddenItemRow
+                        key={`item-${entry.id}`}
+                        name={entry.name}
+                        inSection
+                        {...rowProps(entry)}
+                      />
+                    ))}
+                  </ul>
                 </li>
+              ) : (
+                <HiddenItemRow
+                  key={`item-${row.id}`}
+                  name={row.name}
+                  groupName={row.group?.name}
+                  {...rowProps(row)}
+                />
               ),
             )}
           </ul>
@@ -172,6 +194,39 @@ type MenuProps = {
   onMenuOpenChange: (open: boolean) => void;
 };
 
+type RowActions = {
+  swipe: SwipeProps;
+  menu: MenuProps;
+  onRestore: () => void;
+  onDelete: (reopenMenu?: () => void) => void;
+};
+
+/**
+ * 隠した項目の1行。見出しの下（D-294、inSection）では、グループ名は見出しにあるので出さず、リストと同じく右へずらして
+ * 見出しの続きだと分かるようにする（すぐ下に、グループに入っていない項目が並ぶことがあるため）
+ */
+function HiddenItemRow({
+  name,
+  groupName,
+  inSection = false,
+  ...actions
+}: RowActions & { name: string; groupName?: string; inSection?: boolean }) {
+  return (
+    <li className="border-b border-line-soft last:border-b-0">
+      <EntryRow name={name} {...actions}>
+        <p
+          className={`flex min-w-0 flex-1 flex-col py-1.5 wrap-break-word ${inSection ? "pl-3" : ""}`}
+        >
+          <span>{name}</span>
+          {groupName !== undefined && (
+            <span className="text-sm text-muted">{groupName}</span>
+          )}
+        </p>
+      </EntryRow>
+    </li>
+  );
+}
+
 /**
  * D-257：「隠した項目・グループ」の一覧の1行（項目・グループの見出し）。名前などの中身（children）と「再表示」、パソコンの「…」（削除）を並べ、
  * 指の端末では左スワイプで右端に赤い「削除」を出す（SC-07 の行と同じ、D-190）
@@ -183,14 +238,7 @@ function EntryRow({
   onRestore,
   onDelete,
   children,
-}: {
-  name: string;
-  swipe: SwipeProps;
-  menu: MenuProps;
-  onRestore: () => void;
-  onDelete: (reopenMenu?: () => void) => void;
-  children: ReactNode;
-}) {
+}: RowActions & { name: string; children: ReactNode }) {
   // 「…」から選んだときだけ、確認の「キャンセル」で「…」を開き直す（D-189。指の端末には戻る先の「…」がない、D-190）
   const items = (fromMenu: boolean): RowMenuItem[] => [
     {
@@ -279,17 +327,8 @@ function revealRow(row: HTMLElement) {
  */
 function HiddenGroupRow({
   entry,
-  swipe,
-  menu,
-  onRestore,
-  onDelete,
-}: {
-  entry: Extract<HiddenEntry, { kind: "group" }>;
-  swipe: SwipeProps;
-  menu: MenuProps;
-  onRestore: () => void;
-  onDelete: (reopenMenu?: () => void) => void;
-}) {
+  ...actions
+}: RowActions & { entry: Extract<HiddenEntry, { kind: "group" }> }) {
   const [open, setOpen] = useState(false);
   const itemsId = useId();
   const row = useRef<HTMLLIElement>(null);
@@ -307,13 +346,7 @@ function HiddenGroupRow({
 
   return (
     <li ref={row} className="border-b border-line-soft last:border-b-0">
-      <EntryRow
-        name={entry.name}
-        swipe={swipe}
-        menu={menu}
-        onRestore={onRestore}
-        onDelete={onDelete}
-      >
+      <EntryRow name={entry.name} {...actions}>
         {/* 中の項目がないグループは開くものがないので、押せる形にしない */}
         {count === 0 ? (
           <p className="flex min-w-0 flex-1 py-1.5">{heading}</p>

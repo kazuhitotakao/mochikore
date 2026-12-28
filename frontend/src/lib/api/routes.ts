@@ -121,6 +121,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "PATCH", path: /^\/groups\/\d+\/check$/ },
   // API-44：SC-07でのグループ名の変更（D-109）
   { method: "PATCH", path: /^\/groups\/\d+$/ },
+  // API-98：グループの中の隠した項目をまとめて再表示する（D-294）
+  { method: "POST", path: /^\/groups\/\d+\/unhide-items$/ },
   // API-38
   { method: "POST", path: /^\/lists\/\d+\/items\/bulk-delete$/ },
   // API-51・52：選んだ持ち物を別のリストへコピー・移動する（D-118）

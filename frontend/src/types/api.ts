@@ -333,6 +333,10 @@ export type ReopenedGroup = {
 // API-11 で追加を取り消した結果。reopened_group を送ったときだけ、グループごと隠れたかも届く（D-293）
 export type UndoReuseResult = PackingListItem & { is_group_hidden?: boolean };
 
+// API-98 グループの中の隠した項目をまとめて再表示した結果（D-294）。送った項目のうち、今そのグループに見えている項目。
+// ほかのメンバーが先に消した・移した・グループごと隠した項目は入らない
+export type UnhideItemsResult = { item_ids: number[] };
+
 // API-74 貼り付けた文からまとめて追加した結果（D-161）。groups は新しく作ったグループだけ、items は足した順
 export type PasteItemsResult = {
   grouping_revision: number;
