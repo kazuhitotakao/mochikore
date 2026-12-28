@@ -83,6 +83,11 @@ import { clearCarriedNotice, peekCarriedNotice } from "./carriedNotice";
 import { GroupSection } from "./GroupSection";
 import { HiddenEntriesButton, type HiddenEntry } from "./HiddenEntriesButton";
 import { reusableContents, shownContents } from "./shownContents";
+import {
+  forgetReuse,
+  rememberReuses,
+  UNDO_REUSE_REFUSED_MESSAGE,
+} from "./undoableReuses";
 import { unsentGroupItems, unsentGroupItemsNotes } from "./unsentGroupItems";
 import {
   rememberInvitation,
@@ -159,10 +164,6 @@ import { ModeratedNotice } from "./PublishConfirmDialog";
 
 // 02_画面配置 共通4：結果の通知は数秒で消す
 const NOTICE_DURATION_MS = 5000;
-
-// D-272：「元に戻す」より先に、ほかのメンバーがその項目を変えていたとき
-const UNDO_REUSE_REFUSED_MESSAGE =
-  "ほかのメンバーが変更したため、元に戻せませんでした。";
 
 // D-277：候補を押したときに、ほかの画面でその項目が削除されていたとき（API-34 の item_ids の422）。一括削除の文にそろえる
 const RETURN_PURCHASE_GONE_MESSAGE =
@@ -997,6 +998,7 @@ export function ListDetail({
   }
 
   // D-283（利用者の指示）：チェックの履歴を消した後の項目（API-97）を、一覧へ反映する。
+  // 「選んで追加」の「追加済み」の行から追加を取り消した後の項目（D-289、API-11）も同じ。
   // チェックを取り消したときは行が未チェックへ戻るので、隠れるのを待っている・下へ動くのを待っている分はやめる。
   // 前回の日時・1つ前・普段の購入間隔が変わり、「いつもの」「最近買ったもの」「買い足し候補」・追加欄の候補も、この値から出し直される
   function applyHistoryChange(saved: PackingListItem) {
@@ -1022,6 +1024,7 @@ export function ListDetail({
   // 戻した後にチェックした・非表示にした・消した項目は、そのまま。キーボードで押したときは、押したボタンが消えるので「選んで追加」へカーソルを移す
   function handleRecheckUsual(reused: ReusedItem[]) {
     setNotice(null);
+    for (const { id } of reused) forgetReuse(id);
     if (!pointerInput.current) pendingFocusId.current = savedItemsButtonId;
     setGroupCheckError(null);
     for (const { id, was_checked, was_hidden } of reused) {
@@ -3320,6 +3323,11 @@ export function ListDetail({
                   result.items.filter(inHiddenGroup).length;
                 applyAddedWithGroups(result);
                 const { returned, bought, hidden } = applyUnchecked(result);
+                // D-289：知らせが消えた後も、「選んで追加」の「追加済み」の行から取り消せるように覚える
+                rememberReuses(
+                  result.unchecked_items,
+                  result.reused_items ?? [],
+                );
                 setPanelOpen(false);
                 // D-271：戻した項目は「元に戻す」を添えて知らせる（お気に入り・グループから足した分は戻さない）。
                 // D-280：見た後に買われていて戻さなかった項目も知らせる。
@@ -3339,6 +3347,7 @@ export function ListDetail({
               }}
               onHistoryChanged={applyHistoryChange}
               onHistoryOutOfDate={() => syncNow()}
+              onReuseUndone={applyHistoryChange}
               onListReloaded={(latest) => {
                 // SC-08-6：409 で読み直した最新の持ち物を表示する。表示切替は残す。
                 // API-29 が返さない値（チェックした人・普段の購入間隔など）は前のまま。

@@ -23,7 +23,10 @@ import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { CheckHistoryDialog } from "@/features/lists/CheckHistoryDialog";
 import { HiddenMark } from "@/features/lists/HiddenMark";
-import { itemAdditionLimitMessage } from "@/features/lists/itemErrors";
+import {
+  itemAdditionLimitMessage,
+  itemErrorMessage,
+} from "@/features/lists/itemErrors";
 import { waitForItemSaves } from "@/features/lists/itemSaveQueue";
 import { lastChecked } from "@/features/lists/lastChecked";
 import type { ReuseWords } from "@/features/lists/recurring";
@@ -31,6 +34,13 @@ import {
   purchaseIntervalLabel,
   RESTOCK_INITIAL,
 } from "@/features/lists/restock";
+import { isOnList } from "@/features/lists/shownContents";
+import {
+  forgetReuse,
+  UNDO_REUSE_REFUSED_MESSAGE,
+  undoableReuse,
+  undoReuseBody,
+} from "@/features/lists/undoableReuses";
 import { useTokyoDay } from "@/features/lists/useTokyoDay";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
@@ -113,6 +123,8 @@ type Props = {
   onHistoryChanged: (item: PackingListItem) => void;
   // D-283：消そうとした履歴が、ほかの端末・メンバーの操作で変わっていた。親がリストを読み直す
   onHistoryOutOfDate: () => void;
+  // D-289：「追加済み」の「取り消す」で、追加する前の状態へ戻した後の項目。親が一覧へ反映する
+  onReuseUndone: (item: PackingListItem) => void;
 };
 
 // 読み込んだ結果。どの読み込みの結果かを key で区別し、古い結果を表示しない
@@ -135,10 +147,12 @@ export function SavedItemPanel({
   onListReloaded,
   onHistoryChanged,
   onHistoryOutOfDate,
+  onReuseUndone,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
+  useInputModality();
   const tabsId = useId();
   const tabs = usual ? [USUAL_TAB, ...SAVED_TABS] : SAVED_TABS;
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({
@@ -177,6 +191,11 @@ export function SavedItemPanel({
   const [expandedGroupIds, setExpandedGroupIds] = useState<number[]>([]);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  // D-289：「取り消す」を送っている項目
+  const [undoingId, setUndoingId] = useState<number | null>(null);
+  // D-189：「取り消す」は押すと消えるので、キーボードで押したときだけ、同じ項目の行の選ぶボタンへカーソルを移す
+  const focusAfterUndo = useRef<number | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -233,9 +252,23 @@ export function SavedItemPanel({
       closingMenu.current = false;
       return;
     }
-    if (!deleteTarget && !historyItem && !adding) onClose();
+    if (!deleteTarget && !historyItem && !adding && undoingId === null) {
+      onClose();
+    }
   }
   const backdrop = useBackdropDismiss(closeIfIdle);
+
+  useEffect(() => {
+    const id = focusAfterUndo.current;
+    if (id === null) return;
+    focusAfterUndo.current = null;
+    // 「もっと見る」の後ろへ移った行は出ていないので、タブへ移す
+    focusNextAfterRemoval(
+      panelRef.current?.querySelector<HTMLElement>(
+        `[data-usual-item="${id}"] button`,
+      ) ?? tabRefs.current.usual,
+    );
+  }, [usual]);
 
   // SC-08-1・3：開いたとき・カテゴリーを切り替えたときに、そのカテゴリーの候補を読む（API-31）。
   // D-172：よく使うグループ（API-39）も一緒に読み、タブを切り替えたらすぐ出せるようにする。
@@ -439,6 +472,37 @@ export function SavedItemPanel({
     }
   }
 
+  // D-289（利用者が案から選んだ）：「追加済み」の行の「取り消す」。画面下の「元に戻す」（D-271）と同じく、チェックの履歴を
+  // 増やさずに追加する前の状態（チェック済み・非表示）へ戻す。保存できてから行を変え、できなかった理由はこのパネルの下に出す
+  async function handleUndoReuse(item: PackingListItem) {
+    const reused = undoableReuse(item);
+    if (!reused || undoingId !== null || adding) return;
+
+    setUndoingId(item.id);
+    setAddError(null);
+    try {
+      await waitForItemSaves(listId);
+      const saved = await clientApi<PackingListItem>(`/items/${item.id}`, {
+        method: "PATCH",
+        body: undoReuseBody(reused),
+      });
+      forgetReuse(item.id);
+      focusAfterUndo.current = item.id;
+      onReuseUndone(saved);
+      // ほかのメンバーが先に変えていて、Laravel が戻さなかった（今日のリストに残っている）
+      if (isOnList(saved)) setAddError(UNDO_REUSE_REFUSED_MESSAGE);
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return;
+      if (failure instanceof ApiError && failure.status === 404) {
+        router.refresh();
+        return;
+      }
+      setAddError(itemErrorMessage(failure));
+    } finally {
+      setUndoingId(null);
+    }
+  }
+
   // SC-08-7：行の「…」の「お気に入りから外す」「保存を解除」。確認してから完全に削除する（項目は API-33、グループは API-41）。
   // 追加済みの持ち物・グループは残る（D-66・D-102）
   async function handleDelete() {
@@ -576,6 +640,7 @@ export function SavedItemPanel({
         {/* カテゴリーを選んでいる間は、その一覧に場所を譲る。選んだ候補（選択件数）はそのまま残る。
             利用者の指示：スクロールの線が右端の日付・「…」に重ならないよう、一覧の枠だけを右へ16px広げる（中の幅は変えない） */}
         <div
+          ref={panelRef}
           id={`${tabsId}-panel`}
           role="tabpanel"
           aria-labelledby={`${tabsId}-${tab}`}
@@ -598,6 +663,8 @@ export function SavedItemPanel({
               selectedIds={usualIds}
               onToggle={toggleUsual}
               onOpenHistory={setHistoryItem}
+              undoingId={undoingId}
+              onUndoReuse={(item) => void handleUndoReuse(item)}
             />
           ) : current === null ? (
             <LoadingRows rows={4} withSelection />
@@ -971,6 +1038,9 @@ type UsualListProps = {
   selectedIds: number[];
   onToggle: (item: PackingListItem) => void;
   onOpenHistory: (item: PackingListItem) => void;
+  // D-289：「取り消す」を送っている項目
+  undoingId: number | null;
+  onUndoReuse: (item: PackingListItem) => void;
 };
 
 // D-270（利用者が案から選んだ）：「いつもの」。このリストで2回以上チェックした項目を、リストと同じ順に
@@ -995,6 +1065,8 @@ function UsualList({
   selectedIds,
   onToggle,
   onOpenHistory,
+  undoingId,
+  onUndoReuse,
 }: UsualListProps) {
   if (restock.length === 0 && sections.length === 0 && recent.length === 0) {
     return <p>チェックした項目がここに並びます。</p>;
@@ -1010,6 +1082,8 @@ function UsualList({
       selected={selectedIds.includes(item.id)}
       onToggle={() => onToggle(item)}
       onOpenHistory={() => onOpenHistory(item)}
+      undoing={undoingId === item.id}
+      onUndoReuse={undoableReuse(item) ? () => onUndoReuse(item) : null}
     />
   );
   return (
@@ -1138,11 +1212,15 @@ type UsualRowProps = {
   selected: boolean;
   onToggle: () => void;
   onOpenHistory: () => void;
+  undoing: boolean;
+  // D-289：追加を取り消せる項目だけ（undoableReuse）。ほかは null
+  onUndoReuse: (() => void) | null;
 };
 
 // D-270：「いつもの」の1行。選ぶ印・名前（メモがあれば下に1行。見分けに要るときはグループ名も）と、右端に前回のチェック。
 // D-285：非表示にした項目は、名前の後ろに下の帯の「非表示」と同じ目に斜線の印を小さく出す（読み上げは「（非表示）」）。
-// 前回の日付は SC-07 の行と同じく押すとチェックの履歴を開く（押せる範囲は44px四方、D-249）。選ぶ操作とは分ける
+// 前回の日付は SC-07 の行と同じく押すとチェックの履歴を開く（押せる範囲は44px四方、D-249）。選ぶ操作とは分ける。
+// D-289：このアプリを開いている間に「選んで追加」から追加した項目は、「追加済み」の横に「取り消す」を出す
 function UsualRow({
   item,
   added,
@@ -1152,9 +1230,30 @@ function UsualRow({
   selected,
   onToggle,
   onOpenHistory,
+  undoing,
+  onUndoReuse,
 }: UsualRowProps) {
   const intervalLabel =
     intervalDays === null ? null : purchaseIntervalLabel(intervalDays);
+  const label = (
+    <span
+      className={`flex min-w-0 flex-col ${onUndoReuse ? "grow" : "flex-1"}`}
+    >
+      <span className={`wrap-break-word ${added ? "text-muted" : ""}`}>
+        {item.name}
+        {item.is_hidden && <HiddenMark />}
+      </span>
+      {item.memo !== null && (
+        <span className="line-clamp-1 text-xs text-muted">{item.memo}</span>
+      )}
+      {groupName !== null && (
+        <span className="line-clamp-1 text-xs text-muted">{groupName}</span>
+      )}
+    </span>
+  );
+  const addedMark = (
+    <span className="shrink-0 text-xs text-muted">追加済み</span>
+  );
   const content = (
     <>
       {added ? (
@@ -1163,22 +1262,21 @@ function UsualRow({
       ) : (
         <SelectMark selected={selected} />
       )}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className={`wrap-break-word ${added ? "text-muted" : ""}`}>
-          {item.name}
-          {item.is_hidden && <HiddenMark />}
+      {onUndoReuse ? (
+        // D-289：「取り消す」の分だけ幅が狭いので、長い名前と並びきらないときは「追加済み」を名前の下へ回す
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
+          {label}
+          {addedMark}
         </span>
-        {item.memo !== null && (
-          <span className="line-clamp-1 text-xs text-muted">{item.memo}</span>
-        )}
-        {groupName !== null && (
-          <span className="line-clamp-1 text-xs text-muted">{groupName}</span>
-        )}
-      </span>
-      {added ? (
-        <span className="shrink-0 text-xs text-muted">追加済み</span>
       ) : (
-        selected && <span className="shrink-0 text-xs text-muted">選択中</span>
+        <>
+          {label}
+          {added
+            ? addedMark
+            : selected && (
+                <span className="shrink-0 text-xs text-muted">選択中</span>
+              )}
+        </>
       )}
     </>
   );
@@ -1186,7 +1284,10 @@ function UsualRow({
     "flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 text-left";
 
   return (
-    <li className="flex items-center gap-1 border-b border-line-soft">
+    <li
+      data-usual-item={item.id}
+      className="flex items-center gap-1 border-b border-line-soft"
+    >
       {added ? (
         <div className={contentClass}>{content}</div>
       ) : (
@@ -1197,6 +1298,17 @@ function UsualRow({
           className={contentClass}
         >
           {content}
+        </button>
+      )}
+      {onUndoReuse && (
+        <button
+          type="button"
+          aria-label={`${item.name}の追加を取り消す`}
+          disabled={undoing}
+          onClick={onUndoReuse}
+          className="btn-outline ml-2 shrink-0 btn-sm tap-target"
+        >
+          取り消す
         </button>
       )}
       {lastCheckedLabel && (
