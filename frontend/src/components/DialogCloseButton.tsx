@@ -7,7 +7,7 @@ type Props = {
 };
 
 // D-299（利用者の指示）：ダイアログの見出しの右に置く「×」。動きは下の「キャンセル」「閉じる」と同じで、下のボタンも残す。
-// 短い確認（ConfirmDialog）には置かない。読み上げでは「閉じる」。
+// 短い確認（ConfirmDialog）にも同じ形で置く（D-301）。読み上げでは「閉じる」。
 // 押せる範囲は44px四方（D-73）。見出しの行の高さを変えないよう、上下と右へ8pxずつはみ出して置く
 // （見出しを包む行は flex items-start にし、見出しが2行になっても1行目の右に出す）
 export function DialogCloseButton({ onClick, disabled }: Props) {
