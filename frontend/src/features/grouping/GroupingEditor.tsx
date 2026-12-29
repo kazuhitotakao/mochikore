@@ -96,6 +96,11 @@ import {
   type DropHit,
   type Placement,
 } from "./chipPlacement";
+import {
+  collapsedKeys,
+  savedCollapsedIds,
+  splitByMemory,
+} from "./collapsedGroups";
 import { GroupNameDialog } from "./GroupNameDialog";
 import { useDragMotion } from "./useDragMotion";
 import { rememberGrouping } from "./groupingSnapshot";
@@ -108,6 +113,7 @@ import { SelectMark } from "@/features/lists/SelectionList";
 import { ShowCheckedToggle } from "@/features/lists/ShowCheckedToggle";
 import { listPagePath } from "@/features/combined-views/returnPath";
 import { useRemoteListSync } from "@/features/lists/useRemoteListSync";
+import { useCollapsedGroupingGroups } from "@/features/lists/useCollapsedGroups";
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { MAX_GROUPS } from "./validation";
 import { forgetSavedCandidates } from "@/features/saved-items/savedCandidates";
@@ -308,8 +314,19 @@ export function GroupingEditor({
   const [savedDraft, setSavedDraft] = useState(() => draftFrom(initialState));
   const [draft, setDraft] = useState(() => draftFrom(initialState));
   // SC-09（利用者の指示）：開閉は表示だけの状態。分類の保存・破棄確認やSC-07の記録とは分ける（D-59・D-110）。
-  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(
-    new Set(),
+  // D-300（利用者が案から選んだ）：たたんだ丸は、この端末にリストごとに覚える（グループのIDだけ）。
+  // まだ保存していない丸（IDがない）は、この画面の間だけ key で持ち、保存できたときに付いたIDで覚える
+  const rememberedCollapsed = useCollapsedGroupingGroups(
+    listId,
+    state.groups.map((group) => group.id),
+  );
+  const [collapsedNewGroups, setCollapsedNewGroups] = useState<
+    ReadonlySet<string>
+  >(new Set());
+  const collapsedGroups = collapsedKeys(
+    draft.groups,
+    rememberedCollapsed.collapsed,
+    collapsedNewGroups,
   );
   const [nameDialog, setNameDialog] = useState<NameDialog>(null);
   // SC-09-10：変更があるまま「読み直す」を押したときの破棄の確認
@@ -756,16 +773,27 @@ export function GroupingEditor({
     if (history.future.length === 1) focusLater(undoButtonId);
   }
 
+  // D-300：丸をたたむ・開く。保存してあるグループは端末に覚え、まだ保存していない丸はこの画面の間だけ持つ
+  function setCollapsed(keys: readonly string[], value: boolean) {
+    const { ids, unsaved } = splitByMemory(draft.groups, keys);
+    if (ids.length > 0) rememberedCollapsed.setMany(ids, value);
+    if (unsaved.length > 0) {
+      setCollapsedNewGroups((current) => {
+        const next = new Set(current);
+        for (const key of unsaved) {
+          if (value) next.add(key);
+          else next.delete(key);
+        }
+        return next;
+      });
+    }
+  }
+
   function toggleCollapsed(key: string) {
     if (busy || draggingId !== null) return;
     // D-183：たたむ丸の入力欄は閉じる（たたんだ丸には出さない）
     if (addingTo === key) setAddingTo(undefined);
-    setCollapsedGroups((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setCollapsed([key], !collapsedGroups.has(key));
   }
 
   // 未分類は振り分ける持ち物を探す場所なので、まとめてたたむ対象に含めない（SC-09、利用者の指示）。
@@ -774,10 +802,9 @@ export function GroupingEditor({
     if (!allGroupsCollapsed && typeof addingTo === "string") {
       setAddingTo(undefined);
     }
-    setCollapsedGroups(
-      allGroupsCollapsed
-        ? new Set()
-        : new Set(shownGroups.map((group) => group.key)),
+    setCollapsed(
+      shownGroups.map((group) => group.key),
+      !allGroupsCollapsed,
     );
   }
 
@@ -983,13 +1010,7 @@ export function GroupingEditor({
     // 別の欄で書いていた分は、欄外を押したときと同じく足して閉じてから移す
     commitOpenAddField();
     flushSync(() => {
-      if (key !== null && collapsedGroups.has(key)) {
-        setCollapsedGroups((current) => {
-          const next = new Set(current);
-          next.delete(key);
-          return next;
-        });
-      }
+      if (key !== null && collapsedGroups.has(key)) setCollapsed([key], false);
       setAddingTo(key);
     });
   }
@@ -1043,11 +1064,7 @@ export function GroupingEditor({
     );
     const itemIds = inGroup.filter((id) => !keptIds.has(id));
     if (addingTo === key) setAddingTo(undefined);
-    setCollapsedGroups((current) => {
-      const next = new Set(current);
-      next.delete(key);
-      return next;
-    });
+    setCollapsed([key], false);
     changeDraft(
       arrangedDraft(
         withoutItems(
@@ -1198,6 +1215,12 @@ export function GroupingEditor({
       );
       // D-148：次にこの画面を使い回して開いたときに、保存した分類から始める
       rememberGrouping(listId, saved);
+      // D-300：たたんでいた新しい丸は、付いたIDで端末に覚える（次に開いたときもたたんでおく）
+      const newlySaved = savedCollapsedIds(
+        collapsedNewGroups,
+        saved.group_key_map,
+      );
+      if (newlySaved.length > 0) rememberedCollapsed.setMany(newlySaved, true);
       // 移動が終わるまで保存中のままにして、二重に保存しない（28-02）
       leaveToList();
     } catch (failure) {

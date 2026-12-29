@@ -6,8 +6,10 @@ import { readStored, subscribeStored, writeStored } from "@/lib/deviceMemory";
 // D-110：SC-07 でたたんだグループを、この端末のブラウザにリストごとに覚える（利用者の指示）。
 // 覚えるのはグループのIDだけで、名前などリストの中身は入れない。別の端末とは共有しない。
 // D-124：まとめ表示（SC-20）でたたんだリストも、同じ仕組みでまとめ表示ごとにリストのIDを覚える
+// D-300：項目を整理（SC-09）でたたんだグループも、同じ仕組みでリストごとに覚える（SC-07 の記録とは別）
 const KEY_PREFIX = "mochikore:collapsed-groups:";
 const COMBINED_KEY_PREFIX = "mochikore:collapsed-lists:";
+const GROUPING_KEY_PREFIX = "mochikore:collapsed-grouping:";
 const NONE: readonly number[] = [];
 
 // useSyncExternalStore は同じ値なら同じ配列を求めるので、読んだ文字列ごとに控える
@@ -59,6 +61,18 @@ export function useCollapsedLists(viewId: number, listIds: readonly number[]) {
   return useCollapsedIds(`${COMBINED_KEY_PREFIX}${viewId}`, listIds);
 }
 
+/**
+ * D-300（利用者が案から選んだ）：項目を整理（SC-09）でたたんだグループのIDと、たたむ・開く操作。
+ * SC-07 のたたみ方（D-110）とは別に、リストごとに覚える（SC-07 でたたんでも SC-09 は変わらず、逆も同じ）。
+ * groupIds には、最後に読んだ分類（API-29）のグループのIDを渡す。まだ保存していない丸はIDがないので、ここでは覚えない
+ */
+export function useCollapsedGroupingGroups(
+  listId: number,
+  groupIds: readonly number[],
+) {
+  return useCollapsedIds(`${GROUPING_KEY_PREFIX}${listId}`, groupIds);
+}
+
 function useCollapsedIds(key: string, currentIds: readonly number[]) {
   const stored = useSyncExternalStore(
     subscribeStored,
@@ -85,5 +99,18 @@ function useCollapsedIds(key: string, currentIds: readonly number[]) {
     writeStored(key, next.length > 0 ? JSON.stringify(next) : null);
   }
 
-  return { collapsed, toggle, set };
+  // D-300：まとめてたたむ・開く（SC-09 の「すべてたたむ」・保存できた新しいグループ）。1回で書く。
+  // 今のIDにないもの（保存で付いたばかりのID）も、たたむときは入れる
+  function setMany(ids: readonly number[], value: boolean) {
+    const current = readIds(key).filter((existing) =>
+      currentIds.includes(existing),
+    );
+    const next = value
+      ? [...current, ...ids.filter((id) => !current.includes(id))]
+      : current.filter((existing) => !ids.includes(existing));
+    if (next.length === current.length) return;
+    writeStored(key, next.length > 0 ? JSON.stringify(next) : null);
+  }
+
+  return { collapsed, toggle, set, setMany };
 }
