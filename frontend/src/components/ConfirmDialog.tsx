@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { DialogCloseButton } from "./DialogCloseButton";
 import { useBackdropDismiss } from "./useBackdropDismiss";
 import { openModal } from "./openModal";
 
@@ -31,7 +32,8 @@ type Props = {
 
 // 02_画面配置 共通5：確認文と2つのボタン。
 // ブラウザの dialog を使い、開いている間は後ろの画面を操作できないようにする。
-// Esc・外枠を押したときは「キャンセル」と同じ（外枠は利用者の指示）。送信中は閉じない
+// Esc・外枠を押したときは「キャンセル」と同じ（外枠は利用者の指示）。送信中は閉じない。
+// D-301（利用者の指示）：見出しの右の「×」でも、「キャンセル」と同じく閉じる（ほかのダイアログとそろえる、D-299）
 export function ConfirmDialog({
   open,
   title,
@@ -61,7 +63,7 @@ export function ConfirmDialog({
     if (!dialog) return;
     // 共通5（利用者の指示）：ブラウザは最初のボタン（「キャンセル」）にカーソルを置き、iPhone の Safari では
     // 指で開いてもカーソルの丸い線が出る。ボタンではなくダイアログ自体にカーソルを置き、線を出さない。
-    // Enter を押しただけでは実行されず、Tab で「キャンセル」から順に移れる（D-143 で全部のダイアログを同じにした）
+    // Enter を押しただけでは実行されず、Tab で「×」「キャンセル」の順に移れる（D-143 で全部のダイアログを同じにした）
     if (open) openModal(dialog);
     if (!open && dialog.open) dialog.close();
   }, [open]);
@@ -80,9 +82,14 @@ export function ConfirmDialog({
       {...backdrop}
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground outline-none backdrop:bg-overlay/50"
     >
-      <h2 id={titleId} className="mb-3 text-lg font-bold">
-        {title}
-      </h2>
+      {/* D-301：すき間はほかのダイアログ（gap-3）より詰める。幅360pxで、いちばん長い見出し（13文字。
+          「公開リストを削除しますか？」など）を今までどおり1行に収めるため。「×」の印は44pxの枠の中央なので、詰めても見出しとは離れて見える */}
+      <div className="mb-3 flex items-start justify-between gap-1">
+        <h2 id={titleId} className="min-w-0 text-lg font-bold">
+          {title}
+        </h2>
+        <DialogCloseButton onClick={onCancel} disabled={busy} />
+      </div>
       <div id={messageId}>
         <div className="space-y-1">
           {Children.map(message, (paragraph) => (
