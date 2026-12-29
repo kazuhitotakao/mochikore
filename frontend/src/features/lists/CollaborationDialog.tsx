@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -231,9 +232,12 @@ export function CollaborationDialog({
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
       <div className="flex min-h-0 flex-col gap-4">
-        <h2 id={titleId} className="text-lg font-bold">
-          共同編集
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={titleId} className="text-lg font-bold">
+            共同編集
+          </h2>
+          <DialogCloseButton onClick={closeIfIdle} disabled={sending} />
+        </div>
         <p className="text-sm text-muted">
           {isOwner
             ? "招待した人と、このリストの項目を一緒に追加・チェックできます。リストの名前の変更・削除ができるのは、あなただけです。"

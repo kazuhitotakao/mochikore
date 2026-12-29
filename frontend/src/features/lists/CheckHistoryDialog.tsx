@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { focusNextAfterRemoval } from "@/components/menuFocus";
 import { openModal } from "@/components/openModal";
 import { RowMenu } from "@/components/RowMenu";
@@ -242,9 +243,12 @@ export function CheckHistoryDialog({
     >
       <div className="flex min-h-0 flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 id={titleId} className="text-lg font-bold">
-            チェックの履歴
-          </h2>
+          <div className="flex items-start justify-between gap-3">
+            <h2 id={titleId} className="text-lg font-bold">
+              チェックの履歴
+            </h2>
+            <DialogCloseButton onClick={onClose} />
+          </div>
           <p className="text-sm text-muted wrap-break-word">{itemName}</p>
           {intervalDays !== null && (
             <p className="text-sm text-muted">

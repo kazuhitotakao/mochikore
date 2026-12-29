@@ -9,6 +9,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { FieldError } from "@/components/FieldError";
 import { openModal } from "@/components/openModal";
 import { LimitedInput } from "@/components/LimitedInput";
@@ -262,9 +263,14 @@ export function TransferItemsDialog<R extends ItemImportResult>({
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <h2 id={headingId} className="text-lg font-bold">
-          {wording.heading}（{itemIds.length}件）
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          {/* D-299：「×」の分だけ見出しの幅が狭くなるので、折り返すときは「（n件）」の前で折る */}
+          <h2 id={headingId} className="text-lg font-bold">
+            {wording.heading}
+            <span className="whitespace-nowrap">（{itemIds.length}件）</span>
+          </h2>
+          <DialogCloseButton onClick={closeIfIdle} disabled={sending} />
+        </div>
 
         {error && (
           <p role="alert" className="text-danger">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { FieldError } from "@/components/FieldError";
 import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
@@ -150,9 +151,15 @@ export function DeleteAccountDialog({
           noValidate
           className="flex min-h-0 flex-col gap-4"
         >
-          <h2 id={titleId} className="text-lg font-bold">
-            アカウント削除
-          </h2>
+          <div className="flex items-start justify-between gap-3">
+            <h2 id={titleId} className="text-lg font-bold">
+              アカウント削除
+            </h2>
+            <DialogCloseButton
+              onClick={() => setOpen(false)}
+              disabled={submitting}
+            />
+          </div>
           <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain">
             {/* 狭い画面（iPhone SE くらいの高さ）でも2つの選択肢が最初から見えるよう、削除するデータの説明より上に置く。
                 説明の下に置いていたときは、選択肢が欄の途中で切れ、「すべて削除する」はスクロールしないと見えなかった（利用者の報告・案から選んだ） */}

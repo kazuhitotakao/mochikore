@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { openModal } from "@/components/openModal";
 
@@ -49,9 +50,15 @@ export function MoveItemDialog({
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
       <div className="flex min-h-0 flex-col gap-4">
-        <h2 id={titleId} className="text-lg font-bold wrap-break-word">
-          {title}
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2
+            id={titleId}
+            className="min-w-0 text-lg font-bold wrap-break-word"
+          >
+            {title}
+          </h2>
+          <DialogCloseButton onClick={onCancel} />
+        </div>
         {/* 動かす範囲の端でボタンの枠・カーソルの線が切れないよう、外側に少し余白を取る */}
         <ul className="-m-1 flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-1">
           {targets.map((target) => {

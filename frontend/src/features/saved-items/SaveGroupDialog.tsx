@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { openModal } from "@/components/openModal";
 import { FieldError } from "@/components/FieldError";
 import { LimitedInput } from "@/components/LimitedInput";
@@ -133,9 +134,12 @@ export function SaveGroupDialog({
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <h2 id="save-group-heading" className="text-lg font-bold">
-          グループを保存
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id="save-group-heading" className="text-lg font-bold">
+            グループを保存
+          </h2>
+          <DialogCloseButton onClick={onClose} disabled={submitting} />
+        </div>
 
         {formError && (
           <p role="alert" className="text-danger">
