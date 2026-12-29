@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { openModal } from "@/components/openModal";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { readStored, writeStored } from "@/lib/deviceMemory";
@@ -162,9 +163,12 @@ export function TextExportDialog({ source, hasCheckStates, onClose }: Props) {
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50 open:flex open:flex-col"
     >
       <div className="flex min-h-0 flex-col gap-4">
-        <h2 id={titleId} className="text-lg font-bold">
-          テキストでコピー
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={titleId} className="text-lg font-bold">
+            テキストでコピー
+          </h2>
+          <DialogCloseButton onClick={onClose} />
+        </div>
 
         <fieldset className="flex flex-col">
           <legend className="mb-1 text-sm font-bold">形式</legend>

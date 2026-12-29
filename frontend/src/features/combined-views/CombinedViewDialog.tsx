@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { FieldError } from "@/components/FieldError";
 import { openModal } from "@/components/openModal";
 import { LimitedInput } from "@/components/LimitedInput";
@@ -210,9 +211,12 @@ export function CombinedViewDialog({
         noValidate
         className="flex min-h-0 grow flex-col gap-4"
       >
-        <h2 id={titleId} className="text-lg font-bold">
-          {view ? "まとめ表示を編集" : "まとめ表示を作る"}
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={titleId} className="text-lg font-bold">
+            {view ? "まとめ表示を編集" : "まとめ表示を作る"}
+          </h2>
+          <DialogCloseButton onClick={closeIfIdle} disabled={sending} />
+        </div>
 
         {(limitReached || formError) && (
           <p role="alert" className="text-danger">

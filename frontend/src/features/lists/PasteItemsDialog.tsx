@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { SwitchIndicator } from "@/components/SwitchIndicator";
 import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -238,7 +239,7 @@ export function PasteItemsDialog({
           if (!sending) onCancel(true);
         }}
         // D-164（利用者の指示）：プレビューで直した内容をなくさないよう、外枠を押しても閉じない（共通5の例外）。
-        // 閉じるのは「キャンセル」と Esc だけ
+        // 閉じるのは「キャンセル」・「×」（D-299）と Esc だけ
         style={
           frame
             ? {
@@ -252,9 +253,12 @@ export function PasteItemsDialog({
         className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
       >
         <div className="flex h-full min-h-0 flex-col gap-3">
-          <h2 id={titleId} className="text-lg font-bold">
-            まとめて追加
-          </h2>
+          <div className="flex items-start justify-between gap-3">
+            <h2 id={titleId} className="text-lg font-bold">
+              まとめて追加
+            </h2>
+            <DialogCloseButton onClick={() => onCancel()} disabled={sending} />
+          </div>
           <p id={summaryId} role="status">
             {empty ? (
               "追加する項目がありません。"

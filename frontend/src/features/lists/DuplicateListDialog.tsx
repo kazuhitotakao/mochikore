@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { FieldError } from "@/components/FieldError";
 import { openModal } from "@/components/openModal";
 import { LimitedInput } from "@/components/LimitedInput";
@@ -115,9 +116,12 @@ export function DuplicateListDialog({
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <h2 id={titleId} className="text-lg font-bold">
-          リストを複製
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={titleId} className="text-lg font-bold">
+            リストを複製
+          </h2>
+          <DialogCloseButton onClick={closeIfIdle} disabled={sending} />
+        </div>
 
         {formError && (
           <p role="alert" className="text-danger">

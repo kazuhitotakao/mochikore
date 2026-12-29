@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { openModal } from "@/components/openModal";
 import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
@@ -182,9 +183,12 @@ export function ShareLinkDialog({
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
       <div className="flex flex-col gap-4">
-        <h2 id={titleId} className="text-lg font-bold">
-          限定公開
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={titleId} className="text-lg font-bold">
+            限定公開
+          </h2>
+          <DialogCloseButton onClick={closeIfIdle} disabled={sending} />
+        </div>
         <div className="flex flex-col gap-2">
           <label htmlFor={urlId} className="text-sm text-muted">
             リンクを知っている人は、ログインしていなくても見られます。

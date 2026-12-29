@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { FieldError } from "@/components/FieldError";
 import { openModal } from "@/components/openModal";
 import { LimitedInput } from "@/components/LimitedInput";
@@ -86,9 +87,12 @@ export function GroupNameDialog({
         className="flex min-h-0 flex-col gap-4"
       >
         <div className="flex flex-col gap-1">
-          <h2 id={titleId} className="text-lg font-bold">
-            {title}
-          </h2>
+          <div className="flex items-start justify-between gap-3">
+            <h2 id={titleId} className="text-lg font-bold">
+              {title}
+            </h2>
+            <DialogCloseButton onClick={onCancel} />
+          </div>
           {description && (
             <p
               id={descriptionId}

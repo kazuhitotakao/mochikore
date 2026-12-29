@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import { DialogCloseButton } from "@/components/DialogCloseButton";
 import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { openModal } from "@/components/openModal";
 import { clientApi } from "@/lib/api/client";
@@ -273,9 +274,13 @@ export function AvatarCropDialog({
       // D-188（利用者の指示）：画面に収め、ボタンをいつも見せる。低い画面では写真の枠を縮める（それでも入りきらない画面では、ダイアログの中を動かす）
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-background p-6 text-foreground backdrop:bg-overlay/50"
     >
-      <h2 id={titleId} className="text-lg font-bold">
-        写真の位置と大きさ
-      </h2>
+      {/* D-299：「×」は Esc・外枠と同じく閉じるだけ。写真を選び直すのは下の「キャンセル」（D-237） */}
+      <div className="flex items-start justify-between gap-3">
+        <h2 id={titleId} className="text-lg font-bold">
+          写真の位置と大きさ
+        </h2>
+        <DialogCloseButton onClick={cancelIfIdle} disabled={sending} />
+      </div>
       <p id={hintId} className="mt-1 text-sm text-muted">
         写真を動かして、丸の中に入れる部分を決めます。
       </p>
