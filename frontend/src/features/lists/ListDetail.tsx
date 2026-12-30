@@ -132,8 +132,26 @@ import {
   itemAdditionLimitMessage,
   itemErrorMessage,
 } from "./itemErrors";
-import { keepsCheckRecord, opensRecheckWindow } from "./checkRecord";
+import {
+  checkedLocally,
+  keepsCheckRecord,
+  opensRecheckWindow,
+  restoreCheck,
+} from "./checkRecord";
 import { enqueueItemSave, waitForItemSaves } from "./itemSaveQueue";
+import {
+  CHECK_SAVE_TIMEOUT_MS,
+  dropUnsentChecks,
+  flushUnsentChecks,
+  hasUnsentChecks,
+  holdUnsentCheck,
+  isConnectionFailure,
+  reconcileUnsentChecks,
+  unsentCheckOf,
+  withUnsentChecks,
+  type UnsentCheck,
+} from "./unsentChecks";
+import { useUnsentChecks } from "./useUnsentChecks";
 import {
   isFailedCheck,
   rememberFailedCheck,
@@ -241,26 +259,6 @@ function byListOrder(a: PackingListItem, b: PackingListItem): number {
   return a.sort_order - b.sort_order || a.id - b.id;
 }
 
-// D-146：画面だけで変えたチェック（保存の前）。付けたときは前回の日付を今にし（D-122）、それまでの前回を1つ前にする（D-270）。
-// チェックした人は保存できてから出す（前にチェックした人の名前を出さないよう、空にしておく、D-130）。
-// 付けた日時は、保存できるまで端末の時刻（at）で持つ。保存できたら Laravel の日時に替え、その組を覚える（savedChecks、D-280）
-function checkedLocally(
-  item: PackingListItem,
-  checked: boolean,
-  at = new Date().toISOString(),
-): PackingListItem {
-  if (item.is_checked === checked) return item;
-  return {
-    ...item,
-    is_checked: checked,
-    last_checked_at: checked ? at : item.last_checked_at,
-    previous_checked_at: checked
-      ? item.last_checked_at
-      : item.previous_checked_at,
-    checked_by: checked ? null : item.checked_by,
-  };
-}
-
 // D-245（利用者が案から選んだ）：1件ずつ押したチェック。外してから1分以内の付け直しは、前回のチェックとチェックした人を
 // 変えずに出す（保存しても変わらない。「今日」を一度出してから戻さない）。外した時刻は recentUnchecks に覚える
 function toggledLocally(
@@ -279,20 +277,6 @@ function toggledLocally(
   return keepRecord
     ? { ...item, is_checked: true }
     : checkedLocally(item, checked);
-}
-
-// 保存に失敗したとき、押す前のチェック・前回の日付・チェックした人に戻す
-function restoreCheck(
-  item: PackingListItem,
-  previous: PackingListItem,
-): PackingListItem {
-  return {
-    ...item,
-    is_checked: previous.is_checked,
-    last_checked_at: previous.last_checked_at,
-    previous_checked_at: previous.previous_checked_at,
-    checked_by: previous.checked_by,
-  };
 }
 
 // D-130・D-223：チェックした人・追加・変えた人は、API-07 と、チェック・名前・メモを変える応答や項目を足す応答だけが返す。
@@ -411,8 +395,9 @@ export function ListDetail({
   // （足した持ち物・付けたチェックが、裏で読み直すまで一瞬消えて見えないように）。読み直した内容は、届いたら取り込む
   const snapshotAt = snapshotKey(list.id, combined?.viewId);
   const reused = useReusedRender(renderId);
-  const [initial] = useState(
-    () => (reused && lastSeenList(snapshotAt)) || list,
+  // D-302：まだ送っていないチェックは、画面を離れて戻っても（まとめ表示との行き来も）付けたまま出す
+  const [initial] = useState(() =>
+    withUnsentChecks(list.id, (reused && lastSeenList(snapshotAt)) || list),
   );
   // D-250：状態は隠した項目・グループも含む全部を持つ（allItems・allGroups）。並べ替えの保存（API-19・36）と
   // 開き直し用の控えだけが全部を使い、一覧・件数・操作は隠したものを除いた items・groups を使う
@@ -691,6 +676,11 @@ export function ListDetail({
   const unsavedChanges = useUnsavedChanges(list.id, {
     onEdited: handleEdited,
     onFailed: handleEditFailed,
+  });
+  // D-302：通信できなくて、まだ送っていないチェックの数（画面を離れて戻っても残る）。通信が戻ったら送り、結果をここで受け取る
+  const unsentCheckCount = useUnsentChecks(list.id, {
+    onSent: (_check, saved) => handleUnsentSent(saved),
+    onRefused: handleUnsentRefused,
   });
   const { delayedIds, hideLater, cancelHide, isWaitingToHide } =
     useDelayedHide(handleHideDelayEnd);
@@ -1123,6 +1113,12 @@ export function ListDetail({
     hidden: PackingListItem[];
   } {
     if (saved.length === 0) return { returned: [], bought: [], hidden: [] };
+    // D-302：Laravel が返した状態に替えるので、その項目のまだ送っていないチェックは送らない
+    dropUnsentChecks(
+      list.id,
+      "item",
+      saved.map((item) => item.id),
+    );
     const savedById = new Map(saved.map((item) => [item.id, item]));
     const result = splitReturned(
       allItems.map((item) =>
@@ -1209,6 +1205,8 @@ export function ListDetail({
       const { id, was_checked, was_hidden } = entry;
       const item = items.find((candidate) => candidate.id === id);
       if (!item || item.is_checked) continue;
+      // D-302：戻した後に付けて外し、その外したチェックをまだ送れていない項目も、そのまま（後から送る分と食い違わせない）
+      if (unsentCheckOf(list.id, "item", item.id)) continue;
       const reopened = reopenedGroupOf(item, entry);
       if (reopened) closing.push(reopened.id);
       if (!was_checked) {
@@ -1322,6 +1320,8 @@ export function ListDetail({
     const shownCheckedAt = shown?.last_checked_at ?? null;
     setReturningIds((current) => new Set(current).add(itemId));
     try {
+      // D-302：まだ送っていないチェックがあれば、先に送ってみる（その結果も下で待つ）
+      flushUnsentChecks(list.id);
       await waitForItemSaves(list.id);
       // 付けたばかりのチェックが保存できなかったときは、画面でも外れた（理由は画面下に出ている）。
       // Laravel にもチェックがないので、戻す通信は送らない
@@ -1459,8 +1459,12 @@ export function ListDetail({
       rememberMemberCount(latest.id, latest.member_count);
       rememberInvitation(latest.id, latest.invite_token !== null);
     }
-    setItems(latest.items);
-    setGroups(latest.groups);
+    // D-302：まだ送っていないチェックは、読み直した内容の上に重ねて出す（通信が戻るまで消さない）。
+    // ほかのメンバーが消した項目の分は手放し、同じ状態になっていた項目は、その記録のまま出す
+    reconcileUnsentChecks(list.id, latest);
+    const shown = withUnsentChecks(list.id, latest);
+    setItems(shown.items);
+    setGroups(shown.groups);
     // D-293：ほかのメンバーがグループごと隠した。その後の取り消しで、古い状態へ戻さない
     for (const group of latest.groups) {
       if (group.is_hidden) forgetReopenedGroup(group.id);
@@ -1571,6 +1575,8 @@ export function ListDetail({
   function handleChecksReset() {
     groupCheckUndo.current.clear();
     recentUnchecks.current.clear();
+    // D-302：全部外せたので、まだ送っていないチェックは送らない
+    dropUnsentChecks(list.id);
     for (const group of groups) {
       cancelGroupHide(group.id);
       emptyGroupCheckVersions.current.set(
@@ -2322,6 +2328,8 @@ export function ListDetail({
 
   function clearEmptyGroupCheck(groupId: number | null) {
     if (groupId === null) return;
+    // D-302：項目が入ったグループの、まだ送っていない空のときのチェックは送らない
+    dropUnsentChecks(list.id, "group", [groupId]);
     emptyGroupCheckVersions.current.set(
       groupId,
       (emptyGroupCheckVersions.current.get(groupId) ?? 0) + 1,
@@ -2348,16 +2356,46 @@ export function ListDetail({
     if (!checked) cancelGroupHide(groupId);
     else if (!shown) hideGroupLater(groupId);
     setGroupCheck(groupId, checked);
+    // D-302：通信できないときは、押す前に戻さず、送らずに残す（通信が戻ったら送る）。
+    // 送っている間に項目が入ったグループの分は残さない（チェックは外れている、D-106）
+    const hold = (attempted: boolean) => {
+      if ((emptyGroupCheckVersions.current.get(groupId) ?? 0) !== version)
+        return;
+      holdUnsentCheck(list.id, {
+        kind: "group",
+        id: groupId,
+        wanted: checked,
+        wasChecked: !checked,
+        before: null,
+        shownCheckedAt: null,
+        attempted,
+      });
+    };
+    // まだ送っていないチェックを押し直したら、送る状態だけを替える
+    if (unsentCheckOf(list.id, "group", groupId)) {
+      hold(false);
+      return;
+    }
     enqueueItemSave(list.id, async () => {
+      // 先に残したチェックがあれば、その後ろに並べる（押した順に送る）
+      if (hasUnsentChecks(list.id)) {
+        hold(false);
+        return;
+      }
       try {
         await clientApi<void>(`/groups/${groupId}/check`, {
           method: "PATCH",
           body: { is_checked: checked },
+          timeoutMs: CHECK_SAVE_TIMEOUT_MS,
         });
       } catch (failure) {
         if (redirectIfAuthError(failure)) return;
         if (isNotFound(failure)) {
           router.refresh();
+          return;
+        }
+        if (isConnectionFailure(failure)) {
+          hold(true);
           return;
         }
         // 送っている間に持ち物が入った（チェックは外れている）ときは戻さない（D-106）
@@ -2430,14 +2468,36 @@ export function ListDetail({
     for (const id of targetIds) recentUnchecks.current.delete(id);
     const shownCheckedAt = new Date().toISOString();
     setItems((current) =>
-      current.map((item) =>
-        targetIds.has(item.id)
-          ? checkedLocally(item, checked, shownCheckedAt)
-          : item,
-      ),
+      current.map((item) => {
+        if (!targetIds.has(item.id)) return item;
+        // D-302：まだ送っていないチェックを元の状態へ戻すときは、前回のチェックも押す前のまま出す
+        const unsent = unsentCheckOf(list.id, "item", item.id);
+        return unsent?.before && unsent.wasChecked === checked
+          ? restoreCheck(item, unsent.before)
+          : checkedLocally(item, checked, shownCheckedAt);
+      }),
     );
+    // D-302：通信できないときは、押す前に戻さず、変えた項目を1件ずつ送らずに残す（通信が戻ったら、押した順に送る）
+    const hold = (attempted: boolean) => {
+      for (const item of changedItems) {
+        holdUnsentCheck(list.id, {
+          kind: "item",
+          id: item.id,
+          wanted: checked,
+          wasChecked: item.is_checked,
+          before: item,
+          shownCheckedAt: checked ? shownCheckedAt : item.last_checked_at,
+          attempted,
+        });
+      }
+    };
 
     enqueueItemSave(list.id, async () => {
+      // 先に残したチェックがあれば、その後ろに並べる（押した順に送る）
+      if (hasUnsentChecks(list.id)) {
+        hold(false);
+        return;
+      }
       setGroupChecking(groupId);
       try {
         // D-122：変えた後の持ち物（チェックと前回の日付）が返る
@@ -2446,6 +2506,7 @@ export function ListDetail({
           {
             method: "PATCH",
             body: { item_ids: [...targetIds], is_checked: checked },
+            timeoutMs: CHECK_SAVE_TIMEOUT_MS,
           },
         );
         if (checked) {
@@ -2464,7 +2525,11 @@ export function ListDetail({
           router.refresh();
           return;
         }
-        // 失敗したら、押す前の状態に戻す（通信は自動では送り直さない）
+        if (isConnectionFailure(failure)) {
+          hold(true);
+          return;
+        }
+        // 通信のほかの理由で失敗したら、押す前の状態に戻す（自動では送り直さない）
         if (checked) {
           for (const item of changedItems) {
             rememberFailedCheck(item.id, shownCheckedAt);
@@ -2513,6 +2578,9 @@ export function ListDetail({
         undoHidden?: boolean;
         // D-293：そのとき再表示したグループの、前の状態
         reopened?: ReopenedGroup;
+        // D-302：先に送った同じ項目のチェックに返事がなかった（Laravel に届いたか分からない）。
+        // 元の状態へ押し直していても、最後の状態を送る
+        resend?: boolean;
       }
     >(),
   );
@@ -2526,9 +2594,30 @@ export function ListDetail({
   function handleToggleCheck(item: PackingListItem) {
     const checked = !item.is_checked;
     setGroupCheckError(null);
+    const pending = pendingItemChecks.current.get(item.id);
+    // D-302：まだ送っていないチェックを押し直したら、送る状態だけを替える。
+    // 元の状態へ戻したときは、前回のチェックも押す前のまま出す（送っていないチェックの日時を残さない）
+    const unsent = pending
+      ? undefined
+      : unsentCheckOf(list.id, "item", item.id);
+    if (unsent?.before) {
+      recentUnchecks.current.delete(item.id);
+      const before = restoreCheck(item, unsent.before);
+      const restored =
+        unsent.wasChecked === checked
+          ? before
+          : checkedLocally(before, checked);
+      handleChanged(restored);
+      holdUnsentCheck(list.id, {
+        ...unsent,
+        wanted: checked,
+        shownCheckedAt: restored.last_checked_at,
+        attempted: false,
+      });
+      return;
+    }
     const shown = toggledLocally(item, recentUnchecks.current);
     handleChanged(shown);
-    const pending = pendingItemChecks.current.get(item.id);
     if (pending) {
       // D-272：まだ送っていない「元に戻す」を外したら、戻したままになる。次のチェックは新しい購入として出す
       if (pending.undoReuse) recentUnchecks.current.delete(item.id);
@@ -2550,7 +2639,17 @@ export function ListDetail({
     const pending = pendingItemChecks.current.get(itemId);
     pendingItemChecks.current.delete(itemId);
     // 送る前に押し直して元に戻っていれば、送らない
-    if (!pending || pending.wanted === pending.before.is_checked) return;
+    if (
+      !pending ||
+      (pending.wanted === pending.before.is_checked && !pending.resend)
+    )
+      return;
+    // D-302：先に残したチェックがあれば、その後ろに並べる（押した順に送る。通信できない間に、1件ずつ返事を待たない）。
+    // 「元に戻す」（D-271）は今までどおり送る
+    if (!pending.undoReuse && hasUnsentChecks(list.id)) {
+      holdItemCheck(itemId, pending, pending.resend === true);
+      return;
+    }
     try {
       const undoing = pending.undoReuse
         ? { was_checked: true, was_hidden: pending.undoHidden === true }
@@ -2560,6 +2659,7 @@ export function ListDetail({
         body: undoing
           ? undoReuseBody(undoing, pending.reopened)
           : { is_checked: pending.wanted },
+        timeoutMs: undoing ? undefined : CHECK_SAVE_TIMEOUT_MS,
       });
       // D-272：「元に戻す」より先にほかのメンバーが変えていたら、Laravel はチェックを付けない（新しい購入にもしない）。
       // その後にまた押していなければ、行を外れたままに戻して知らせる。
@@ -2594,6 +2694,18 @@ export function ListDetail({
       if (redirectIfAuthError(failure)) return;
       if (isNotFound(failure)) {
         router.refresh();
+        return;
+      }
+      // D-302（利用者が案から選んだ）：通信できないときは、押す前に戻さず、送らずに残す（通信が戻ったら送る）。
+      // その後にまた押していれば、その操作に引き継ぐ：押す前の状態は今回のものを使い、返事のなかった今回の分が
+      // Laravel に届いていても食い違わないよう、元の状態へ戻していても送る
+      if (!pending.undoReuse && isConnectionFailure(failure)) {
+        const newer = pendingItemChecks.current.get(itemId);
+        if (!newer) holdItemCheck(itemId, pending, true);
+        else if (!newer.undoReuse) {
+          newer.before = pending.before;
+          newer.resend = true;
+        }
         return;
       }
       // 新しく付けたチェック（端末の時刻を出していた）が保存できなかったことを覚える（D-280）。
@@ -2632,6 +2744,91 @@ export function ListDetail({
       }
       setGroupCheckError(itemErrorMessage(failure));
     }
+  }
+
+  // D-302：1件のチェックを、送らずに残す。元の状態へ押し直していたら、前回のチェックも押す前に戻す
+  function holdItemCheck(
+    itemId: number,
+    pending: {
+      wanted: boolean;
+      before: PackingListItem;
+      shownCheckedAt: string | null;
+    },
+    attempted: boolean,
+  ) {
+    const { wanted, wasChecked, before } = holdUnsentCheck(list.id, {
+      kind: "item",
+      id: itemId,
+      wanted: pending.wanted,
+      wasChecked: pending.before.is_checked,
+      before: pending.before,
+      shownCheckedAt: pending.shownCheckedAt,
+      attempted,
+    });
+    if (wanted !== wasChecked || !before) return;
+    setItems((current) =>
+      current.map((item) =>
+        item.id === itemId && item.is_checked === wanted
+          ? restoreCheck(item, before)
+          : item,
+      ),
+    );
+  }
+
+  // D-302：残したチェックを送れた。保存できた記録を取り込む（空のグループのチェックには記録がない）。
+  // 送る前に、ほかの操作の応答で画面のチェックが替わっていたら（履歴の削除など）、Laravel に届いた状態に合わせる
+  function handleUnsentSent(saved: PackingListItem | null) {
+    if (!saved) return;
+    const shown = allItems.find((item) => item.id === saved.id);
+    if (
+      shown &&
+      shown.is_checked !== saved.is_checked &&
+      !pendingItemChecks.current.has(saved.id) &&
+      !unsentCheckOf(list.id, "item", saved.id)
+    ) {
+      applyHistoryChange(saved);
+      return;
+    }
+    mergeSavedCheckDetails([saved]);
+  }
+
+  // D-302：残したチェックが、通信のほかの理由で保存できなかった。今までの失敗と同じく、押す前に戻して理由を出す
+  function handleUnsentRefused(check: UnsentCheck, failure: unknown) {
+    if (redirectIfAuthError(failure)) return;
+    if (isNotFound(failure)) {
+      // ほかのメンバーが消した項目・グループのチェックは送らない。行がまだ出ていれば、読み直して今の内容にする
+      const shown =
+        check.kind === "item"
+          ? allItems.some((item) => item.id === check.id)
+          : allGroups.some((group) => group.id === check.id);
+      if (shown) router.refresh();
+      return;
+    }
+    if (check.kind === "group") {
+      setGroupCheck(check.id, check.wasChecked);
+      if (!check.wasChecked) cancelGroupHide(check.id);
+      else if (!showChecked) hideGroupLater(check.id);
+      setGroupCheckError(groupCheckErrorMessage(failure));
+      return;
+    }
+    const previous = check.before;
+    if (previous) {
+      groupCheckUndo.current.delete(previous.group_id);
+      if (!previous.is_checked) {
+        cancelHide(check.id);
+        cancelSink(check.id);
+      } else if (isCheckedHidden(previous)) {
+        hideLater(check.id);
+      } else {
+        sinkLater(check.id);
+      }
+      setItems((current) =>
+        current.map((item) =>
+          item.id === check.id ? restoreCheck(item, previous) : item,
+        ),
+      );
+    }
+    setGroupCheckError(itemErrorMessage(failure));
   }
 
   // 保存できた前回の日付・チェックした人・普段の購入間隔（D-122・D-130・D-278）を取り込む。チェックは、その後にまた押したかもしれないので画面のまま
@@ -3094,7 +3291,12 @@ export function ListDetail({
       !groups.some((group) => group.id === row.insertion?.groupId),
   );
   const footerVisible =
-    selecting || notice || reorderError || groupCheckError || restoreError;
+    selecting ||
+    notice ||
+    reorderError ||
+    groupCheckError ||
+    restoreError ||
+    unsentCheckCount > 0;
 
   // SC-07-5・D-134：「選んで追加」（形は savedItemsButton.tsx）。SC-07 では画面の下の帯の右端、
   // まとめ表示（SC-20）では各リストの下の右端に置く。空のリスト・全部チェック済みでも使える。
@@ -3806,6 +4008,16 @@ export function ListDetail({
             {combined && (
               <p className="text-xs font-medium text-muted wrap-break-word">
                 {meta.title}
+              </p>
+            )}
+            {/* D-302：通信できなくて送っていないチェックがある間、出し続ける（失敗ではないので赤くしない）。送れたら消す。
+                スマホ幅では1行に入らないので、文の切れ目で折り返す */}
+            {unsentCheckCount > 0 && (
+              <p role="status" className="text-sm">
+                <span className="inline-block">
+                  送っていないチェックが{unsentCheckCount}件あります。
+                </span>
+                <span className="inline-block">通信が戻ると送ります。</span>
               </p>
             )}
             {notice && (

@@ -10,6 +10,8 @@ type ClientApiOptions = {
   mutates?: boolean;
   // D-170・D-171：data だけでなく meta も読むとき（API-05・65 の並び順）
   includeMeta?: boolean;
+  // D-302：返事を待つ時間（ミリ秒）。過ぎたら通信を打ち切り、通信の失敗として扱う。省略すると待ち続ける
+  timeoutMs?: number;
 };
 
 // D-119・F-35：共同編集では、ほかのメンバーの変更が届くたびにリストを読み直す。
@@ -52,12 +54,17 @@ export async function clientApi<T>(
     userActivity = true,
     mutates = method !== "GET",
     includeMeta = false,
+    timeoutMs,
   }: ClientApiOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (userActivity) headers["X-User-Activity"] = "1";
   if (mutates && realtimeSocketId) headers["X-Socket-ID"] = realtimeSocketId;
+
+  // D-302：電波が弱いと、返事が来ないまま待ち続けることがある。待つ時間を決めた通信は、過ぎたら打ち切る
+  const timeout = timeoutMs === undefined ? null : new AbortController();
+  const timer = timeout && setTimeout(() => timeout.abort(), timeoutMs);
 
   if (mutates) pendingMutations += 1;
   try {
@@ -68,13 +75,23 @@ export async function clientApi<T>(
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: "no-store",
+        signal: timeout?.signal,
       });
     } catch {
       throw new ApiError(0, "server_error", NETWORK_ERROR_MESSAGE);
     }
 
-    return await parseApiResponse<T>(res, { includePagination: includeMeta });
+    try {
+      return await parseApiResponse<T>(res, { includePagination: includeMeta });
+    } catch (failure) {
+      // 返事の途中で打ち切ったときも、つながらなかったとき（status 0）と同じにする
+      if (timeout?.signal.aborted) {
+        throw new ApiError(0, "server_error", NETWORK_ERROR_MESSAGE);
+      }
+      throw failure;
+    }
   } finally {
+    if (timer !== null) clearTimeout(timer);
     if (mutates) {
       pendingMutations -= 1;
       finishedMutations += 1;
