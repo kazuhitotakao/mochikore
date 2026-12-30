@@ -1,4 +1,5 @@
 import { AppLink } from "@/components/AppLink";
+import { ForgetOfflineContents } from "@/components/ForgetOfflineContents";
 import { Icon } from "@/components/Icon";
 import { LastScreenFallback } from "@/components/LastScreenFallback";
 import { getAuthToken } from "@/lib/api/authCookie";
@@ -15,6 +16,7 @@ export default async function NotFound() {
     <main className="flex flex-1 flex-col items-center justify-center gap-6 py-12 text-center">
       {/* D-182：開き直して戻した画面がなくなっていたときは、自分のリスト一覧へ移る */}
       <LastScreenFallback />
+      <ForgetOfflineContents target="screen" />
       <span className="flex size-20 items-center justify-center rounded-full bg-brand-soft text-brand">
         <Icon name="missing" className="size-10" />
       </span>

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_JP } from "next/font/google";
 import { LastScreenSync } from "@/components/LastScreenSync";
+import { OfflineContentsSync } from "@/components/OfflineContentsSync";
 import { PublicBarSync } from "@/components/PublicBarSync";
 import { TextSizeSync } from "@/components/TextSizeSync";
 import { UnsentChecksSync } from "@/components/UnsentChecksSync";
@@ -64,6 +65,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <LastScreenSync />
         <PublicBarSync />
         <UnsentChecksSync />
+        <OfflineContentsSync />
         {/* D-73：スマホ幅を基準に1列で並べ、パソコンでは中央に最大640pxで表示する。
             パソコンでは左右に生成り色の地を見せ、画面の地（少し明るい色）と線で分ける。
             D-124：まとめ表示（SC-20、data-wide-page）だけは、幅1024px以上でリストを横に並べるため最大1280pxにする */}

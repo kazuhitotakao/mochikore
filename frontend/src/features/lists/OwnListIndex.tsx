@@ -42,6 +42,11 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { writeStored } from "@/lib/deviceMemory";
 import { dropSearchParam } from "@/lib/dropSearchParam";
+import { keepOfflineOnly, saveOffline } from "@/lib/offlineContents";
+import {
+  OFFLINE_READ_TIMEOUT_MS,
+  type OfflineReading,
+} from "@/lib/offlineReading";
 import { useReusedRender } from "@/lib/pageReuse";
 import { PUBLIC_BAR_KEY } from "@/lib/publicBar";
 import { useTypingOnTouch } from "@/lib/useTypingOnTouch";
@@ -79,6 +84,9 @@ import { placeReordered, useOwnListSearch } from "./useOwnListSearch";
 
 // 02_画面配置 共通4：ほかの結果通知と同じく、5秒で消す
 const NOTICE_DURATION_MS = 5000;
+
+// D-304：端末に覚えた一覧で出している間、読み直せなかったときに、もう一度読むまでの時間（リストの画面と同じ）
+const REREAD_MS = 5000;
 
 // D-170：カードを上下に動かすだけにする
 const DRAG_MODIFIERS = [restrictToVerticalAxis];
@@ -305,6 +313,8 @@ type Props = {
   renderId: string;
   // D-256：メール認証を済ませて移ってきたとき（`?verified=1`）。結果をほかの通知と同じく画面下に出す
   emailVerified?: boolean;
+  // D-304：通信できなくて、端末に覚えた一覧で出しているとき（features/offline/OfflineScreen）。通信が戻るまで読み直し続ける
+  offline?: OfflineReading;
   // 一覧の下に置くもの（「公開リストを探す」）。右下の「＋」と画面下の通知に隠れないよう、この後ろに余白を足す。
   // リストが多いときは出さず、代わりに画面の下の帯（PublicListsBar）を出す（D-209）
   children: ReactNode;
@@ -324,6 +334,7 @@ export function OwnListIndex({
   publicListsSummary: receivedSummary,
   renderId,
   emailVerified = false,
+  offline,
   children,
 }: Props) {
   const router = useRouter();
@@ -331,7 +342,11 @@ export function OwnListIndex({
   // D-148：手元に残した画面を使い回して出したときは、出した直後に裏で一覧（API-05）とまとめ表示（API-65）を読み直して
   // 取り込む。router.refresh は手元に残したほかの画面（リストの内容など）も捨てるので使わない。
   // 読み直した結果は、そのとき出していた一覧（base）に対してだけ使い、削除などで読み直した新しい一覧が届いたらそちらを出す
-  const reused = useReusedRender(renderId);
+  // D-304：端末に覚えた一覧で出したときも、使い回した画面と同じく、出した直後から裏で読み直す
+  const reused = useReusedRender(renderId) || offline !== undefined;
+  // D-304：通信できなくて読み直せなかったときに、もう一度読むための印と、今出している一覧がサーバーの内容か
+  const [rereadTick, setRereadTick] = useState(0);
+  const [stale, setStale] = useState(offline !== undefined);
   // D-170：並び順の切り替え・並べ替えは、保存を待たずに画面の並びを変える（D-146 と同じ）。
   // 操作には番号（gen）を付け、それより前に読み始めた一覧が後から届いても、選んだ並びを上から当てて出す
   // （画面を開いた直後に並び順を選ぶと、裏の読み直しが保存の前の並び順を返し、選んだ並びが戻ってしまった）
@@ -446,10 +461,12 @@ export function OwnListIndex({
           clientApi<PackingListIndex>("/lists", {
             userActivity: true,
             includeMeta: true,
+            timeoutMs: offline && OFFLINE_READ_TIMEOUT_MS,
           }),
           clientApi<CombinedViewIndex>("/combined-views", {
             userActivity: true,
             includeMeta: true,
+            timeoutMs: offline && OFFLINE_READ_TIMEOUT_MS,
           }),
         ]),
       ),
@@ -457,7 +474,14 @@ export function OwnListIndex({
   });
   const handleRevalidateFailure = useEffectEvent((failure: unknown) => {
     // 通信の失敗では、出している一覧のままにする（自動では送り直さない）
-    redirectIfAuthError(failure);
+    if (redirectIfAuthError(failure)) return;
+    // D-304：端末に覚えた一覧で出している間は、通信が戻るまで少し待っては読み直す
+    if (stale) setTimeout(() => setRereadTick((tick) => tick + 1), REREAD_MS);
+  });
+  const handleRevalidated = useEffectEvent(() => {
+    if (!stale) return;
+    setStale(false);
+    offline?.onFresh();
   });
   useEffect(() => {
     if (!reused) rememberListPublications(receivedLists);
@@ -480,6 +504,7 @@ export function OwnListIndex({
             publicListsSummary: freshLists.meta.public_lists_summary,
             readRevision,
           });
+          handleRevalidated();
         }
       },
       (failure: unknown) => {
@@ -489,7 +514,7 @@ export function OwnListIndex({
     return () => {
       cancelled = true;
     };
-  }, [reused]);
+  }, [reused, rereadTick]);
   const combinedHeadingId = useId();
   const listsHeadingId = useId();
   const dndId = useId();
@@ -584,14 +609,22 @@ export function OwnListIndex({
 
   // D-198：出している一覧を覚え、次に使い回して開いたときはここから始める
   const rememberShownIndex = useEffectEvent(() => {
-    lastKnownIndex = {
+    const index = {
       lists: shownLists,
       listSort,
       combinedViews: shownViews,
       combinedViewSort,
       publicListsSummary,
-      revision: nextRevision(),
     };
+    lastKnownIndex = { ...index, revision: nextRevision() };
+    // D-304：通信できないときのために端末にも覚え、見られなくなったリスト・まとめ表示の中身は消す。
+    // 端末に覚えた一覧で出している間は、その後に開いたリストの分を消さないよう、読み直せてから行う
+    if (stale) return;
+    saveOffline("index", index);
+    keepOfflineOnly(
+      shownLists.map((list) => list.id),
+      shownViews.map((view) => view.id),
+    );
   });
   useEffect(() => {
     rememberShownIndex();
@@ -604,6 +637,7 @@ export function OwnListIndex({
     removedViewIds,
     combinedViewSort,
     publicListsSummary,
+    stale,
   ]);
   // D-50・D-119：100件の上限は自分のリストだけで数える（参加しているリストは数えない）
   const listLimitReached =

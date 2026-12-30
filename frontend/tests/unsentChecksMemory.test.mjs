@@ -96,10 +96,12 @@ const online = ({ url, body }) =>
         }),
       });
 
-let refreshed = 0;
+const unseen = [];
 
 test("開き直したら、端末に覚えたチェックを押した順に戻す。24時間を過ぎた分・読めない分は戻さず、送り始める", async () => {
-  checks.startUnsentChecks(() => (refreshed += 1));
+  checks.startUnsentChecks((sent) =>
+    unseen.push(sent.map(({ listId, check }) => [listId, check.id])),
+  );
   assert.equal(checks.unsentCheckCount(1), 2);
   assert.equal(checks.unsentCheckCount(2), 2);
   assert.equal(checks.unsentCheckCount(3), 0);
@@ -115,7 +117,7 @@ test("開き直したら、端末に覚えたチェックを押した順に戻�
     ["/api/items/11", "/api/items/21"],
   );
   assert.deepEqual(writtenIds(), ["item-11", "item-12", "item-21", "group-5"]);
-  assert.equal(refreshed, 0);
+  assert.deepEqual(unseen, []);
 });
 
 test("2回目からは戻さない（送れて消した分が、また出てこない）", () => {
@@ -157,9 +159,14 @@ test("通信が戻ったら送り、端末から消す。画面が受け取れ�
     ],
   );
   assert.equal(stored.has(KEY), false);
-  // リスト1は開いている画面が受け取り、リスト2は受け取る画面がないので、送り終わったときに1回だけ知らせる
+  // リスト1は開いている画面が受け取り、リスト2は受け取る画面がないので、送り終わったときにまとめて知らせる
   assert.deepEqual(received, [11]);
-  assert.equal(refreshed, 1);
+  assert.deepEqual(unseen, [
+    [
+      [2, 21],
+      [2, 5],
+    ],
+  ]);
   stop();
 });
 

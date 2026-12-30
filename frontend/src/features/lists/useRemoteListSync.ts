@@ -26,6 +26,8 @@ type Options<T> = {
   // ドラッグ中・並べ替えの保存中など、画面が途中の状態。終わるまで反映を待つ
   busy: boolean;
   onSynced: (latest: T) => void;
+  // D-304：返事を待つ時間。通信できないときの画面で、返事の来ない読み直しを待ち続けないために渡す。省略すると待ち続ける
+  timeoutMs?: number;
 };
 
 /**
@@ -41,6 +43,7 @@ export function useRemoteListSync<T>({
   enabled,
   busy,
   onSynced,
+  timeoutMs,
 }: Options<T>): (options?: { userActivity?: boolean }) => void {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -77,7 +80,7 @@ export function useRemoteListSync<T>({
         try {
           // 合図・戻ったときなどの自動の通信は、ログインの期限を延ばさない（D-36）。
           // 使い回した画面を開いたときの読み直しは、画面を開いた操作として延ばす（D-148）
-          latest = await clientApi<T>(path, { userActivity });
+          latest = await clientApi<T>(path, { userActivity, timeoutMs });
         } catch (failure) {
           if (redirectIfAuthError(failure)) return;
           if (failure instanceof ApiError && failure.status === 404) {
@@ -108,7 +111,7 @@ export function useRemoteListSync<T>({
     } finally {
       syncing.current = false;
     }
-  }, [path, router, redirectIfAuthError]);
+  }, [path, router, redirectIfAuthError, timeoutMs]);
 
   const requestSync = useCallback(() => {
     needsSync.current = true;

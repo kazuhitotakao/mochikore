@@ -1,6 +1,7 @@
 import { clientApi } from "@/lib/api/client";
 import type { PackingListDetail } from "@/types/api";
 import { rememberList, snapshotKey } from "./listSnapshot";
+import { saveOfflineList } from "./offlineLists";
 
 /**
  * D-226（利用者の指示）：プレビュー（SC-05-14）の中身を API-07 で読む。長押しの途中から読み始め、
@@ -19,6 +20,8 @@ export function loadListPreview(
       if (combinedViewId !== undefined) {
         rememberList(snapshotKey(listId, combinedViewId), list);
       }
+      // D-304：のぞいただけのリストも、通信できないときに開けるようにする
+      saveOfflineList(list);
       return list;
     },
   );
