@@ -20,7 +20,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 更新：Client Component から `/api/...` の Route Handler を通す。
 - 表示の処理の中で更新系APIを呼ばない。SC-04・SC-13は画面を開いた後に呼ぶ。
 - `params`・`searchParams`・`cookies()` は `await` する（Next.js 16で必須）。
-- 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末にキャッシュしない。例外は、開いている間だけメモリに持つもの（Next.js の `staleTimes` の画面、`features/lists/listSnapshot.ts`・`unsavedItems.ts`・`unsavedEdits.ts`・`useOwnListSearch.ts` の最後の検索、`features/lists/undoableReuses.ts`、`features/lists/unsentChecks.ts`（localStorage にも覚える、D-303）、`features/saved-items/savedCandidates.ts`。D-148〜D-150・D-176・D-206・D-289・D-302）と、次の localStorage だけ（画面の作り 1）。
+- 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末にキャッシュしない。例外は、開いている間だけメモリに持つもの（Next.js の `staleTimes` の画面、`features/lists/listSnapshot.ts`・`unsavedItems.ts`・`unsavedEdits.ts`・`useOwnListSearch.ts` の最後の検索、`features/lists/undoableReuses.ts`、`features/lists/unsentChecks.ts`（localStorage にも覚える、D-303）、`features/saved-items/savedCandidates.ts`。D-148〜D-150・D-176・D-206・D-289・D-302）、通信できないときのために Cache Storage に覚える、開いたリストの中身（`lib/offlineContents.ts` だけで読み書きする。写真・メールアドレス・招待と限定公開のリンクは入れない、D-304）と、次の localStorage だけ（画面の作り 1・19）。
 - localStorage に覚えてよいのは、たたんだグループ・リスト（`features/lists/useCollapsedGroups.ts`。グループは SC-07 と SC-09 で別々に覚える、D-300）、まとめ表示の表示方法と比率（`features/combined-views/useCombinedLayout.ts`）、文字の大きさ（`lib/textSize.ts`）、テキストでコピーの形式（`features/lists/TextExportDialog.tsx`）、最後の画面（`lib/lastScreenMemory.ts`）、SC-05 で公開リストの入口を画面の下の帯に出していたか（`lib/publicBar.ts`、D-209）、リストの上の買い足し候補の行（SC-07-30）の見送りと表示の設定（`features/lists/useRestockBar.ts`。利用者・リスト・項目のIDと日時の数字だけ、D-279）、まだ送っていないチェック（`lib/unsentChecksMemory.ts`。ID・付けたか外したか・日時だけ、D-303）だけ。読み書きは `lib/deviceMemory.ts` を通し、名前などの中身は入れない（画面の作り 1）。覚えるものを足す・やめるときは、プライバシーポリシー（SC-16）の「端末に保存する設定」も直す（D-296）。
 - SC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。たたんだ丸だけは端末に覚える（表示だけで、下書きには入れない。D-300、画面の作り 14）。SC-07 の持ち物の削除は押した時点で確定する（D-140）。戻すのは、1件の削除ができた後に画面下の通知に5秒出す「元に戻す」（API-25）だけで、「削除した持ち物」の一覧は持たない（D-255）。SC-09 の削除は下書きで、「←」で保存する（D-186）。
 - SC-09 の下書きの形と、共同編集でほかのメンバーの変更を取り込む処理は `features/grouping/draft.ts` にまとめる。409 の後も自動では送り直さない（D-59・D-119、画面の作り 14）。
@@ -95,6 +95,11 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 項目の名前の欄は `ItemNameField`（1行の `input` にしない）、メモの欄は `MemoField`（D-141・D-142、画面の作り 8）。
 - チェック・名前とメモの編集・1件の削除の保存は、`features/lists/itemSaveQueue.ts` の `enqueueItemSave` で押した順に1つずつ送る（D-146・D-150・D-194、画面の作り 8）。
 - 通信できないときのチェック（D-302）は `features/lists/unsentChecks.ts` に残し、通信が戻ったら同じ順番で1件ずつ送る。閉じても次に開いたときに送れるよう、端末にも覚える（D-303）。押した時点で `rememberPressedChecks`、返事が来たら `forgetPressedChecks` を呼ぶ。端末から戻すのは、サーバーが描いた内容を引き継いだ後（`useHydrating`・`onRestored`。引き継ぐ前に重ねると食い違う）。チェックを送る処理を足す・変えるときは、`clientApi` に `timeoutMs: CHECK_SAVE_TIMEOUT_MS` を付け、送る前に `hasUnsentChecks` を見て残したチェックの後ろへ並べ（`holdUnsentCheck`）、通信の失敗でも同じく残す。`waitForItemSaves` でチェックの保存を待つ処理（「いつもの」の追加・「取り消す」・チェックの履歴）は、先に `flushUnsentChecks` を呼ぶ。ほかの操作で Laravel のチェックが決まったとき（チェックを全部外す・API-34 で戻した項目）は `dropUnsentChecks` で手放す。読み直した内容を一覧へ入れるときは `reconcileUnsentChecks`・`withUnsentChecks` を通す（同じ状態になっていても手放さない。後から届いた自分のチェックを残すため）（画面の作り 8）。
+- 通信できないときにリストを開く（D-304）：通信できない・5秒返事がないと、`public/sw.js` が開こうとした URL のまま静的な `/offline` を返し、`features/offline/OfflineScreen` が端末に覚えた内容から SC-05・SC-07・SC-20 を本物と同じ部品で出す。通信が戻ったら、部品が裏で読み直してその場で新しくする。守ること（画面の作り 19）：
+  - SC-05・SC-07・SC-20 の `page.tsx` から部品へ渡すものを足す・変えたら、`features/offline/` と `lib/offlineContents.ts` の型にも足す。
+  - 覚える中身を変えたら、招待・限定公開のリンクなどが入らないかを確かめ、プライバシーポリシー（SC-16）の「端末に保存するリストの内容」も直す。
+  - Service Worker は開発サーバーでは入れない。確かめるときは `npm run build` と `npx next start` を使う。
+  - `sw.js` をただ消しても、利用者の端末には残る。やめるときは、登録を外してキャッシュを消すだけの内容に替えて公開する。
 - 「←」の行は `components/PinnedTopRow.tsx`、「←」と見出しだけの画面は `components/PageTopRow.tsx` で作る（D-154・D-193、画面の作り 10）。
 - 押すと開いて1つだけ選ぶ小さなメニュー（並び順・カテゴリー）は `features/lists/ChoiceMenu`、SC-05・SC-21 の検索は `useOwnListSearch` と `OwnListSearchBar` で作る（D-206・D-210、画面の作り 15）。
 - 画面の下に固定した帯を、指の端末で入力中に隠す判定は `lib/useTypingOnTouch.ts`（SC-05・SC-07、D-134・D-209）。
@@ -140,6 +145,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 16. 公開
 17. 文字数の上限
 18. メール認証（SC-04）
+19. 通信できないときにリストを開く
 
 ## 命名
 

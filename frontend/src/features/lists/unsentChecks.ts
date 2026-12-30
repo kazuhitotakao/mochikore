@@ -57,6 +57,13 @@ export type UnsentResultWatcher = {
   onRefused: (check: UnsentCheck, failure: unknown) => void;
 };
 
+/** 送れたチェック1件。saved は Laravel が返した項目（グループは null） */
+export type SentCheck = {
+  listId: number;
+  check: UnsentCheck;
+  saved: PackingListItem | null;
+};
+
 type ListState = {
   // 押した順（Map は入れた順に並ぶ）
   checks: Map<string, UnsentCheck>;
@@ -292,6 +299,23 @@ export function reconcileUnsentChecks(
   release(listId, state, gone);
 }
 
+/**
+ * D-304：端末に覚えた内容から画面を始めるとき（通信できないとき）、端末から戻したチェックに押す前の内容を入れる。
+ * 覚えた内容は古いことがあるので、そこに項目がなくても手放さない（通信が戻って読み直したときに決める）
+ */
+export function fillRestoredChecks(
+  listId: number,
+  { items }: Pick<PackingListDetail, "items">,
+): void {
+  for (const check of lists.get(listId)?.checks.values() ?? []) {
+    if (check.kind !== "item" || check.before) continue;
+    const before = items.find((item) => item.id === check.id);
+    if (!before) continue;
+    check.before = before;
+    check.wasChecked = before.is_checked;
+  }
+}
+
 // 残したチェックを重ねた項目。元の状態へ押し直していたら、前回のチェックも押す前のまま出す
 function shownItem(item: PackingListItem, check: UnsentCheck): PackingListItem {
   if (item.is_checked === check.wanted) return item;
@@ -387,7 +411,7 @@ function send(
 // 押した順に1件ずつ送る。通信できなかったら、そこで止めて残りは次に回す
 async function flushList(listId: number, state: ListState): Promise<void> {
   let reachable = true;
-  let sentUnseen = false;
+  const sentUnseen: SentCheck[] = [];
   try {
     for (;;) {
       const next = state.checks.entries().next();
@@ -440,12 +464,14 @@ async function flushList(listId: number, state: ListState): Promise<void> {
           saved.last_checked_at,
         );
       }
-      if (check.restored && state.resultWatchers.size === 0) sentUnseen = true;
+      if (state.resultWatchers.size === 0) {
+        sentUnseen.push({ listId, check, saved });
+      }
       for (const watcher of state.resultWatchers) watcher.onSent(check, saved);
     }
   } finally {
     state.flushing = false;
-    if (sentUnseen) onRestoredSent?.();
+    if (sentUnseen.length > 0) onSentUnseen?.(sentUnseen);
     if (reachable) retryStep = 0;
     scheduleRetry();
   }
@@ -489,8 +515,8 @@ function listenForConnection(): void {
 }
 
 let restored = false;
-// 端末から戻したチェックを、そのリストの画面が受け取れないうちに送れたときに呼ぶもの
-let onRestoredSent: (() => void) | null = null;
+// そのリストの画面が受け取れないうちに送れたチェックを受け取るもの
+let onSentUnseen: ((sent: SentCheck[]) => void) | null = null;
 
 /**
  * D-303：前に開いたときに送れなかったチェックを、端末から戻す。ページを読み込んだ後の最初の1回だけで、2回目からは何もしない。
@@ -520,16 +546,18 @@ export function restoreUnsentChecks(): void {
 
 /**
  * D-303：開き直した直後に、端末に覚えたチェックを戻して送り始める（components/UnsentChecksSync。どの画面から開いても）。
- * onSentUnseen は、そのリストの画面がまだ動き出していない・開いていないうちに送れたときに呼ぶ
- * （サーバーが描いた内容は送る前のものなので、読み直す）。戻り値を呼ぶとやめる
+ * onSent は、そのリストの画面がまだ動き出していない・開いていないうちに送れたときに、送れた分をまとめて渡す
+ * （サーバーが描いた内容・端末に覚えた内容は送る前のものなので、呼び出し側で合わせる）。戻り値を呼ぶとやめる
  */
-export function startUnsentChecks(onSentUnseen: () => void): () => void {
-  onRestoredSent = onSentUnseen;
+export function startUnsentChecks(
+  onSent: (sent: SentCheck[]) => void,
+): () => void {
+  onSentUnseen = onSent;
   restoreUnsentChecks();
   flushUnsentChecks();
   window.addEventListener("storage", followOtherTab);
   return () => {
-    onRestoredSent = null;
+    onSentUnseen = null;
     window.removeEventListener("storage", followOtherTab);
   };
 }

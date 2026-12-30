@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { BackLink } from "@/components/BackLink";
@@ -31,6 +32,8 @@ import {
 } from "@/features/lists/savedItemsButton";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { saveOffline } from "@/lib/offlineContents";
+import type { OfflineReading } from "@/lib/offlineReading";
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import type { Category, CombinedView, PackingListDetail } from "@/types/api";
 import { CombinedViewDialog } from "./CombinedViewDialog";
@@ -56,6 +59,10 @@ type Props = {
   renderedDay: string;
   categories: Category[];
   realtime: RealtimeConfig | null;
+  // D-304：通信できなくて、端末に覚えた内容で出しているとき（各リストの ListDetail へ渡す）
+  offline?: OfflineReading;
+  // D-304：そのことを知らせる文。「←」の行の下に出す（分割表示では画面の高さに収めているので、外には置けない）
+  offlineNotice?: ReactNode;
 };
 
 /**
@@ -74,6 +81,8 @@ export function CombinedViewDetail({
   renderedDay,
   categories,
   realtime,
+  offline,
+  offlineNotice,
 }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -146,6 +155,11 @@ export function CombinedViewDetail({
     [],
   );
   const [savedMenuOpen, setSavedMenuOpen] = useState(false);
+
+  // D-304：通信できないときのために、並べるリストと順番を端末に覚える（中身は ListDetail がリストごとに覚える）
+  useEffect(() => {
+    if (!offline) saveOffline(`combined-${view.id}`, view);
+  }, [offline, view]);
 
   useEffect(() => {
     const item = focusAfterReopen.current;
@@ -350,6 +364,7 @@ export function CombinedViewDetail({
       >
         {view.name}
       </h1>
+      {offlineNotice}
 
       {lists.length === 0 ? (
         // D-124：入れていたリストが全部見られなくなった（削除された・共同編集から外れた）とき
@@ -395,6 +410,7 @@ export function CombinedViewDetail({
                   renderedDay={renderedDay}
                   categories={categories}
                   realtime={realtime}
+                  offline={offline}
                   viewId={view.id}
                   collapsed={
                     collapsedLists.collapsed.has(list.id) || keyboardCollapsed
@@ -536,6 +552,7 @@ type CombinedPaneProps = {
   renderedDay: string;
   categories: Category[];
   realtime: RealtimeConfig | null;
+  offline?: OfflineReading;
   viewId: number;
   collapsed: boolean;
   // 描くたびに変わるが、今覚えている値から作る（useCollapsedLists）ので、前に描いたときの関数のままでよい
@@ -560,6 +577,7 @@ const CombinedPane = memo(
     renderedDay,
     categories,
     realtime,
+    offline,
     viewId,
     collapsed,
     onToggleCollapsed,
@@ -575,6 +593,7 @@ const CombinedPane = memo(
         categories={categories}
         initialShowChecked={false}
         realtime={realtime}
+        offline={offline}
         combined={{
           viewId,
           collapsed,
@@ -592,6 +611,7 @@ const CombinedPane = memo(
     prev.renderedDay === next.renderedDay &&
     prev.categories === next.categories &&
     prev.realtime === next.realtime &&
+    prev.offline === next.offline &&
     prev.viewId === next.viewId &&
     prev.collapsed === next.collapsed &&
     prev.footer === next.footer &&

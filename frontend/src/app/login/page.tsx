@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/AppLink";
 import { BackLink } from "@/components/BackLink";
+import { ForgetOfflineContents } from "@/components/ForgetOfflineContents";
 import { PAGE_HEADING_ID, PageTopRow } from "@/components/PageTopRow";
 import { LoginForm } from "@/features/auth/LoginForm";
 import { safeNextPath } from "@/features/auth/nextPath";
@@ -23,6 +24,7 @@ export default async function LoginPage(props: PageProps<"/login">) {
 
   return (
     <main className="flex flex-col gap-6 py-8">
+      <ForgetOfflineContents target="all" />
       <PageTopRow back={<BackLink href={back} />} title="ログイン" />
       <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
         ログイン

@@ -72,6 +72,11 @@ import { asOneLine } from "./pasteText";
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { useReusedRender } from "@/lib/pageReuse";
 import { scrollToTop, useScrolledDown } from "@/lib/scrollToTop";
+import { saveOffline } from "@/lib/offlineContents";
+import {
+  OFFLINE_READ_TIMEOUT_MS,
+  type OfflineReading,
+} from "@/lib/offlineReading";
 import { useHydrating } from "@/lib/useHydrating";
 import { useTypingOnTouch } from "@/lib/useTypingOnTouch";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
@@ -140,6 +145,7 @@ import {
   restoreCheck,
 } from "./checkRecord";
 import { enqueueItemSave, waitForItemSaves } from "./itemSaveQueue";
+import { saveOfflineList } from "./offlineLists";
 import {
   CHECK_SAVE_TIMEOUT_MS,
   dropUnsentChecks,
@@ -364,6 +370,9 @@ type Props = {
   combinedViewId?: number | null;
   // D-124：まとめ表示（SC-20）の中に出すとき
   combined?: CombinedFrame;
+  // D-304：通信できなくて、端末に覚えた内容で出しているとき（features/offline/OfflineScreen）。
+  // 通信が戻るまで API-07 を読み直し続け、読めたら onFresh にリストのIDを渡す
+  offline?: OfflineReading;
 };
 
 // D-279：「いつもの」・上の行に渡す項目を作らない間の、空の並び（同じ入れ物を使い、選び直しを起こさない）
@@ -382,6 +391,7 @@ export function ListDetail({
   realtime,
   combinedViewId = null,
   combined,
+  offline,
 }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -397,7 +407,8 @@ export function ListDetail({
   // D-148：手元に残した画面を使い回して開き直したときは、そのときの古い読み込み結果ではなく、最後に見ていた状態から始める
   // （足した持ち物・付けたチェックが、裏で読み直すまで一瞬消えて見えないように）。読み直した内容は、届いたら取り込む
   const snapshotAt = snapshotKey(list.id, combined?.viewId);
-  const reused = useReusedRender(renderId);
+  // D-304：端末に覚えた内容で出したときも、使い回した画面と同じく、出した直後から裏で読み直す
+  const reused = useReusedRender(renderId) || offline !== undefined;
   // D-302：まだ送っていないチェックは、画面を離れて戻っても（まとめ表示との行き来も）付けたまま出す。
   // D-303：ページを読み込んだ直後だけは、サーバーが描いたとおりに出し、描いた後に端末から戻して重ねる（下の onRestored）
   const hydrating = useHydrating();
@@ -670,7 +681,11 @@ export function ListDetail({
       groupChecking !== undefined ||
       bulkDeleting ||
       publication.sending,
-    onSynced: applyRemoteList,
+    onSynced: (latest) => {
+      applyRemoteList(latest);
+      offline?.onFresh(list.id);
+    },
+    timeoutMs: offline && OFFLINE_READ_TIMEOUT_MS,
   });
   // D-148：手元に残した画面を使い回して出したときは、出した直後に裏で API-07 を読み直して取り込む。
   // router.refresh は手元に残したほかの画面（一覧・ほかのリスト）も捨てるので使わない。
@@ -1525,6 +1540,11 @@ export function ListDetail({
     onListReceived(list);
   }, [list]);
 
+  // D-304：通信できないときに同じ画面を出すための、どのリストでも使うもの。端末に覚えた内容で出している間は書かない
+  useEffect(() => {
+    if (!offline) saveOffline("common", { categories, realtime });
+  }, [offline, categories, realtime]);
+
   // D-198：中身（チェックを除く）の印。変わったら、その時刻を自分のリスト一覧の更新日の並びに使う
   const contentMark = useRef<string | null>(null);
   // D-148：画面に出している内容を覚えておき、使い回した画面を開き直したときに、そこから始める（メモリだけ）。
@@ -1535,33 +1555,31 @@ export function ListDetail({
     const changed =
       contentMark.current !== null && contentMark.current !== mark;
     contentMark.current = mark;
-    rememberList(
-      snapshotAt,
-      {
-        ...list,
-        items: allItems,
-        groups: allGroups,
-        title: meta.title,
-        description: meta.description,
-        category: meta.category,
-        is_recurring: meta.is_recurring,
-        is_recurring_chosen: meta.is_recurring_chosen,
-        is_public: isPublic,
-        public_list_id: publicListId,
-        public_updated_at: publicUpdatedAt,
-        moderated_at: moderated
-          ? (list.moderated_at ??
-            initial.moderated_at ??
-            new Date().toISOString())
-          : null,
-        share_token: shareToken,
-        member_count: memberCount,
-        members,
-        invite_token: invite?.invite_token ?? null,
-        invite_expires_at: invite?.invite_expires_at ?? null,
-      },
-      changed ? new Date().toISOString() : null,
-    );
+    const seen: PackingListDetail = {
+      ...list,
+      items: allItems,
+      groups: allGroups,
+      title: meta.title,
+      description: meta.description,
+      category: meta.category,
+      is_recurring: meta.is_recurring,
+      is_recurring_chosen: meta.is_recurring_chosen,
+      is_public: isPublic,
+      public_list_id: publicListId,
+      public_updated_at: publicUpdatedAt,
+      moderated_at: moderated
+        ? (list.moderated_at ??
+          initial.moderated_at ??
+          new Date().toISOString())
+        : null,
+      share_token: shareToken,
+      member_count: memberCount,
+      members,
+      invite_token: invite?.invite_token ?? null,
+      invite_expires_at: invite?.invite_expires_at ?? null,
+    };
+    rememberList(snapshotAt, seen, changed ? new Date().toISOString() : null);
+    saveOfflineList(seen);
   }, [
     snapshotAt,
     list,

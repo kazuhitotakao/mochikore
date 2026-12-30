@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 
 // D-115：スマホのホーム画面に追加したとき、ブラウザの枠を隠してアプリのように開く。
-// 電波がないときの機能（オフライン）は作らないので、Service Worker は置かない
+// 通信できないときに前に開いたリストを出す仕組み（D-304）は、public/sw.js と features/offline/ にある
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "もちこれ",
