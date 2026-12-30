@@ -29,6 +29,7 @@ import {
   itemErrorMessage,
 } from "@/features/lists/itemErrors";
 import { waitForItemSaves } from "@/features/lists/itemSaveQueue";
+import { flushUnsentChecks } from "@/features/lists/unsentChecks";
 import { lastChecked } from "@/features/lists/lastChecked";
 import type { ReuseWords } from "@/features/lists/recurring";
 import {
@@ -451,8 +452,12 @@ export function SavedItemPanel({
     setAdding(true);
     setAddError(null);
     try {
-      // D-146：チェックは押した順に裏で送るので、付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）
-      if (usualIds.length > 0) await waitForItemSaves(listId);
+      // D-146：チェックは押した順に裏で送るので、付けたばかりのチェックを送り終えてから外す（後から届いて付け直さないように）。
+      // D-302：通信できなくて送っていないチェックも、先に送ってみる
+      if (usualIds.length > 0) {
+        flushUnsentChecks(listId);
+        await waitForItemSaves(listId);
+      }
       // D-280：付けたばかりのチェックが保存できなかった項目は、画面でも外れた（「追加済み」になる）ので送らない。
       // ほかに送るものがなければ、パネルを開いたままにする（理由は SC-07 の画面下に出ている）
       const itemIds = withoutFailedChecks(usualSelections, usualIds);
@@ -526,6 +531,8 @@ export function SavedItemPanel({
     setUndoingId(item.id);
     setAddError(null);
     try {
+      // D-302：通信できなくて送っていないチェックがあれば、先に送ってみる
+      flushUnsentChecks(listId);
       await waitForItemSaves(listId);
       const reopened = reopenedGroupOf(item, reused);
       const saved = await clientApi<UndoReuseResult>(`/items/${item.id}`, {

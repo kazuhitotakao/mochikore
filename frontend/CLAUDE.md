@@ -20,7 +20,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 更新：Client Component から `/api/...` の Route Handler を通す。
 - 表示の処理の中で更新系APIを呼ばない。SC-04・SC-13は画面を開いた後に呼ぶ。
 - `params`・`searchParams`・`cookies()` は `await` する（Next.js 16で必須）。
-- 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末にキャッシュしない。例外は、開いている間だけメモリに持つもの（Next.js の `staleTimes` の画面、`features/lists/listSnapshot.ts`・`unsavedItems.ts`・`unsavedEdits.ts`・`useOwnListSearch.ts` の最後の検索、`features/lists/undoableReuses.ts`、`features/saved-items/savedCandidates.ts`。D-148〜D-150・D-176・D-206・D-289）と、次の localStorage だけ（画面の作り 1）。
+- 本人のデータをサーバー側（`fetch` のキャッシュなど）と端末にキャッシュしない。例外は、開いている間だけメモリに持つもの（Next.js の `staleTimes` の画面、`features/lists/listSnapshot.ts`・`unsavedItems.ts`・`unsavedEdits.ts`・`useOwnListSearch.ts` の最後の検索、`features/lists/undoableReuses.ts`、`features/lists/unsentChecks.ts`、`features/saved-items/savedCandidates.ts`。D-148〜D-150・D-176・D-206・D-289・D-302）と、次の localStorage だけ（画面の作り 1）。
 - localStorage に覚えてよいのは、たたんだグループ・リスト（`features/lists/useCollapsedGroups.ts`。グループは SC-07 と SC-09 で別々に覚える、D-300）、まとめ表示の表示方法と比率（`features/combined-views/useCombinedLayout.ts`）、文字の大きさ（`lib/textSize.ts`）、テキストでコピーの形式（`features/lists/TextExportDialog.tsx`）、最後の画面（`lib/lastScreenMemory.ts`）、SC-05 で公開リストの入口を画面の下の帯に出していたか（`lib/publicBar.ts`、D-209）、リストの上の買い足し候補の行（SC-07-30）の見送りと表示の設定（`features/lists/useRestockBar.ts`。利用者・リスト・項目のIDと日時の数字だけ、D-279）だけ。読み書きは `lib/deviceMemory.ts` を通し、名前などの中身は入れない（画面の作り 1）。覚えるものを足す・やめるときは、プライバシーポリシー（SC-16）の「端末に保存する設定」も直す（D-296）。
 - SC-09の下書きは `useState` に置き、ブラウザへ保存しない（D-28）。たたんだ丸だけは端末に覚える（表示だけで、下書きには入れない。D-300、画面の作り 14）。SC-07 の持ち物の削除は押した時点で確定する（D-140）。戻すのは、1件の削除ができた後に画面下の通知に5秒出す「元に戻す」（API-25）だけで、「削除した持ち物」の一覧は持たない（D-255）。SC-09 の削除は下書きで、「←」で保存する（D-186）。
 - SC-09 の下書きの形と、共同編集でほかのメンバーの変更を取り込む処理は `features/grouping/draft.ts` にまとめる。409 の後も自動では送り直さない（D-59・D-119、画面の作り 14）。
@@ -65,6 +65,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 401：ログインが必要な画面では SC-02 へ移動し、自動で送り直さない。公開画面では移動せず、ログイン前として表示を続ける（D-80）。
 - 403 `email_not_verified` は SC-04 へ。409 は読み直しを案内し、自動で送り直さない。429 は `retry_after` で残り秒数を出す（持ち物を増やす操作の回数制限は、1分以上なら分で出す。D-97）。
 - 500・通信失敗では共通の文言を出し、入力を残す。
+- チェック（SC-07・SC-20 の API-11・37・42）だけは、通信の失敗（つながらない・10秒返事がない・502〜504。`features/lists/unsentChecks.ts` の `isConnectionFailure`）で戻さず、「送っていないチェック」として残して後から自動で送る（D-302）。500・入力の誤りは今までどおり戻して理由を出す。追加・編集・削除などほかの操作には広げない（自動で送り直さないまま）。
 - 「選んで追加」（SC-08）の読み込み（D-298）：開いたとき・通信が戻ったときの読み込みの失敗は赤いエラーにしない（出せる候補は出し、「いつもの」は選べる）。エラーは「追加」を押して失敗したときに出す。版（`grouping_revision`）が読めていなければ「追加」を押したときに読む。通信が戻ったときの読み直しは、読めていないものだけ・合図1回につき1回・`userActivity: false`。決まりは `features/saved-items/panelReads.ts`（画面の作り 11）。
 - 保存が終わる前に「保存できた」と表示しない。
 
@@ -93,6 +94,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 項目を動かす先の判定は `itemSorting.ts` の `detectItemTarget`（SC-07 とプレビューで共通、画面の作り 12）。グループと未分類の並びは `features/lists/ungroupedPlacement.ts` の `listSections` で作る（未分類は `above_group_id` で、いちばん上・グループの間・いちばん下に置ける。最後にあると決めつけない、D-295、画面の作り 11）。グループは「…」・左スワイプの「グループにする」で作り、項目を重ねてグループにする動きは作らない（D-215）。
 - 項目の名前の欄は `ItemNameField`（1行の `input` にしない）、メモの欄は `MemoField`（D-141・D-142、画面の作り 8）。
 - チェック・名前とメモの編集・1件の削除の保存は、`features/lists/itemSaveQueue.ts` の `enqueueItemSave` で押した順に1つずつ送る（D-146・D-150・D-194、画面の作り 8）。
+- 通信できないときのチェック（D-302）は `features/lists/unsentChecks.ts` に残し（メモリだけ。端末には保存しない）、通信が戻ったら同じ順番で1件ずつ送る。チェックを送る処理を足す・変えるときは、`clientApi` に `timeoutMs: CHECK_SAVE_TIMEOUT_MS` を付け、送る前に `hasUnsentChecks` を見て残したチェックの後ろへ並べ（`holdUnsentCheck`）、通信の失敗でも同じく残す。`waitForItemSaves` でチェックの保存を待つ処理（「いつもの」の追加・「取り消す」・チェックの履歴）は、先に `flushUnsentChecks` を呼ぶ。ほかの操作で Laravel のチェックが決まったとき（チェックを全部外す・API-34 で戻した項目）は `dropUnsentChecks` で手放す。読み直した内容を一覧へ入れるときは `reconcileUnsentChecks`・`withUnsentChecks` を通す（同じ状態になっていても手放さない。後から届いた自分のチェックを残すため）（画面の作り 8）。
 - 「←」の行は `components/PinnedTopRow.tsx`、「←」と見出しだけの画面は `components/PageTopRow.tsx` で作る（D-154・D-193、画面の作り 10）。
 - 押すと開いて1つだけ選ぶ小さなメニュー（並び順・カテゴリー）は `features/lists/ChoiceMenu`、SC-05・SC-21 の検索は `useOwnListSearch` と `OwnListSearchBar` で作る（D-206・D-210、画面の作り 15）。
 - 画面の下に固定した帯を、指の端末で入力中に隠す判定は `lib/useTypingOnTouch.ts`（SC-05・SC-07、D-134・D-209）。

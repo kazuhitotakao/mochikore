@@ -12,6 +12,7 @@ import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import type { ItemCheck, PackingListItem } from "@/types/api";
 import { waitForItemSaves } from "./itemSaveQueue";
+import { flushUnsentChecks } from "./unsentChecks";
 import { checkHistoryDateLabel } from "./lastChecked";
 import { PreviewError, PreviewLoading } from "./ListPreviewDialog";
 import { MemberInitial } from "./MemberInitial";
@@ -114,8 +115,10 @@ export function CheckHistoryDialog({
     };
   }, []);
 
-  // D-146：チェックの保存は押した順に裏で送るので、付けたばかりのチェックを送り終えてから読む（API-91）
+  // D-146：チェックの保存は押した順に裏で送るので、付けたばかりのチェックを送り終えてから読む（API-91）。
+  // D-302：通信できなくて送っていないチェックも、先に送ってみる
   const fetchChecks = useCallback(async () => {
+    flushUnsentChecks(listId);
     await waitForItemSaves(listId);
     return clientApi<ItemCheck[]>(`/items/${itemId}/check-history`);
   }, [listId, itemId]);
@@ -167,6 +170,7 @@ export function CheckHistoryDialog({
     setDeleting(true);
     setDeleteError(null);
     try {
+      flushUnsentChecks(listId);
       await waitForItemSaves(listId);
       const saved = await clientApi<PackingListItem>(
         `/items/${itemId}/check-history/${target.id}`,
