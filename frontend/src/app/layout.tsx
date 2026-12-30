@@ -3,6 +3,7 @@ import { Noto_Sans_JP } from "next/font/google";
 import { LastScreenSync } from "@/components/LastScreenSync";
 import { PublicBarSync } from "@/components/PublicBarSync";
 import { TextSizeSync } from "@/components/TextSizeSync";
+import { UnsentChecksSync } from "@/components/UnsentChecksSync";
 import { LAST_SCREEN_SCRIPT } from "@/lib/lastScreen";
 import { PUBLIC_BAR_SCRIPT } from "@/lib/publicBar";
 import {
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <TextSizeSync />
         <LastScreenSync />
         <PublicBarSync />
+        <UnsentChecksSync />
         {/* D-73：スマホ幅を基準に1列で並べ、パソコンでは中央に最大640pxで表示する。
             パソコンでは左右に生成り色の地を見せ、画面の地（少し明るい色）と線で分ける。
             D-124：まとめ表示（SC-20、data-wide-page）だけは、幅1024px以上でリストを横に並べるため最大1280pxにする */}

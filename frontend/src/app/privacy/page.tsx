@@ -40,7 +40,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
-          最終更新日：<time dateTime="2026-12-28">2026年12月28日</time>
+          最終更新日：<time dateTime="2026-12-30">2026年12月30日</time>
         </p>
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
@@ -232,6 +232,10 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           </ul>
           <p>
             保存するのは、設定の内容と、リスト・グループ・項目を見分ける番号、日時などです。リストや項目の名前は保存しません。サーバーへは送らず、ほかの端末や共同編集のメンバーには伝わりません。
+          </p>
+          {/* D-303：まだ送っていないチェック（lib/unsentChecksMemory.ts）。設定と違い、送れたら消す */}
+          <p>
+            通信できなくて送れなかったチェックも、次に開いたときに送れるよう、同じ所に保存します。保存するのは、リスト・グループ・項目を見分ける番号と、付けたか外したか、日時だけです。送れたとき・ログアウトしたときに削除し、24時間を過ぎた分は送らずに削除します。
           </p>
           <p className="text-sm text-muted">
             ログアウトしても、文字の大きさなどの設定は端末に残ります。消したいときは、ブラウザのデータを削除してください。

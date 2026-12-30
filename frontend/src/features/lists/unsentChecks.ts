@@ -1,5 +1,13 @@
 import { clientApi } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
+import {
+  UNSENT_CHECKS_KEY,
+  removeStoredUnsentChecks,
+  storeUnsentChecks,
+  storedUnsentChecks,
+  takeStoredUnsentChecks,
+  type StoredUnsentCheck,
+} from "@/lib/unsentChecksMemory";
 import type { PackingListDetail, PackingListItem } from "@/types/api";
 import { checkedLocally, restoreCheck } from "./checkRecord";
 import { enqueueItemSave } from "./itemSaveQueue";
@@ -7,8 +15,9 @@ import { rememberSavedCheck } from "./savedChecks";
 
 // D-302（利用者が案から選んだ）：通信できないときに付けた・外したチェックを画面に残し、通信が戻ったら送る。
 // SC-07・SC-20 の項目のチェック（API-11。見出しからまとめて付けた分も1件ずつ）と、空のグループのチェック（API-42）。
-// 画面を離れても送り続けるよう、画面の部品ではなくここに持つ。アプリを開いている間のメモリだけで、端末には保存しない
-// （閉じる・読み込み直すと消える。ログイン・ログアウトの後もページを読み込み直すので残らない、lib/reloadTo）。
+// 画面を離れても送り続けるよう、画面の部品ではなくここに持つ。
+// D-303（利用者の指示）：アプリを閉じても次に開いたときに送れるよう、端末にも覚える（lib/unsentChecksMemory。名前は入れない）。
+// 読み込んだ直後に restoreUnsentChecks で戻し、送れた・手放したら端末からも消す。ログイン・ログアウトの区切りでは忘れる（lib/reloadTo）。
 // 追加（D-149）・名前とメモの編集（D-150）・削除は今までどおりで、ここには持たない
 
 /** チェックの保存で返事を待つ時間。過ぎたら通信できないとみなす（電波が弱いと、返事が来ないまま待ち続けるため） */
@@ -28,13 +37,16 @@ export type UnsentCheck = {
   wanted: boolean;
   // Laravel にあるはずの状態（押す前の状態）
   wasChecked: boolean;
-  // 項目の、押す前の内容。画面の前回のチェック・チェックした人を戻すのに使う。グループは null
+  // 項目の、押す前の内容。画面の前回のチェック・チェックした人を戻すのに使う。グループは null。
+  // D-303：端末から戻したばかりの項目も null（名前などは覚えていない）で、リストの内容を読んだときに入れる（reconcileUnsentChecks）
   before: PackingListItem | null;
   // 画面に出している前回のチェックの日時（付けたなら端末の時刻）。送れたら Laravel の日時との組を覚える（D-280）
   shownCheckedAt: string | null;
   // 一度でも送ろうとしたか。返事のなかった通信は Laravel に届いたかもしれないので、
   // 元の状態へ押し直しても手放さず、最後の状態を送る（同じ状態を送っても Laravel は何も変えない）
   attempted: boolean;
+  // D-303：前に開いたときに押して、端末から戻したチェックか
+  restored?: boolean;
 };
 
 /** 送った結果を受け取る画面 */
@@ -86,12 +98,35 @@ function publish(state: ListState): void {
   for (const onChange of state.countWatchers) onChange();
 }
 
-// 元の状態へ押し直していて、一度も送ろうとしていなければ、送るものがない
-function dropIfSettled(state: ListState, key: string): void {
-  const check = state.checks.get(key);
-  if (check && !check.attempted && check.wanted === check.wasChecked) {
-    state.checks.delete(key);
-  }
+// 残したチェックを手放す。端末に覚えた分も消す
+function release(listId: number, state: ListState, keys: string[]): void {
+  if (keys.length === 0) return;
+  const released = new Set(keys);
+  for (const key of released) state.checks.delete(key);
+  removeStoredUnsentChecks(
+    (stored) =>
+      stored.list_id === listId && released.has(keyOf(stored.kind, stored.id)),
+  );
+  publish(state);
+}
+
+function toStored(
+  listId: number,
+  check: Pick<
+    UnsentCheck,
+    "kind" | "id" | "wanted" | "wasChecked" | "shownCheckedAt"
+  >,
+  pressedAt: number,
+): StoredUnsentCheck {
+  return {
+    list_id: listId,
+    kind: check.kind,
+    id: check.id,
+    wanted: check.wanted,
+    was_checked: check.wasChecked,
+    shown_checked_at: check.shownCheckedAt,
+    pressed_at: pressedAt,
+  };
 }
 
 /** 待てば送れる失敗か（つながらない・返事が来ない・窓口や配信元の一時的な失敗） */
@@ -150,8 +185,13 @@ export function holdUnsentCheck(
     held = { ...check };
     state.checks.set(key, held);
   }
-  dropIfSettled(state, key);
-  publish(state);
+  if (!held.attempted && held.wanted === held.wasChecked) {
+    // 元の状態へ押し直していて、一度も送ろうとしていなければ、送るものがない
+    release(listId, state, [key]);
+  } else {
+    storeUnsentChecks([toStored(listId, held, Date.now())]);
+    publish(state);
+  }
   if (check.attempted) lastFailedAt = Date.now();
   if (Date.now() - lastFailedAt < RETRY_DELAYS_MS[0]) scheduleRetry();
   else flushUnsentChecks(listId);
@@ -169,9 +209,49 @@ export function dropUnsentChecks(
 ): void {
   const state = lists.get(listId);
   if (!state || state.checks.size === 0) return;
-  if (kind === undefined || ids === undefined) state.checks.clear();
-  else for (const id of ids) state.checks.delete(keyOf(kind, id));
-  publish(state);
+  release(
+    listId,
+    state,
+    kind === undefined || ids === undefined
+      ? [...state.checks.keys()]
+      : ids.map((id) => keyOf(kind, id)),
+  );
+}
+
+/**
+ * D-303：押したばかりのチェックを、送る前に端末へ覚える。電波が弱く、返事を待つ間にアプリを閉じても、次に開いたときに送れるように。
+ * 戻り値は押した時刻。返事が来たら、この時刻を forgetPressedChecks へ渡す
+ */
+export function rememberPressedChecks(
+  listId: number,
+  checks: readonly Pick<
+    UnsentCheck,
+    "kind" | "id" | "wanted" | "wasChecked" | "shownCheckedAt"
+  >[],
+): number {
+  const pressedAt = Date.now();
+  storeUnsentChecks(checks.map((check) => toStored(listId, check, pressedAt)));
+  return pressedAt;
+}
+
+/**
+ * D-303：押したばかりのチェックの返事が来た（送るのをやめたときも）。端末から消す。
+ * その後に押し直した分（pressedAt より後）と、通信できずに残した分は消さない
+ */
+export function forgetPressedChecks(
+  listId: number,
+  kind: UnsentCheck["kind"],
+  ids: readonly number[],
+  pressedAt: number,
+): void {
+  removeStoredUnsentChecks(
+    (stored) =>
+      stored.list_id === listId &&
+      stored.kind === kind &&
+      ids.includes(stored.id) &&
+      stored.pressed_at <= pressedAt &&
+      unsentCheckOf(listId, kind, stored.id) === undefined,
+  );
 }
 
 /**
@@ -186,11 +266,12 @@ export function reconcileUnsentChecks(
 ): void {
   const state = lists.get(listId);
   if (!state || state.checks.size === 0) return;
+  const gone: string[] = [];
   for (const [key, check] of state.checks) {
     if (check.kind === "item") {
       const latest = items.find((item) => item.id === check.id);
       if (!latest) {
-        state.checks.delete(key);
+        gone.push(key);
         continue;
       }
       check.before = latest;
@@ -202,13 +283,13 @@ export function reconcileUnsentChecks(
         (item) => item.group_id === check.id && !item.is_hidden,
       );
       if (!latest || filled) {
-        state.checks.delete(key);
+        gone.push(key);
         continue;
       }
       check.wasChecked = latest.is_checked;
     }
   }
-  publish(state);
+  release(listId, state, gone);
 }
 
 // 残したチェックを重ねた項目。元の状態へ押し直していたら、前回のチェックも押す前のまま出す
@@ -284,7 +365,7 @@ export function flushUnsentChecks(listId?: number): void {
     if (listId !== undefined && id !== listId) continue;
     if (state.checks.size === 0 || state.flushing) continue;
     state.flushing = true;
-    enqueueItemSave(id, () => flushList(state));
+    enqueueItemSave(id, () => flushList(id, state));
   }
 }
 
@@ -304,8 +385,9 @@ function send(
 }
 
 // 押した順に1件ずつ送る。通信できなかったら、そこで止めて残りは次に回す
-async function flushList(state: ListState): Promise<void> {
+async function flushList(listId: number, state: ListState): Promise<void> {
   let reachable = true;
+  let sentUnseen = false;
   try {
     for (;;) {
       const next = state.checks.entries().next();
@@ -324,9 +406,8 @@ async function flushList(state: ListState): Promise<void> {
         }
         if (isAuthFailure(failure)) {
           // ログイン・メール認証が要る。どのリストのチェックも送れないので手放し、開いている画面から案内する
-          for (const other of lists.values()) {
-            other.checks.clear();
-            publish(other);
+          for (const [otherId, other] of lists) {
+            release(otherId, other, [...other.checks.keys()]);
           }
           for (const watcher of state.resultWatchers) {
             watcher.onRefused(check, failure);
@@ -335,8 +416,7 @@ async function flushList(state: ListState): Promise<void> {
         }
         // 送っている間に手放していたら（チェックを全部外したなど）、結果は使わない
         if (state.checks.get(key) !== check) continue;
-        state.checks.delete(key);
-        publish(state);
+        release(listId, state, [key]);
         if (state.resultWatchers.size === 0) {
           state.refusals.push({ check, failure });
         }
@@ -352,7 +432,7 @@ async function flushList(state: ListState): Promise<void> {
         if (saved) check.before = saved;
         continue;
       }
-      state.checks.delete(key);
+      release(listId, state, [key]);
       if (saved?.is_checked) {
         rememberSavedCheck(
           check.id,
@@ -360,11 +440,12 @@ async function flushList(state: ListState): Promise<void> {
           saved.last_checked_at,
         );
       }
-      publish(state);
+      if (check.restored && state.resultWatchers.size === 0) sentUnseen = true;
       for (const watcher of state.resultWatchers) watcher.onSent(check, saved);
     }
   } finally {
     state.flushing = false;
+    if (sentUnseen) onRestoredSent?.();
     if (reachable) retryStep = 0;
     scheduleRetry();
   }
@@ -405,4 +486,76 @@ function listenForConnection(): void {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") flushUnsentChecks();
   });
+}
+
+let restored = false;
+// 端末から戻したチェックを、そのリストの画面が受け取れないうちに送れたときに呼ぶもの
+let onRestoredSent: (() => void) | null = null;
+
+/**
+ * D-303：前に開いたときに送れなかったチェックを、端末から戻す。ページを読み込んだ後の最初の1回だけで、2回目からは何もしない。
+ * サーバーが描いた内容を引き継ぐ間（hydration）は呼ばない（食い違うため）。描いた後に呼ぶ
+ */
+export function restoreUnsentChecks(): void {
+  if (restored || typeof window === "undefined") return;
+  restored = true;
+  for (const stored of takeStoredUnsentChecks(Date.now())) {
+    const state = stateOf(stored.list_id);
+    const key = keyOf(stored.kind, stored.id);
+    if (state.checks.has(key)) continue;
+    state.checks.set(key, {
+      kind: stored.kind,
+      id: stored.id,
+      wanted: stored.wanted,
+      wasChecked: stored.was_checked,
+      before: null,
+      shownCheckedAt: stored.shown_checked_at,
+      // 閉じる前に送ろうとしていたかもしれない（Laravel に届いたか分からない）
+      attempted: true,
+      restored: true,
+    });
+  }
+  for (const state of lists.values()) if (state.checks.size > 0) publish(state);
+}
+
+/**
+ * D-303：開き直した直後に、端末に覚えたチェックを戻して送り始める（components/UnsentChecksSync。どの画面から開いても）。
+ * onSentUnseen は、そのリストの画面がまだ動き出していない・開いていないうちに送れたときに呼ぶ
+ * （サーバーが描いた内容は送る前のものなので、読み直す）。戻り値を呼ぶとやめる
+ */
+export function startUnsentChecks(onSentUnseen: () => void): () => void {
+  onRestoredSent = onSentUnseen;
+  restoreUnsentChecks();
+  flushUnsentChecks();
+  window.addEventListener("storage", followOtherTab);
+  return () => {
+    onRestoredSent = null;
+    window.removeEventListener("storage", followOtherTab);
+  };
+}
+
+// 別のタブで送れた・手放した分は、このタブでも送らない。押し直していたら、その状態を送る。
+// 別のタブで新しく残した分は、そのタブが送る
+function followOtherTab(event: StorageEvent): void {
+  if (event.key !== null && event.key !== UNSENT_CHECKS_KEY) return;
+  const stored = new Map(
+    storedUnsentChecks().map((check) => [
+      `${check.list_id}-${keyOf(check.kind, check.id)}`,
+      check,
+    ]),
+  );
+  for (const [listId, state] of lists) {
+    let changed = false;
+    for (const [key, check] of state.checks) {
+      const latest = stored.get(`${listId}-${key}`);
+      if (!latest) {
+        state.checks.delete(key);
+        changed = true;
+      } else if (check.wanted !== latest.wanted) {
+        check.wanted = latest.wanted;
+        check.shownCheckedAt = latest.shown_checked_at;
+      }
+    }
+    if (changed) publish(state);
+  }
 }

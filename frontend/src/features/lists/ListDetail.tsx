@@ -72,6 +72,7 @@ import { asOneLine } from "./pasteText";
 import type { RealtimeConfig } from "@/lib/realtime/types";
 import { useReusedRender } from "@/lib/pageReuse";
 import { scrollToTop, useScrolledDown } from "@/lib/scrollToTop";
+import { useHydrating } from "@/lib/useHydrating";
 import { useTypingOnTouch } from "@/lib/useTypingOnTouch";
 import { rememberOpeningTitle } from "@/lib/openingTitle";
 import { AddItemRow, type AddItemRowHandle } from "./AddItemRow";
@@ -143,10 +144,12 @@ import {
   CHECK_SAVE_TIMEOUT_MS,
   dropUnsentChecks,
   flushUnsentChecks,
+  forgetPressedChecks,
   hasUnsentChecks,
   holdUnsentCheck,
   isConnectionFailure,
   reconcileUnsentChecks,
+  rememberPressedChecks,
   unsentCheckOf,
   withUnsentChecks,
   type UnsentCheck,
@@ -395,10 +398,13 @@ export function ListDetail({
   // （足した持ち物・付けたチェックが、裏で読み直すまで一瞬消えて見えないように）。読み直した内容は、届いたら取り込む
   const snapshotAt = snapshotKey(list.id, combined?.viewId);
   const reused = useReusedRender(renderId);
-  // D-302：まだ送っていないチェックは、画面を離れて戻っても（まとめ表示との行き来も）付けたまま出す
-  const [initial] = useState(() =>
-    withUnsentChecks(list.id, (reused && lastSeenList(snapshotAt)) || list),
-  );
+  // D-302：まだ送っていないチェックは、画面を離れて戻っても（まとめ表示との行き来も）付けたまま出す。
+  // D-303：ページを読み込んだ直後だけは、サーバーが描いたとおりに出し、描いた後に端末から戻して重ねる（下の onRestored）
+  const hydrating = useHydrating();
+  const [initial] = useState(() => {
+    const contents = (reused && lastSeenList(snapshotAt)) || list;
+    return hydrating ? contents : withUnsentChecks(list.id, contents);
+  });
   // D-250：状態は隠した項目・グループも含む全部を持つ（allItems・allGroups）。並べ替えの保存（API-19・36）と
   // 開き直し用の控えだけが全部を使い、一覧・件数・操作は隠したものを除いた items・groups を使う
   const [storedItems, setItems] = useState(initial.items);
@@ -681,6 +687,7 @@ export function ListDetail({
   const unsentCheckCount = useUnsentChecks(list.id, {
     onSent: (_check, saved) => handleUnsentSent(saved),
     onRefused: handleUnsentRefused,
+    onRestored: handleUnsentRestored,
   });
   const { delayedIds, hideLater, cancelHide, isWaitingToHide } =
     useDelayedHide(handleHideDelayEnd);
@@ -2376,13 +2383,23 @@ export function ListDetail({
       hold(false);
       return;
     }
+    // D-303：返事を待つ間にアプリを閉じても、次に開いたときに送れるよう、押したときに端末へ覚える
+    const pressedAt = rememberPressedChecks(list.id, [
+      {
+        kind: "group",
+        id: groupId,
+        wanted: checked,
+        wasChecked: !checked,
+        shownCheckedAt: null,
+      },
+    ]);
     enqueueItemSave(list.id, async () => {
-      // 先に残したチェックがあれば、その後ろに並べる（押した順に送る）
-      if (hasUnsentChecks(list.id)) {
-        hold(false);
-        return;
-      }
       try {
+        // 先に残したチェックがあれば、その後ろに並べる（押した順に送る）
+        if (hasUnsentChecks(list.id)) {
+          hold(false);
+          return;
+        }
         await clientApi<void>(`/groups/${groupId}/check`, {
           method: "PATCH",
           body: { is_checked: checked },
@@ -2406,6 +2423,8 @@ export function ListDetail({
           else if (!shown) hideGroupLater(groupId);
         }
         setGroupCheckError(groupCheckErrorMessage(failure));
+      } finally {
+        forgetPressedChecks(list.id, "group", [groupId], pressedAt);
       }
     });
   }
@@ -2477,18 +2496,20 @@ export function ListDetail({
           : checkedLocally(item, checked, shownCheckedAt);
       }),
     );
+    const pressed = changedItems.map((item) => ({
+      kind: "item" as const,
+      id: item.id,
+      wanted: checked,
+      wasChecked: item.is_checked,
+      before: item,
+      shownCheckedAt: checked ? shownCheckedAt : item.last_checked_at,
+    }));
+    // D-303：返事を待つ間にアプリを閉じても、次に開いたときに送れるよう、押したときに端末へ覚える
+    const pressedAt = rememberPressedChecks(list.id, pressed);
     // D-302：通信できないときは、押す前に戻さず、変えた項目を1件ずつ送らずに残す（通信が戻ったら、押した順に送る）
     const hold = (attempted: boolean) => {
-      for (const item of changedItems) {
-        holdUnsentCheck(list.id, {
-          kind: "item",
-          id: item.id,
-          wanted: checked,
-          wasChecked: item.is_checked,
-          before: item,
-          shownCheckedAt: checked ? shownCheckedAt : item.last_checked_at,
-          attempted,
-        });
+      for (const check of pressed) {
+        holdUnsentCheck(list.id, { ...check, attempted });
       }
     };
 
@@ -2556,6 +2577,12 @@ export function ListDetail({
         setGroupCheckError(groupCheckErrorMessage(failure));
       } finally {
         setGroupChecking(undefined);
+        forgetPressedChecks(
+          list.id,
+          "item",
+          changedItems.map((item) => item.id),
+          pressedAt,
+        );
       }
     });
   }
@@ -2573,6 +2600,8 @@ export function ListDetail({
         before: PackingListItem;
         // 保存の間に画面へ出している前回のチェックの日時（付けたばかりなら端末の時刻）。保存できた日時との組を覚える（D-280）
         shownCheckedAt: string | null;
+        // D-303：押した時刻。端末に覚えた分を、返事が来たら消すのに使う（「元に戻す」で付けたチェックは覚えない）
+        pressedAt?: number;
         undoReuse?: boolean;
         // D-285：「元に戻す」で、隠した状態へも戻す（再表示して戻した、チェック済みだった項目）
         undoHidden?: boolean;
@@ -2618,11 +2647,22 @@ export function ListDetail({
     }
     const shown = toggledLocally(item, recentUnchecks.current);
     handleChanged(shown);
+    // D-303：返事を待つ間にアプリを閉じても、次に開いたときに送れるよう、押したときに端末へ覚える
+    const pressedAt = rememberPressedChecks(list.id, [
+      {
+        kind: "item",
+        id: item.id,
+        wanted: checked,
+        wasChecked: item.is_checked,
+        shownCheckedAt: shown.last_checked_at,
+      },
+    ]);
     if (pending) {
       // D-272：まだ送っていない「元に戻す」を外したら、戻したままになる。次のチェックは新しい購入として出す
       if (pending.undoReuse) recentUnchecks.current.delete(item.id);
       pending.wanted = checked;
       pending.shownCheckedAt = shown.last_checked_at;
+      pending.pressedAt = pressedAt;
       pending.undoReuse = false;
       pending.undoHidden = false;
       return;
@@ -2631,11 +2671,23 @@ export function ListDetail({
       wanted: checked,
       before: item,
       shownCheckedAt: shown.last_checked_at,
+      pressedAt,
     });
     enqueueItemSave(list.id, () => saveItemCheck(item.id));
   }
 
   async function saveItemCheck(itemId: number) {
+    const pressedAt = pendingItemChecks.current.get(itemId)?.pressedAt;
+    try {
+      await sendItemCheck(itemId);
+    } finally {
+      if (pressedAt !== undefined) {
+        forgetPressedChecks(list.id, "item", [itemId], pressedAt);
+      }
+    }
+  }
+
+  async function sendItemCheck(itemId: number) {
     const pending = pendingItemChecks.current.get(itemId);
     pendingItemChecks.current.delete(itemId);
     // 送る前に押し直して元に戻っていれば、送らない
@@ -2775,6 +2827,17 @@ export function ListDetail({
     );
   }
 
+  // D-303：閉じる前に送れなかったチェックを、サーバーが描いた内容に重ねる
+  function handleUnsentRestored() {
+    reconcileUnsentChecks(list.id, list);
+    const shown = withUnsentChecks(list.id, {
+      items: allItems,
+      groups: allGroups,
+    });
+    setItems(shown.items);
+    setGroups(shown.groups);
+  }
+
   // D-302：残したチェックを送れた。保存できた記録を取り込む（空のグループのチェックには記録がない）。
   // 送る前に、ほかの操作の応答で画面のチェックが替わっていたら（履歴の削除など）、Laravel に届いた状態に合わせる
   function handleUnsentSent(saved: PackingListItem | null) {
@@ -2812,7 +2875,10 @@ export function ListDetail({
       return;
     }
     const previous = check.before;
-    if (previous) {
+    if (!previous) {
+      // D-303：前に開いたときのチェックで、押す前の内容が分からない。読み直して今の内容にする
+      router.refresh();
+    } else {
       groupCheckUndo.current.delete(previous.group_id);
       if (!previous.is_checked) {
         cancelHide(check.id);
