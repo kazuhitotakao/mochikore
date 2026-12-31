@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\AiRequestStatus;
+use Database\Factories\AiRequestFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * 写真の読み取り（F-53）1回分の記録。番号（id）を reading_id として画面へ返し、登録（API-100）で1回だけ受け取る（D-308）。
+ * 使った人・回数・費用・登録したリストだけを持ち、写真と読み取った文字は、この表にもログにも残さない（D-310）。
+ */
+#[Fillable(['feature', 'status'])]
+class AiRequest extends Model
+{
+    /** @use HasFactory<AiRequestFactory> */
+    use HasFactory;
+
+    // 機能の名前（feature）。今は写真の読み取りだけ
+    public const FEATURE_LIST_PHOTO = 'list_photo';
+
+    // D-308・V-51：1回の登録で新しく足せる項目の数。読み取った項目と、手で足した項目を合わせて数える
+    public const MAX_ITEMS = 200;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'status' => AiRequestStatus::class,
+            // D-308：登録したリストと日時。Fillable には入れず、登録の処理（PhotoReadingRegistrationService）だけが変える
+            'registered_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /**
+     * 登録したリスト。一時削除したリスト（D-260）は含まない。
+     *
+     * @return BelongsTo<PackingList, $this>
+     */
+    public function packingList(): BelongsTo
+    {
+        return $this->belongsTo(PackingList::class);
+    }
+}

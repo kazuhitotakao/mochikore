@@ -26,6 +26,14 @@ trait NormalizesListText
             return;
         }
 
-        $this->merge([$key => str_replace(["\r\n", "\r"], "\n", $value)]);
+        $this->merge([$key => $this->toLineFeeds($value)]);
+    }
+
+    /**
+     * 項目の並びの中のメモ（API-100）は、1件ずつではなくまとめて書き換えるので、文字の変換だけを分けておく。
+     */
+    private function toLineFeeds(string $text): string
+    {
+        return str_replace(["\r\n", "\r"], "\n", $text);
     }
 }

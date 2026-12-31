@@ -97,6 +97,16 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
+     * 本人の写真の読み取りの記録（F-53・D-309）。
+     *
+     * @return HasMany<AiRequest, $this>
+     */
+    public function aiRequests(): HasMany
+    {
+        return $this->hasMany(AiRequest::class);
+    }
+
+    /**
      * 本人の写真（D-128）。載せていなければ null。
      *
      * @return HasOne<UserAvatar, $this>

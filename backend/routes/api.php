@@ -9,6 +9,7 @@ use App\Http\Controllers\CombinedViewController;
 use App\Http\Controllers\ConvertGroupToItemController;
 use App\Http\Controllers\ConvertItemToGroupController;
 use App\Http\Controllers\CopyPublicPackingListController;
+use App\Http\Controllers\CreateListWithItemsController;
 use App\Http\Controllers\DeleteItemCheckController;
 use App\Http\Controllers\DuplicatePackingListController;
 use App\Http\Controllers\EmailChangeController;
@@ -114,6 +115,8 @@ Route::middleware('auth:sanctum')->group(function () {
             ->middleware(NotifyListChange::class);
         Route::get('/lists', [PackingListController::class, 'index']);
         Route::post('/lists', [PackingListController::class, 'store']);
+        // API-100・D-308：写真から読み取って選んだ項目で、リスト・グループ・項目・メモを1回で作る
+        Route::post('/lists/with-items', CreateListWithItemsController::class);
         Route::get('/lists/{list}', [PackingListController::class, 'show']);
         Route::patch('/lists/{list}', [PackingListController::class, 'update'])->middleware(NotifyListChange::class);
         Route::delete('/lists/{list}', [PackingListController::class, 'destroy'])->middleware(NotifyListChange::class);

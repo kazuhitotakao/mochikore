@@ -237,6 +237,48 @@ class DataSchemaTest extends TestCase
         $this->assertTrue(Schema::hasIndex('packing_list_groups', ['packing_list_id', 'sort_order']));
     }
 
+    public function test_写真の読み取りの記録の初期値とインデックスが設計どおり(): void
+    {
+        // F-53・D-309：回数に数えるのは、AIへ送ると決めたとき（is_counted を true にしたとき）だけ
+        $user = User::factory()->create();
+        $request = DB::table('ai_requests')->find($this->insertAiRequest($user->id));
+
+        $this->assertSame(0, $request->is_counted);
+        $this->assertSame('0.0000', $request->estimated_cost_yen);
+        foreach (['provider', 'model', 'input_tokens', 'output_tokens', 'cost_yen', 'packing_list_id', 'registered_at'] as $column) {
+            $this->assertNull($request->{$column}, $column);
+        }
+        $this->assertTrue(Schema::hasIndex('ai_requests', ['user_id', 'created_at']));
+        $this->assertTrue(Schema::hasIndex('ai_requests', ['created_at']));
+        // D-310：写真と読み取った文字を入れる列は持たない
+        $this->assertSame([
+            'id', 'user_id', 'feature', 'status', 'provider', 'model', 'input_tokens', 'output_tokens', 'is_counted',
+            'estimated_cost_yen', 'cost_yen', 'packing_list_id', 'registered_at', 'created_at', 'updated_at',
+        ], Schema::getColumnListing('ai_requests'));
+    }
+
+    public function test_登録したリスト・使った人を削除しても、写真の読み取りの記録は残る(): void
+    {
+        // D-309：費用と回数の記録は残し、だれの・どのリストかだけを空にする
+        $user = User::factory()->create();
+        $listId = $this->insertList($user->id);
+        $requestId = $this->insertAiRequest($user->id, ['packing_list_id' => $listId, 'registered_at' => now(), 'cost_yen' => 0.1234]);
+
+        DB::table('packing_lists')->where('id', $listId)->delete();
+
+        $request = DB::table('ai_requests')->find($requestId);
+        $this->assertNull($request->packing_list_id);
+        // D-308：登録済みかは日時で見るので、リストを消しても登録済みのまま
+        $this->assertNotNull($request->registered_at);
+        $this->assertSame($user->id, $request->user_id);
+
+        DB::table('users')->where('id', $user->id)->delete();
+
+        $request = DB::table('ai_requests')->find($requestId);
+        $this->assertNull($request->user_id);
+        $this->assertSame('0.1234', $request->cost_yen);
+    }
+
     /**
      * @param  array<string, mixed>  $attributes
      */
@@ -246,6 +288,19 @@ class DataSchemaTest extends TestCase
             'user_id' => $userId,
             'category_id' => $this->categoryId,
             'title' => '買い物',
+            ...$attributes,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function insertAiRequest(int $userId, array $attributes = []): int
+    {
+        return $this->insert('ai_requests', [
+            'user_id' => $userId,
+            'feature' => 'list_photo',
+            'status' => 'succeeded',
             ...$attributes,
         ]);
     }

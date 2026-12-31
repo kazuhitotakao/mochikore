@@ -765,24 +765,28 @@ class PackingListItemService
     }
 
     /**
-     * @param  list<array{name: string, is_checked: bool}>  $items
-     * @param  list<array{items: list<array{name: string, is_checked: bool}>}>  $groups
+     * D-97：グループに入れない項目と、グループの中の項目を合わせた件数。
+     *
+     * @param  list<array{name: string}>  $items
+     * @param  list<array{items: list<array{name: string}>}>  $groups
      */
-    private function countItems(array $items, array $groups): int
+    public function countItems(array $items, array $groups): int
     {
         return count($items) + array_sum(array_map(fn (array $group) => count($group['items']), $groups));
     }
 
     /**
-     * API-34・74 で共通の、グループと項目をまとめて入れる処理（D-161・D-172）。親リストをロックした後に呼ぶ。
+     * API-34・74・100 で共通の、グループと項目をまとめて入れる処理（D-161・D-172・D-308）。親リストをロックした後に呼ぶ
+     * （API-100 では、同じトランザクションで作ったばかりのリスト）。
      * 同じ名前（完全一致）のグループがあればその最後へ入れ、なければ名前付きグループの最後に送った順で作る。
      * 送る中に同じ名前が2つあれば1つのグループにまとめる（別のカテゴリーのよく使うグループなど。設定は先のもの）。
+     * メモ（memo）を渡すのは写真から作るとき（API-100）だけ。渡さなければメモなしで入れる（D-161・D-172）。
      *
-     * @param  list<array{name: string, is_checked: bool}>  $items
-     * @param  list<array{name: string, check_mode: GroupCheckMode, items: list<array{name: string, is_checked: bool}>}>  $groups
+     * @param  list<array{name: string, is_checked: bool, memo?: string|null}>  $items
+     * @param  list<array{name: string, check_mode: GroupCheckMode, items: list<array{name: string, is_checked: bool, memo?: string|null}>}>  $groups
      * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>}
      */
-    private function insertWithGroups(User $user, PackingList $locked, array $items, array $groups): array
+    public function insertWithGroups(User $user, PackingList $locked, array $items, array $groups): array
     {
         // V-14：同名は照合順序に頼らず、PHP で完全一致を比べる（API-30・44・45 と同じ）
         $existing = $locked->groups()->get(['id', 'name']);
@@ -827,6 +831,7 @@ class PackingListItemService
                 'packing_list_id' => $locked->id,
                 'group_id' => $groupId,
                 'name' => $item['name'],
+                'memo' => $item['memo'] ?? null,
                 'sort_order' => $nextSortOrder++,
                 'is_checked' => $checked,
                 // D-122・D-130：チェック済みで入れる項目は、今チェックしたものとして日時と人を記録する（前回の値はない）
