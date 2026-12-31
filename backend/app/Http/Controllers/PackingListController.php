@@ -10,6 +10,7 @@ use App\Http\Resources\PackingListResource;
 use App\Http\Resources\PackingListSummaryResource;
 use App\Models\PackingList;
 use App\Services\PackingListService;
+use App\Services\PhotoReadingAccess;
 use App\Services\PurchaseIntervalService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -74,8 +75,11 @@ class PackingListController extends Controller
     /**
      * API-07 自分のリスト・参加しているリストの内容。削除済みの持ち物は返さない。
      */
-    public function show(PackingList $list, PurchaseIntervalService $purchaseIntervals): PackingListDetailResource
-    {
+    public function show(
+        PackingList $list,
+        PurchaseIntervalService $purchaseIntervals,
+        PhotoReadingAccess $photoReading,
+    ): PackingListDetailResource {
         Gate::authorize('view', $list);
 
         // 06_API一覧「グループ整理のAPI仕様」：どちらも sort_order ASC、id ASC
@@ -87,7 +91,11 @@ class PackingListController extends Controller
             'publicList',
         ])->loadMemberNames();
 
-        return new PackingListDetailResource($list, $purchaseIntervals->forItems($list, $list->items));
+        return new PackingListDetailResource(
+            $list,
+            $purchaseIntervals->forItems($list, $list->items),
+            $photoReading->isAvailable(),
+        );
     }
 
     /**

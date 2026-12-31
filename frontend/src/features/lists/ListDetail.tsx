@@ -487,6 +487,8 @@ export function ListDetail({
   const [memberCount, setMemberCount] = useState(initial.member_count);
   // D-268：リスト名の下に出すメンバー（所有者とメンバー全員の表示名と色）。API-07 を読み直すたびに入れ替える
   const [members, setMembers] = useState(initial.members ?? []);
+  // D-309：写真の読み取りを使えるか。端末に覚えた内容（D-304）には入っていないので、読み直したときに入れる
+  const [canReadPhoto, setCanReadPhoto] = useState(initial.can_use_ai === true);
   const [invite, setInvite] = useState<InviteLink | null>(
     initial.invite_token && initial.invite_expires_at
       ? {
@@ -1505,6 +1507,7 @@ export function ListDetail({
     setShareToken(latest.share_token);
     setMemberCount(latest.member_count);
     setMembers(latest.members ?? []);
+    setCanReadPhoto(latest.can_use_ai === true);
     setInvite(
       latest.invite_token && latest.invite_expires_at
         ? {
@@ -1575,6 +1578,7 @@ export function ListDetail({
       share_token: shareToken,
       member_count: memberCount,
       members,
+      can_use_ai: canReadPhoto,
       invite_token: invite?.invite_token ?? null,
       invite_expires_at: invite?.invite_expires_at ?? null,
     };
@@ -1594,6 +1598,7 @@ export function ListDetail({
     shareToken,
     memberCount,
     members,
+    canReadPhoto,
     invite,
   ]);
 
@@ -3959,6 +3964,7 @@ export function ListDetail({
                   : null
               }
               showAllRestock={panelShowsAllRestock}
+              canReadPhoto={canReadPhoto && !combined}
               onClose={() => setPanelOpen(false)}
               onAdded={(result) => {
                 // API-34：項目は選んだ順に末尾へ、よく使うグループは同じ名前のグループの最後か新しいグループに入った（D-172）。

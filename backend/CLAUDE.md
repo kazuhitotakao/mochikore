@@ -101,6 +101,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 ## 写真の読み取り（F-53・D-305〜D-310）
 
 - 読み取り1回を `ai_requests`（`AiRequest`）の1行に残し、その番号（id）を `reading_id` として使う。持つのは使った人・結果・回数・費用・登録したリストだけで、写真・読み取った文字・AIの答えは、表・ログ・例外のどこにも入れない（D-310）。回数に数えるか（`is_counted`）と費用（`cost_yen`）は分けて持つ（D-309）。利用者・リストを消しても行は残す（SET NULL）。
+- 使えるかは `PhotoReadingAccess::isAvailable()` で決め、API-04・07 の `can_use_ai` で返す（画面は true のときだけ入口を出す）。ほかの本人の応答（API-01・02・55）には入れない。読み取りの種類は環境変数 `AI_PHOTO_READER`（`config/photo_reading.php`）で、空なら使わない。`fake`（決まった見本を返す仮の読み取り）は `APP_ENV` が local・testing のときだけ使え、本番では設定しても使えない（D-305）。テストは `phpunit.xml` で空にしてあるので、使うテストだけ `config()` で入れる。
 - 1回の読み取りで登録できるのは1回だけ（D-308）。`PhotoReadingRegistrationService` が本人→読み取りの行の順にロックし（退会と同じ順）、登録したら `packing_list_id` と `registered_at` を入れる。登録済みかは `registered_at` で見る（リストが完全に消えると `packing_list_id` は空になる）。同じ番号の送り直しは、何も作らずに200で最初のリストを返し、そのリストを削除していたら404。ほかの人の番号も404（D-43）。
 - 送り直しかどうかは、追加の回数（D-97）を数える前にも確かめ、リスト100件・1時間1,000件に達していても最初のリストを返す。同時に届いて数えた後に分かったら、数えた分を戻す（`ItemAdditionLimiter::refund`）。読み取りの回数・費用の上限は、登録では見ない（D-309）。
 - 写真から作成（API-100、`POST /api/lists/with-items`、V-51）は、リスト・グループ・項目・メモを1トランザクションで作る。リスト本体の条件は `StorePackingListRequest`（API-06）を継ぎ、リストは `PackingListService::create`、項目は API-34・74 と同じ `PackingListItemService::insertWithGroups` で作る。メモを渡すのは API-100 だけ（API-74 はメモを受け取らない、V-34）。チェックは受け取らず、いつもチェックなしで作る。

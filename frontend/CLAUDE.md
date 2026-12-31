@@ -116,6 +116,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 買い足し候補（D-278）の判定・並び・「約n日ごと」の表示は `features/lists/restock.ts` にまとめ、`usualShopping.ts` が「いつもの」に入れる。前回からの日数は `lastChecked.ts` の `daysSinceChecked`、同じ商品の判定は `sameItems.ts` の `sameLabelKey`（名前とメモ。グループは見ない、D-284）を使い、別に作らない。普段の購入間隔は API の `purchase_interval_days` を使い、画面では計算しない（画面の作り 11）。
 - リストの上の買い足し候補の行（SC-07-30、D-279）は `features/lists/RestockBarRow`。候補は「いつもの」の買い足し候補（`usualShopping.ts` の `restockOf`。20件まで）を `ListDetail` で1回だけ選び、行と「いつもの」で同じものを使う（行のために別の計算を作らない）。行にだけ出さないもの（隠した項目・「×」で見送った項目）は、20件に絞った後に `features/lists/restockBar.ts` の `restockBarCandidates` で除く（行の候補が、いつも「いつもの」の中にあるように）。見送りと「…」の「買い足し候補を上に表示」は `useRestockBar.ts` で端末に覚え、通信しない（項目・チェック・履歴・リストの更新日時・ほかのメンバーの画面を変えない）。鍵は API-07 の `viewer_id`（見ている本人のID）で利用者ごとに分ける。見送りは「見送ったときの前回のチェック」で覚え、それより新しいチェックが付くまで出さない（日時は `savedChecks.ts` の `savedCheckedAt` で保存できた値に直す）。SC-07 だけに出し、SC-20 には出さない。名前を何件出すかは幅を測らず CSS（`restock-fit`）で決める。ページを読み込んだ直後は、`restockBarScript` が React より先に印を付け（見送った候補を一瞬も出さない）、候補はサーバーが描いた日（`renderedDay`）で選んでから端末の今日に切り替える（画面の作り 11）。
 - チェックの履歴（SC-07-28）は `features/lists/CheckHistoryDialog` を SC-07・SC-08・SC-20 で共有する。行の「…」は「履歴を削除」だけで、消しても項目のチェックは変えない（D-288）。出すかは API-91 の `can_delete` に従う（画面で権限を決めない）。消す履歴は API-91 の `id` で送り、保存できてから行を消す。消した後の項目（API-97 の応答）は `ListDetail` の `applyHistoryChange` で一覧へ入れ、読み直さない（D-283、画面の作り 8）。
+- 写真の読み取り（SC-22、D-305・D-306）は `features/photo-reading/`。入口（SC-06-11・SC-08-9）は API-04・07 の `can_use_ai` が true のときだけ出し、リストの編集とまとめ表示（SC-20）には出さない。写真と読み取った内容は useState だけに持ち、localStorage・Cache Storage・URL に入れない。写真の読み込みと JPEG 作りは `lib/photoFile.ts` を写真の設定（SC-12-13）と共有し、別に作らない（画面の作り 20）。
 - 別の画面へ移った後に出す結果（SC-11 の公開リストの削除、公開リストのコピー、SC-20 のまとめ表示の削除）は、移った先の画面下に出す（`features/lists/carriedNotice.ts`。SC-05・SC-07・SC-10・SC-21 が最初の値として読む、D-230・D-256、画面の作り 16）。URL に付けた一度だけの印（`?verified=1`）は、出した後に `lib/dropSearchParam.ts` で外し、使い回した画面（D-148）では同じ renderId で出し直さない（D-256）。
 
 ## 壊しやすい所
@@ -123,6 +124,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - キーボードが出ている間の画面の位置は、iPhone とほかの端末で座標の決まりが違う。入力中の欄を動かすのは `lib/keepAboveKeyboard.ts` の1回だけにし、ほかの `scrollIntoView` と続けて動かさない。`visualViewport.offsetTop` を足すかどうかは `lib/screenKeyboard.ts` の決まり（`rectsFollowVisibleAreaHere`）に合わせる（画面の作り 9）。
 - 項目を動かしている間の一覧は Chrome の scroll anchoring を切る（`[overflow-anchor:none]`）。切らないと移す・戻すが止まらず、描き直しの上限を超えてエラー画面になる（画面の作り 7・12・14）。
 - SC-09 で項目を動かす間は、位置の変わった欄・項目を `useDragMotion` でなめらかに動かす（D-227）。置く位置の判定やつかんだ項目の位置は、`getBoundingClientRect` をそのまま使わず、動きの途中のずれを除いて測る（`chipPlacement.ts` の `settledRect`・`motionShift`、`GroupingEditor.tsx` の `DRAG_MEASURING`）。除かないと、動いている間にすき間が行き来し、離したときに浮かぶ名前が前の位置へ降りる（画面の作り 14）。
+- `<input type="file">` をダイアログの中に置くときは、欄の `cancel` を外側へ伝えない（`PhotoSourceDialog.tsx` の `PhotoInput`）。写真を選ばずに戻ったときの合図で、Esc と同じくダイアログが閉じてしまう（画面の作り 20）。
 - SC-07のドラッグ中は、並び順・所属の仮表示を保存済みデータと分ける。移動先は周りの行がずれてできるすき間だけで示し、黒枠・点線の枠で囲わない（D-216）。離して変更が確定したときだけAPI-19へ1回送る。Esc・対象外・変更なしでは送らず、通信で届いた追加や更新を失わない（D-95・D-98）。グループの見出しを動かす間はDragOverlayを外す（置いたままだと離したときに一度消える）。
 
 ## 機能ごとの作り（docs/画面の作り.md）
@@ -146,11 +148,12 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 17. 文字数の上限
 18. メール認証（SC-04）
 19. 通信できないときにリストを開く
+20. 写真からリストを作る（SC-22）
 
 ## 命名
 
 - コンポーネント `ItemRow.tsx`、フック `useXxx.ts`、その他 camelCase、URLのフォルダは小文字とハイフン、定数 `MAX_ITEMS`。
-- 置き場所：複数画面の部品は `src/components/`、機能ごとは `src/features/`（lists・grouping・saved-items・auth・combined-views）。
+- 置き場所：複数画面の部品は `src/components/`、機能ごとは `src/features/`（lists・grouping・saved-items・auth・combined-views・photo-reading）。
 
 ## 品質管理
 

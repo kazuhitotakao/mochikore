@@ -39,8 +39,13 @@ services:
     volumes:
       - "${MOCHIKORE_HOST_WORKSPACE:?ルート.envにMacの絶対パスを設定してください}:/workspace"
       - frontend_node_modules:/workspace/frontend/node_modules
+    environment:
+      # next.config.ts が、このアドレスから開いた画面も許すために読む
+      MOCHIKORE_FRONTEND_BIND: ${MOCHIKORE_FRONTEND_BIND:-}
     ports:
-      - "127.0.0.1:3003:3000"
+      # ふだんは Mac の中からだけ開ける。スマホの実機で確かめる間だけ、ルートの .env で Mac の家のWi-Fiの
+      # IPアドレスにする（手順書第4章）。0.0.0.0 にすると、外出先のWi-Fiでも開けてしまうので使わない
+      - "${MOCHIKORE_FRONTEND_BIND:-127.0.0.1}:3003:3000"
     command: sh -c "npm ci && npm run dev -- --hostname 0.0.0.0"
 
   # Laravelの開発サーバー

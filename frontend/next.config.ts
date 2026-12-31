@@ -1,7 +1,12 @@
 import type { NextConfig } from "next";
 
+// スマホの実機で確かめる間だけ入る、Mac の家のWi-Fiの IP アドレス（ルートの .env から compose.yaml が渡す。手順書第4章）
+const phoneCheckHost = process.env.MOCHIKORE_FRONTEND_BIND;
+
 const nextConfig: NextConfig = {
   /* config options here */
+  // 開発サーバーは、localhost のほかから開くと画面を動かす通信を断るので、そのアドレスだけを許す。公開先では使われない
+  allowedDevOrigins: phoneCheckHost ? [phoneCheckHost] : undefined,
   turbopack: {
     rules: {
       "*.css": {

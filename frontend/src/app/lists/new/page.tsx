@@ -30,7 +30,10 @@ export default async function NewListPage() {
       <h1 id={PAGE_HEADING_ID} className="text-2xl font-medium">
         新しいリスト
       </h1>
-      <ListForm categories={categories} />
+      <ListForm
+        categories={categories}
+        canReadPhoto={user.can_use_ai === true}
+      />
     </main>
   );
 }
