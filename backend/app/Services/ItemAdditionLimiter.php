@@ -29,7 +29,7 @@ class ItemAdditionLimiter
      */
     public function attempt(int $userId, int $count, Closure $callback): mixed
     {
-        $key = 'item-additions:'.$userId;
+        $key = $this->key($userId);
 
         if (RateLimiter::increment($key, self::DECAY_SECONDS, $count) > PackingListItem::MAX_ADDED_PER_HOUR) {
             RateLimiter::decrement($key, self::DECAY_SECONDS, $count);
@@ -50,5 +50,18 @@ class ItemAdditionLimiter
 
             throw $e;
         }
+    }
+
+    /**
+     * 処理は成功したが、何も足さなかったと後で分かった分を戻す（同じ写真の読み取りが同時に2回届いたとき、D-308）。
+     */
+    public function refund(int $userId, int $count): void
+    {
+        RateLimiter::decrement($this->key($userId), self::DECAY_SECONDS, $count);
+    }
+
+    private function key(int $userId): string
+    {
+        return 'item-additions:'.$userId;
     }
 }
