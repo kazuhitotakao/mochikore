@@ -45,6 +45,7 @@ import {
   undoReuseBody,
 } from "@/features/lists/undoableReuses";
 import { useTokyoDay } from "@/features/lists/useTokyoDay";
+import { PhotoReadingFlow } from "@/features/photo-reading/PhotoReadingFlow";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import {
@@ -127,6 +128,8 @@ type Props = {
   // D-279：リストの上の行（SC-07-30）から開いたとき、行に出している候補が買い足し候補の最初の5件の後ろにあれば true。
   // 「もっと見る（n件）」を押した状態で開き、行に出した候補を押さなくても見られるようにする。ほかは今までと同じ
   showAllRestock?: boolean;
+  // D-309：写真の読み取りを使える人に「写真から」（SC-08-9）を出す。まとめ表示（SC-20）では渡さない
+  canReadPhoto?: boolean;
   onClose: () => void;
   // 追加できた持ち物（選んだ順）と、よく使うグループから新しく作ったグループ、チェックを外して戻した持ち物（D-270）。
   // 親は SC-07 に足してパネルを閉じる
@@ -154,6 +157,7 @@ export function SavedItemPanel({
   reuseWords,
   usual,
   showAllRestock = false,
+  canReadPhoto = false,
   onClose,
   onAdded,
   onListReloaded,
@@ -216,6 +220,9 @@ export function SavedItemPanel({
   const [restockExpanded, setRestockExpanded] = useState(showAllRestock);
   // D-270：「いつもの」の日付を押して開いた、チェックの履歴（SC-07-28）
   const [historyItem, setHistoryItem] = useState<PackingListItem | null>(null);
+  // SC-22：写真から追加。途中で閉じても、ここで選んでいた候補は残る（D-306）
+  const [readingPhoto, setReadingPhoto] = useState(false);
+  const photoEntrance = useRef<HTMLButtonElement>(null);
   // 中の項目を開いているよく使うグループ。選ぶ操作とは別に持つ（D-172、利用者の指示）
   const [expandedGroupIds, setExpandedGroupIds] = useState<number[]>([]);
   const [adding, setAdding] = useState(false);
@@ -271,13 +278,19 @@ export function SavedItemPanel({
     openModal(ref.current);
   }, []);
 
-  // Esc・外枠を押したときは「閉じる」と同じ。外す確認を開いているとき・追加の送信中・行のメニューを閉じるときは閉じない
+  // Esc・外枠を押したときは「閉じる」と同じ。外す確認・写真の画面を開いているとき・追加の送信中・行のメニューを閉じるときは閉じない
   function closeIfIdle() {
     if (closingMenu.current) {
       closingMenu.current = false;
       return;
     }
-    if (!deleteTarget && !historyItem && !adding && undoingId === null) {
+    if (
+      !deleteTarget &&
+      !historyItem &&
+      !readingPhoto &&
+      !adding &&
+      undoingId === null
+    ) {
       onClose();
     }
   }
@@ -617,26 +630,41 @@ export function SavedItemPanel({
           <h2 id="saved-item-panel-heading" className="text-lg font-bold">
             選んで追加
           </h2>
-          {/* 利用者の指示：見出しの横をすっきりさせるため、文字ではなく右上の ✕ にする。読み上げでは「閉じる」 */}
-          <button
-            type="button"
-            aria-label="閉じる"
-            onClick={onClose}
-            disabled={adding}
-            className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted press hover:bg-sunken disabled:opacity-50"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              className="size-6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
+          <div className="flex shrink-0 items-center gap-2">
+            {/* SC-08-9・D-306：SC-07 の下の帯の「選んで追加」と同じ丸い形 */}
+            {canReadPhoto && (
+              <button
+                ref={photoEntrance}
+                type="button"
+                onClick={() => setReadingPhoto(true)}
+                disabled={adding}
+                className="tap-target flex min-h-9 items-center gap-1.5 rounded-full border border-line px-3 text-sm whitespace-nowrap press hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+              >
+                <Icon name="camera" className="size-4 text-brand" />
+                写真から
+              </button>
+            )}
+            {/* 利用者の指示：見出しの横をすっきりさせるため、文字ではなく右上の ✕ にする。読み上げでは「閉じる」 */}
+            <button
+              type="button"
+              aria-label="閉じる"
+              onClick={onClose}
+              disabled={adding}
+              className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted press hover:bg-sunken disabled:opacity-50"
             >
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="size-6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              >
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         {/* D-172：「お気に入り」「グループ」のタブ。見た目は公開リストの並び順（SC-10-9）の切り替えと同じ。
@@ -832,6 +860,14 @@ export function SavedItemPanel({
           onChanged={onHistoryChanged}
           onOutOfDate={onHistoryOutOfDate}
           onClose={() => setHistoryItem(null)}
+        />
+      )}
+
+      {readingPhoto && (
+        <PhotoReadingFlow
+          title="写真から追加"
+          entrance={photoEntrance}
+          onClose={() => setReadingPhoto(false)}
         />
       )}
 

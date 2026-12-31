@@ -60,6 +60,8 @@ class ShowPackingListTest extends ListApiTestCase
                     'is_owner' => true,
                     // D-279：見ている本人の利用者ID
                     'viewer_id' => $user->id,
+                    // D-309：写真の読み取りを使えるか
+                    'can_use_ai' => false,
                     'member_count' => 0,
                     // D-268：個人用のリストでは空
                     'members' => [],

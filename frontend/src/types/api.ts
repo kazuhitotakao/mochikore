@@ -8,6 +8,9 @@ export type User = {
   display_name: string;
   pending_email: string | null;
   has_public_lists?: boolean;
+  // D-309：写真の読み取りを使えるか（API-04 だけが返す）。true のときだけ「写真から作成」（SC-06-11）を出す。
+  // 画面が先に新しくなり、API がまだ返していない間はない（undefined）
+  can_use_ai?: boolean;
 };
 
 // API-01・02 の Laravel の応答。token は Next.js のサーバーだけが受け取る（D-72）
@@ -392,6 +395,9 @@ export type PackingListDetail = PackingList & {
   // D-279：見ている本人の利用者ID。リストの上の買い足し候補の行（SC-07-30）の見送りと表示の設定を、端末に利用者ごとに
   // 覚える鍵にする。画面が先に新しくなり、API がまだ返していない間はない（undefined。その間は行も設定も出さない）
   viewer_id?: number;
+  // D-309：見ている本人が写真の読み取りを使えるか。true のときだけ「写真から」（SC-08-9）を出す。
+  // 画面が先に新しくなり、API がまだ返していない間はない（undefined）。端末に覚える内容（D-304）にも入れない
+  can_use_ai?: boolean;
   // D-268：リスト名の下に出す、所有者とメンバー全員（所有者が先、あとは参加した順。自分も入る）。個人用のリストでは空。
   // 画面が先に新しくなり、API がまだ返していない間はない（undefined）
   members?: MemberName[];

@@ -13,10 +13,10 @@ import { useBackdropDismiss } from "@/components/useBackdropDismiss";
 import { openModal } from "@/components/openModal";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { PhotoError } from "@/lib/photoFile";
 import type { MyAvatar } from "@/types/api";
 import {
   MAX_ZOOM,
-  PhotoError,
   drawCrop,
   exportAvatar,
   initialCrop,

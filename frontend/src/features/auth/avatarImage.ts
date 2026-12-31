@@ -1,11 +1,15 @@
-// F-38・D-128・V-32：写真をブラウザで256px四方の JPEG に作り直してから送る。
-// 作り直すと撮影場所などの情報（Exif）も消えるので、写真の中身のほかは Laravel へ渡らない。
+import {
+  encodeJpeg,
+  loadPhotoFile,
+  PhotoError,
+  type Size,
+} from "@/lib/photoFile";
+
+// F-38・D-128・V-32：写真をブラウザで256px四方の JPEG に作り直してから送る（読み込みと JPEG 作りは lib/photoFile）。
 
 export const AVATAR_SIZE = 256;
 // Laravel の上限（UserAvatar::MAX_BYTES）と同じ
 export const AVATAR_MAX_BYTES = 60 * 1024;
-// 選べる元の写真の容量。読み込みでブラウザが重くならないよう、スマホで撮った写真が収まる大きさにする
-export const PHOTO_MAX_BYTES = 20 * 1024 * 1024;
 // 調整で拡大できる倍率。元の写真の短い辺に対して
 export const MAX_ZOOM = 4;
 
@@ -13,75 +17,27 @@ export const MAX_ZOOM = 4;
 const WORKING_MIN_SIDE = AVATAR_SIZE * MAX_ZOOM;
 const WORKING_MAX_SIDE = 4096;
 
-const JPEG_PREFIX = "data:image/jpeg;base64,";
-// 容量に収まるまで、少しずつ画質を下げる
-const JPEG_QUALITIES = [0.86, 0.76, 0.66, 0.56, 0.46, 0.36];
-
 /**
  * 切り抜く範囲。cx・cy は調整用の写真の上での丸の中心（px）、zoom は短い辺を丸の直径にしたときからの倍率。
  * 画面の大きさに左右されないよう、写真の上の位置で持つ。
  */
 export type Crop = { cx: number; cy: number; zoom: number };
 
-export class PhotoError extends Error {}
-
-/**
- * 選んだ写真を読み込み、調整用の大きさに縮めた canvas にする。向き（Exif の回転）はブラウザが直して読む。
- */
-export async function loadPhoto(file: File): Promise<HTMLCanvasElement> {
-  if (!file.type.startsWith("image/")) {
-    throw new PhotoError("写真の画像を選んでください。");
-  }
-  if (file.size > PHOTO_MAX_BYTES) {
-    throw new PhotoError("20MBまでの写真を選んでください。");
-  }
-
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = url;
-    // 読めない形式（ブラウザが対応していない写真など）は、ここで失敗する
-    await image.decode().catch(() => {
-      throw new PhotoError(
-        "この写真は読み込めませんでした。別の写真を選んでください。",
-      );
-    });
-    const width = image.naturalWidth;
-    const height = image.naturalHeight;
-    if (!width || !height) {
-      throw new PhotoError(
-        "この写真は読み込めませんでした。別の写真を選んでください。",
-      );
-    }
-
-    const scale = Math.min(
+/** 選んだ写真を読み込み、調整用の大きさに縮めた canvas にする */
+export function loadPhoto(file: File): Promise<HTMLCanvasElement> {
+  return loadPhotoFile(file, ({ width, height }) =>
+    Math.min(
       1,
       WORKING_MIN_SIDE / Math.min(width, height),
       WORKING_MAX_SIDE / Math.max(width, height),
-    );
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) {
-      throw new PhotoError(
-        "この写真は読み込めませんでした。別の写真を選んでください。",
-      );
-    }
-    context.imageSmoothingQuality = "high";
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+    ),
+  );
 }
 
 // 丸の直径にあたる、写真の上の長さ（px）
 function cropSide(photo: Size, zoom: number): number {
   return Math.min(photo.width, photo.height) / zoom;
 }
-
-type Size = { width: number; height: number };
 
 /**
  * 丸の中がいつも写真で埋まるよう、倍率と中心を写真の内側に収める。
@@ -200,18 +156,5 @@ export function exportAvatar(
   context.imageSmoothingQuality = "high";
   context.drawImage(middle, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
 
-  for (const quality of JPEG_QUALITIES) {
-    const url = canvas.toDataURL("image/jpeg", quality);
-    if (url.startsWith(JPEG_PREFIX) && decodedBytes(url) <= AVATAR_MAX_BYTES) {
-      return url;
-    }
-  }
-  throw new PhotoError("写真を作れませんでした。別の写真を選んでください。");
-}
-
-// base64 の文字の長さから、元のバイト数を出す
-function decodedBytes(dataUrl: string): number {
-  const body = dataUrl.slice(JPEG_PREFIX.length);
-  const padding = body.endsWith("==") ? 2 : body.endsWith("=") ? 1 : 0;
-  return (body.length / 4) * 3 - padding;
+  return encodeJpeg(canvas, AVATAR_MAX_BYTES);
 }

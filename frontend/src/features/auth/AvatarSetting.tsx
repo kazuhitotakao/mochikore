@@ -6,8 +6,9 @@ import { Avatar } from "@/components/Avatar";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { clientApi } from "@/lib/api/client";
 import { NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { photoErrorMessage } from "@/lib/photoFile";
 import { AvatarCropDialog } from "./AvatarCropDialog";
-import { PhotoError, loadPhoto } from "./avatarImage";
+import { loadPhoto } from "./avatarImage";
 import { SETTING_ACTION, SettingRow } from "./SettingRow";
 import { useAuthErrorRedirect } from "./useAuthErrorRedirect";
 
@@ -50,11 +51,7 @@ export function AvatarSetting({ avatar }: Props) {
     try {
       setPhoto(await loadPhoto(file));
     } catch (failure) {
-      setError(
-        failure instanceof PhotoError
-          ? failure.message
-          : "この写真は読み込めませんでした。別の写真を選んでください。",
-      );
+      setError(photoErrorMessage(failure));
     } finally {
       setLoading(false);
     }

@@ -28,6 +28,8 @@ class MeTest extends TestCase
                     'display_name' => 'たろう',
                     'pending_email' => null,
                     'has_public_lists' => false,
+                    // D-309：写真の読み取りを使えるか
+                    'can_use_ai' => false,
                 ],
             ]);
     }
