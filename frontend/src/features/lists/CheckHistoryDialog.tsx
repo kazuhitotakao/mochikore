@@ -232,7 +232,7 @@ export function CheckHistoryDialog({
         event.preventDefault();
         closeIfIdle();
       }}
-      // ブラウザが止めさせずに閉じたとき（Esc で閉じるのを続けて止めた後など）も、親に閉じたと伝える。
+      // ブラウザが止めさせずに閉じたとき（Android の「戻る」で閉じるのを続けて止めた後など）も、親に閉じたと伝える。
       // 伝えないと親は開いたつもりのままで、同じ項目の履歴をもう開けない。中の確認が閉じたときは対象外
       onClose={(event) => {
         if (event.target === event.currentTarget) onClose();

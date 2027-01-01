@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 // 画面を開かずに確かめるため、openModal が触る所だけを持つ代わり（window・document・ダイアログ・ボタン）
-const windowListeners = {};
+const windowListeners = { pointerdown: [], keydown: [] };
 globalThis.window = {
-  addEventListener(type, handler) {
-    windowListeners[type] = handler;
+  // 先に受けるもの（capture）を前に置く
+  addEventListener(type, handler, capture = false) {
+    if (capture) windowListeners[type].unshift(handler);
+    else windowListeners[type].push(handler);
   },
 };
+function dispatch(type, event) {
+  for (const handler of windowListeners[type]) handler(event);
+}
 const body = { isConnected: true };
 globalThis.document = { body, activeElement: body };
 // 後で行う処理（setTimeout・次の描画）は、ためておいて flush で順に行う
@@ -50,6 +55,17 @@ function fakeDialog() {
       this.focused = true;
       document.activeElement = this;
     },
+    close() {
+      this.open = false;
+    },
+    // 届いた cancel。画面の側（onCancel）は、いつも止めてから閉じるかを決める
+    cancels: [],
+    onCancel: (event) => event.preventDefault(),
+    dispatchEvent(event) {
+      this.cancels.push(event);
+      this.onCancel(event);
+      return !event.defaultPrevented;
+    },
     // 閉じると画面から外すダイアログ（React が外す）。カーソルはどこにもなくなる
     unmount() {
       this.open = false;
@@ -59,8 +75,20 @@ function fakeDialog() {
   };
 }
 
-function pressKey(key) {
-  windowListeners.keydown({ key });
+// 押したキーを届け、ブラウザに任せなかった（止めた）かを返す
+function pressKey(key, options = {}) {
+  const event = {
+    key,
+    keyCode: 0,
+    isComposing: false,
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    ...options,
+  };
+  dispatch("keydown", event);
+  return event.defaultPrevented;
 }
 
 // キーボードで開く：カーソルのあるボタンで Enter
@@ -72,7 +100,7 @@ function openByKeyboard(dialog, button) {
 
 // 指・マウスで開く。Safari はボタンを押してもカーソルを移さない（focused で、カーソルが移った先を渡す）
 function openByPointer(dialog, button, { focused = button } = {}) {
-  windowListeners.pointerdown({ target: button });
+  dispatch("pointerdown", { target: button });
   document.activeElement = focused;
   openModal(dialog);
 }
@@ -186,7 +214,7 @@ test("閉じた後にもうカーソルが置かれていたら（「…」を�
 test("開いた元がもう画面にないとき（「…」の項目から開いた）は、何もしない", () => {
   const dialog = fakeDialog();
   const menuItem = fakeButton();
-  windowListeners.pointerdown({ target: menuItem });
+  dispatch("pointerdown", { target: menuItem });
   // 項目を選ぶとメニューが閉じ、押した項目は画面から外れる
   menuItem.isConnected = false;
   document.activeElement = body;
@@ -219,7 +247,7 @@ test("マウスで押した後にキーボードで別のボタンから開い�
   const dialog = fakeDialog();
   const clicked = fakeButton();
   const button = fakeButton();
-  windowListeners.pointerdown({ target: clicked });
+  dispatch("pointerdown", { target: clicked });
   pressKey("Tab");
   openByKeyboard(dialog, button);
   pressKey("Escape");
@@ -245,4 +273,55 @@ test("重ねて開いたダイアログは、Esc のたびに、いちばん上�
   outer.unmount();
   flush();
   assert.equal(document.activeElement, outerButton);
+});
+
+// Chrome は、閉じるのを続けて止めると、次の Esc では止めさせずにダイアログを閉じる。画面は開いたつもりのままなので、
+// 開き直せず、送信の失敗の理由も見えなくなった（SC-07-26・SC-08 で「…」を開いて Esc で閉じるのを3回くり返す、送信中に Esc を2回）
+test("Esc を何回続けても、ブラウザには閉じさせず、毎回ダイアログに止められる cancel を届ける", () => {
+  const dialog = fakeDialog();
+  openModal(dialog);
+  for (let count = 1; count <= 5; count += 1) {
+    assert.equal(pressKey("Escape"), true);
+    assert.equal(dialog.cancels.length, count);
+    assert.equal(dialog.cancels[count - 1].type, "cancel");
+    assert.equal(dialog.cancels[count - 1].cancelable, true);
+    assert.equal(dialog.open, true);
+  }
+  dialog.unmount();
+});
+
+test("cancel を止めないダイアログは、Esc で閉じる（ブラウザと同じ）", () => {
+  const dialog = fakeDialog();
+  dialog.onCancel = () => {};
+  openModal(dialog);
+  pressKey("Escape");
+  assert.equal(dialog.open, false);
+});
+
+test("重ねて開いたダイアログは、いちばん上にだけ cancel を届ける", () => {
+  const outer = fakeDialog();
+  const inner = fakeDialog();
+  openModal(outer);
+  openModal(inner);
+  pressKey("Escape");
+  assert.deepEqual([outer.cancels.length, inner.cancels.length], [0, 1]);
+  inner.unmount();
+  pressKey("Escape");
+  assert.deepEqual([outer.cancels.length, inner.cancels.length], [1, 1]);
+  outer.unmount();
+});
+
+test("中の欄や一覧が受けた Esc（カテゴリーの一覧など）・変換中の Esc・ほかのキーは、ダイアログに届けない", () => {
+  const dialog = fakeDialog();
+  openModal(dialog);
+  pressKey("Escape", { defaultPrevented: true });
+  pressKey("Escape", { isComposing: true });
+  pressKey("Escape", { keyCode: 229 });
+  pressKey("Enter");
+  assert.equal(dialog.cancels.length, 0);
+  dialog.unmount();
+});
+
+test("ダイアログを開いていないときの Esc は、ブラウザに任せる", () => {
+  assert.equal(pressKey("Escape"), false);
 });

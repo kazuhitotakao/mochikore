@@ -272,7 +272,8 @@ export function ReviewDialog({
           else if (addingTo !== null) setAddingTo(null);
           else if (!sending) discard("close");
         }}
-        // Chrome は、ほかの操作を挟まずに Esc を続けて押すと、止めてもダイアログを閉じる。直した内容をなくさないよう開き直す
+        // Esc は openModal が届けるが、ほかの方法（Android の「戻る」など）では、止めてもブラウザが閉じることがある。
+        // 直した内容をなくさないよう開き直す
         onClose={() => {
           openModal(dialogRef.current);
           setReopened((count) => count + 1);
