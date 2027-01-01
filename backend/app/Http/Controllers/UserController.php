@@ -19,7 +19,7 @@ class UserController extends Controller
     {
         $user = $request->user()->loadExists('publicLists');
 
-        return new UserResource($user, $photoReading->isAvailableTo($user));
+        return new UserResource($user, $photoReading->isAvailableTo($user), $photoReading->isFake());
     }
 
     /**

@@ -24,7 +24,15 @@
         <env name="AI_DAILY_LIMIT_PER_USER" value=""/>
         <env name="AI_FAKE_SCENE" value=""/>
         <env name="AI_MONTHLY_LIMIT_YEN" value=""/>
+        <env name="AI_PHOTO_DETAILED_INPUT_USD" value=""/>
+        <env name="AI_PHOTO_DETAILED_MODEL" value=""/>
+        <env name="AI_PHOTO_DETAILED_OUTPUT_USD" value=""/>
+        <env name="AI_PHOTO_INPUT_USD" value=""/>
+        <env name="AI_PHOTO_MODEL" value=""/>
+        <env name="AI_PHOTO_OUTPUT_USD" value=""/>
         <env name="AI_PHOTO_READER" value=""/>
+        <env name="AI_USD_JPY" value=""/>
+        <env name="ANTHROPIC_API_KEY" value="" force="true"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>

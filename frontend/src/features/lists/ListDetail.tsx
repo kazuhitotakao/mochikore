@@ -491,6 +491,7 @@ export function ListDetail({
   const [members, setMembers] = useState(initial.members ?? []);
   // D-309：写真の読み取りを使えるか。端末に覚えた内容（D-304）には入っていないので、読み直したときに入れる
   const [canReadPhoto, setCanReadPhoto] = useState(initial.can_use_ai === true);
+  const [isFakeAi, setIsFakeAi] = useState(initial.is_fake_ai === true);
   const [invite, setInvite] = useState<InviteLink | null>(
     initial.invite_token && initial.invite_expires_at
       ? {
@@ -1595,6 +1596,7 @@ export function ListDetail({
     setMemberCount(latest.member_count);
     setMembers(latest.members ?? []);
     setCanReadPhoto(latest.can_use_ai === true);
+    setIsFakeAi(latest.is_fake_ai === true);
     setInvite(
       latest.invite_token && latest.invite_expires_at
         ? {
@@ -1666,6 +1668,7 @@ export function ListDetail({
       member_count: memberCount,
       members,
       can_use_ai: canReadPhoto,
+      is_fake_ai: isFakeAi,
       invite_token: invite?.invite_token ?? null,
       invite_expires_at: invite?.invite_expires_at ?? null,
     };
@@ -1686,6 +1689,7 @@ export function ListDetail({
     memberCount,
     members,
     canReadPhoto,
+    isFakeAi,
     invite,
   ]);
 
@@ -4052,6 +4056,7 @@ export function ListDetail({
               }
               showAllRestock={panelShowsAllRestock}
               canReadPhoto={canReadPhoto && !combined}
+              isFakeAi={isFakeAi}
               onClose={() => setPanelOpen(false)}
               photoTarget={photoTarget}
               onAdded={(result) => handlePanelAdded(result, false)}

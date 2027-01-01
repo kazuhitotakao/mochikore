@@ -16,6 +16,11 @@ use Illuminate\Support\Facades\DB;
 class PhotoReadingAccess
 {
     /**
+     * 外部のAI（Anthropic の Claude）での読み取り（AnthropicPhotoReader、D-310）。config/ai.php の設定の名前と同じにする。
+     */
+    public const ANTHROPIC_READER = 'anthropic';
+
+    /**
      * 決まった見本を返すだけの仮の読み取り（FakePhotoReader）。外部のAIへは送らない（D-305）。
      */
     public const FAKE_READER = 'fake';
@@ -32,6 +37,14 @@ class PhotoReadingAccess
     public function isAvailableTo(User $user): bool
     {
         return $this->hasReader() && in_array($user->id, config('photo_reading.allowed_user_ids'), true);
+    }
+
+    /**
+     * 仮の読み取りか。API-04・07 の is_fake_ai で返し、画面は「読み取る」の上の説明（SC-22-2）を、外部へ送らない文に替える。
+     */
+    public function isFake(): bool
+    {
+        return config('photo_reading.reader') === self::FAKE_READER;
     }
 
     /**
@@ -78,12 +91,15 @@ class PhotoReadingAccess
     }
 
     /**
-     * 外部のAIへはまだつないでいないので、仮の読み取りのほかは使えないものとして扱う（D-305）。
+     * 読み取れる設定になっているか。環境変数の書き忘れ・書き間違いのときは、入口を出さない。
      */
     private function hasReader(): bool
     {
-        return config('photo_reading.reader') === self::FAKE_READER
-            && app()->environment(self::FAKE_READER_ENVIRONMENTS);
+        return match (config('photo_reading.reader')) {
+            self::ANTHROPIC_READER => AnthropicPhotoReader::isConfigured(),
+            self::FAKE_READER => app()->environment(self::FAKE_READER_ENVIRONMENTS),
+            default => false,
+        };
     }
 
     /**

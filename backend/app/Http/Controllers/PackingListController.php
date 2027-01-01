@@ -96,6 +96,7 @@ class PackingListController extends Controller
             $list,
             $purchaseIntervals->forItems($list, $list->items),
             $photoReading->isAvailableTo($request->user()),
+            $photoReading->isFake(),
         );
     }
 

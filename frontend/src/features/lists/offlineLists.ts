@@ -15,6 +15,7 @@ export function saveOfflineList(list: PackingListDetail): void {
     invite_token: null,
     invite_expires_at: null,
     can_use_ai: undefined,
+    is_fake_ai: undefined,
     items: list.items.map((item) => {
       const unsent = unsentCheckOf(list.id, "item", item.id);
       return unsent?.before ? restoreCheck(item, unsent.before) : item;

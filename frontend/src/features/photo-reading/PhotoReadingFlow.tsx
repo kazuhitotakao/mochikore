@@ -43,6 +43,8 @@ type Props = {
   title: string;
   // 開いた入口のボタン。閉じたらカーソルを戻す
   entrance: RefObject<HTMLButtonElement | null>;
+  // 開発用の仮の読み取りか（D-305）。写真を送る前の説明（SC-22-2）を替える
+  isFakeAi: boolean;
   // 登録する先。新しいリスト（SC-06 から）か、今あるリスト（SC-08 から）
   target: RegisterTarget;
   onClose: () => void;
@@ -53,7 +55,13 @@ type Props = {
  * 開いている間だけ置き、閉じたら親が外す。写真と読み取った内容は useState だけに持ち、localStorage・Cache Storage に入れない（D-306）。
  * ListForm などの <form> の外に置く（中に置くと、この中の入力欄の Enter で後ろのフォームまで送られる）
  */
-export function PhotoReadingFlow({ title, entrance, target, onClose }: Props) {
+export function PhotoReadingFlow({
+  title,
+  entrance,
+  isFakeAi,
+  target,
+  onClose,
+}: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   const [crop, setCrop] = useState<PhotoCrop | null>(null);
@@ -177,6 +185,7 @@ export function PhotoReadingFlow({ title, entrance, target, onClose }: Props) {
         <PhotoCropDialog
           crop={crop}
           onCropChange={setCrop}
+          isFakeAi={isFakeAi}
           error={step.name === "crop" ? error : null}
           onClose={close}
           onChooseAgain={() => setChoosing(true)}

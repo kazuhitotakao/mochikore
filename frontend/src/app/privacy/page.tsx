@@ -40,7 +40,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           プライバシーポリシー・お問い合わせ
         </h1>
         <p className="text-sm text-muted">
-          最終更新日：<time dateTime="2026-12-30">2026年12月30日</time>
+          最終更新日：<time dateTime="2027-01-02">2027年1月2日</time>
         </p>
         <p>もちこれでお預かりする情報と、その使い道・削除方法を案内します。</p>
       </header>
@@ -119,6 +119,24 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
             <dt className="font-bold">リストと保存した項目</dt>
             <dd>
               リスト名・説明・カテゴリー・リストの設定、項目名・チェック状態・チェックした日時・並び順・グループ、お気に入り・保存したグループを保存し、リストの表示・編集・公開・コピーや再利用に使います。チェックした日時は項目ごとに最近の10回分を残し、前回からの日数、チェックの履歴、「くり返し使うリスト」での普段の間隔と、そろそろ必要な項目の表示に使います。
+            </dd>
+          </div>
+          {/* D-309・D-310：送るもの・残すもの・日数を変えたら、ここと「4. 利用するサービス」も直す */}
+          <div className="flex flex-col gap-2">
+            <dt className="font-bold">写真の読み取り</dt>
+            <dd className="flex flex-col gap-2">
+              <p>
+                写真からリストを作る・項目を追加するときは、選んだ範囲の写真を外部のAI（Anthropic社）へ送り、書いてある項目を読み取ります。使えるのは、運営者が許可した方だけです。
+              </p>
+              <p>
+                写真と読み取った文字は、もちこれには保存しません。保存するのは、登録した項目だけです。
+              </p>
+              <p>
+                使った日時・回数・費用と、登録したリストを記録し、使いすぎの防止と費用の確認に使います。記録は13か月で削除します。退会すると、誰の記録か分からないようにします。
+              </p>
+              <p className="text-sm text-muted">
+                AIは読み間違えることがあります。写真と見比べてから登録してください。
+              </p>
             </dd>
           </div>
           <div className="flex flex-col gap-2">
@@ -294,6 +312,16 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           <li className="flex flex-col gap-1 py-4">
             <h3 className="font-bold">Brevo</h3>
             <p>登録確認・パスワード再設定などのメール送信</p>
+          </li>
+          <li className="flex flex-col gap-1 py-4">
+            <h3 className="font-bold">Anthropic</h3>
+            <p>写真から項目を読み取るAI（Claude）</p>
+            <p>
+              送るのは、選んだ範囲の写真だけです。撮影場所やアカウントの情報は送りません。
+            </p>
+            <p>
+              送った写真と読み取った結果は、Anthropic社に最長30日残ります。規約違反の疑いがあるものや、法律で必要なものは、さらに長く残ることがあります。AIの学習には使われません。
+            </p>
           </li>
         </ul>
       </section>
