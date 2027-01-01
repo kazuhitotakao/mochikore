@@ -7,9 +7,20 @@ use App\Services\DailyCleanupService;
 use App\Services\PublicListService;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * 外部のAIなどへ、テストから本当に送らない（D-310）。送る処理は Http::fake() で答えを決めて確かめる。
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Http::preventStrayRequests();
+    }
+
     protected function publicId(PackingList $list): int
     {
         return $list->publicList()->value('id') ?? PHP_INT_MAX;

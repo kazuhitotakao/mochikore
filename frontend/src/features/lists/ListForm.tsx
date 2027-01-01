@@ -58,6 +58,8 @@ type Props = {
   onSaved?: (saved: Partial<PackingListDetail>) => void;
   // D-309：写真の読み取りを使える人の新規作成で「写真から作成」（SC-06-11）を出す。編集では渡さない
   canReadPhoto?: boolean;
+  // D-305：開発用の仮の読み取りか
+  isFakeAi?: boolean;
 };
 
 // SC-06 リスト作成・編集。新規は API-06、編集は API-08
@@ -67,6 +69,7 @@ export function ListForm({
   returnHref,
   onSaved,
   canReadPhoto = false,
+  isFakeAi = false,
 }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
@@ -364,6 +367,7 @@ export function ListForm({
         <PhotoReadingFlow
           title="写真から作成"
           entrance={photoEntrance}
+          isFakeAi={isFakeAi}
           // SC-22-6：先に入れた内容を、確認画面の最初の値と登録に使う
           target={{
             kind: "new",

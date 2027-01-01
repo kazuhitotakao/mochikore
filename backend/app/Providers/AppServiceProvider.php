@@ -4,11 +4,13 @@ namespace App\Providers;
 
 use App\Models\PersonalAccessToken;
 use App\Models\User;
+use App\Services\AnthropicPhotoReader;
 use App\Services\EmailVerification;
 use App\Services\FakePhotoReader;
 use App\Services\ListChangeNotifier;
 use App\Services\PasswordResetService;
 use App\Services\PhotoReader;
+use App\Services\PhotoReadingAccess;
 use App\Services\TokenLifetime;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -34,8 +36,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // D-305・D-310：写真を読み取る部品。外部のAIへつなぐまでは、仮の読み取りだけ（使ってよい環境かは PhotoReadingAccess で確かめる）
-        $this->app->bind(PhotoReader::class, FakePhotoReader::class);
+        // D-305・D-310：写真を読み取る部品。外部のAIか、仮の読み取りか（使ってよいかは PhotoReadingAccess で確かめる）
+        $this->app->bind(PhotoReader::class, fn (): PhotoReader => match (config('photo_reading.reader')) {
+            PhotoReadingAccess::ANTHROPIC_READER => new AnthropicPhotoReader,
+            default => new FakePhotoReader,
+        });
     }
 
     /**

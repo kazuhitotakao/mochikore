@@ -33,6 +33,7 @@ export default async function NewListPage() {
       <ListForm
         categories={categories}
         canReadPhoto={user.can_use_ai === true}
+        isFakeAi={user.is_fake_ai === true}
       />
     </main>
   );

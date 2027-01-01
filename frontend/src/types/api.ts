@@ -11,6 +11,8 @@ export type User = {
   // D-309：写真の読み取りを使えるか（API-04 だけが返す）。true のときだけ「写真から作成」（SC-06-11）を出す。
   // 画面が先に新しくなり、API がまだ返していない間はない（undefined）
   can_use_ai?: boolean;
+  // 開発用の仮の読み取り（D-305）のときだけ、true で返る。本物のAIでは返らない
+  is_fake_ai?: boolean;
 };
 
 // API-01・02 の Laravel の応答。token は Next.js のサーバーだけが受け取る（D-72）
@@ -419,6 +421,8 @@ export type PackingListDetail = PackingList & {
   // D-309：見ている本人が写真の読み取りを使えるか。true のときだけ「写真から」（SC-08-9）を出す。
   // 画面が先に新しくなり、API がまだ返していない間はない（undefined）。端末に覚える内容（D-304）にも入れない
   can_use_ai?: boolean;
+  // 開発用の仮の読み取り（D-305）のときだけ、true で返る（User と同じ）
+  is_fake_ai?: boolean;
   // D-268：リスト名の下に出す、所有者とメンバー全員（所有者が先、あとは参加した順。自分も入る）。個人用のリストでは空。
   // 画面が先に新しくなり、API がまだ返していない間はない（undefined）
   members?: MemberName[];

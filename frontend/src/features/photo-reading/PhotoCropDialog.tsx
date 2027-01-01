@@ -12,6 +12,8 @@ import { drawWholePhoto, turnCrop, type PhotoCrop } from "./readingPhoto";
 type Props = {
   crop: PhotoCrop;
   onCropChange: (crop: PhotoCrop) => void;
+  // 開発用の仮の読み取りか（D-305）
+  isFakeAi: boolean;
   // 読み取れなかった理由（SC-22-12）。「読み取る」のすぐ上に出す
   error: string | null;
   onClose: () => void;
@@ -26,6 +28,7 @@ type Props = {
 export function PhotoCropDialog({
   crop,
   onCropChange,
+  isFakeAi,
   error,
   onClose,
   onChooseAgain,
@@ -133,9 +136,11 @@ export function PhotoCropDialog({
             選び直す
           </button>
         </div>
-        {/* 外部のAIはまだ使わない（D-305）。使うときは、送り先と残さないことを伝える文に替える（SC-22-2） */}
+        {/* D-310：AIの会社を変えるときは、先にこの文とプライバシーポリシー（SC-16）を直す */}
         <p className="text-sm text-muted">
-          開発用の見本を出します。写真は外部へ送りません。
+          {isFakeAi
+            ? "開発用の見本を出します。写真は外部へ送りません。"
+            : "枠の中を外部のAI（Anthropic社）へ送って読み取ります。もちこれには残りません。名前や連絡先は枠から外してください。"}
         </p>
         {error && (
           <p role="alert" className="text-sm text-danger">

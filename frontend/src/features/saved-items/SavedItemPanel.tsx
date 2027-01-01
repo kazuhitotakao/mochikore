@@ -131,6 +131,8 @@ type Props = {
   showAllRestock?: boolean;
   // D-309：写真の読み取りを使える人に「写真から」（SC-08-9）を出す。まとめ表示（SC-20）では渡さない
   canReadPhoto?: boolean;
+  // D-305：開発用の仮の読み取りか
+  isFakeAi?: boolean;
   // D-307：写真から足すときに、同じ項目の印を付けるための、このリストの今の中身
   photoTarget: TargetList;
   onClose: () => void;
@@ -165,6 +167,7 @@ export function SavedItemPanel({
   usual,
   showAllRestock = false,
   canReadPhoto = false,
+  isFakeAi = false,
   photoTarget,
   onClose,
   onAdded,
@@ -877,6 +880,7 @@ export function SavedItemPanel({
         <PhotoReadingFlow
           title="写真から追加"
           entrance={photoEntrance}
+          isFakeAi={isFakeAi}
           target={{
             kind: "existing",
             list: photoTarget,

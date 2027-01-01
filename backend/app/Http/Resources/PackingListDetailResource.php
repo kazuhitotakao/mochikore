@@ -18,9 +18,14 @@ class PackingListDetailResource extends JsonResource
     /**
      * @param  Collection<int, float>  $purchaseIntervals  項目のID → 普段の購入間隔（PurchaseIntervalService::forItems、D-278）
      * @param  bool  $canUseAi  見ている本人が写真の読み取りを使えるか（D-309）
+     * @param  bool  $isFakeAi  仮の読み取りか（D-305）
      */
-    public function __construct(PackingList $resource, private Collection $purchaseIntervals, private bool $canUseAi)
-    {
+    public function __construct(
+        PackingList $resource,
+        private Collection $purchaseIntervals,
+        private bool $canUseAi,
+        private bool $isFakeAi,
+    ) {
         parent::__construct($resource);
     }
 
@@ -53,6 +58,8 @@ class PackingListDetailResource extends JsonResource
             'viewer_id' => $request->user()->id,
             // D-309：true のときだけ、画面が「選んで追加」（SC-08）に「写真から」を出す
             'can_use_ai' => $this->canUseAi,
+            // 仮の読み取りのときだけ返す（API-04 と同じ）
+            'is_fake_ai' => $this->when($this->canUseAi && $this->isFakeAi, true),
             'member_count' => $this->members_count,
             // D-268：リスト名の下に出す、所有者とメンバー全員の表示名と色の番号（所有者が先、あとは参加した順。自分も入る）。
             // 項目の行は頭文字の丸だけなので、誰の色かをここで見分ける。個人用のリストでは空。利用者のIDは返さない（D-119）

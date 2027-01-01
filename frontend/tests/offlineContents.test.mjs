@@ -51,7 +51,7 @@ beforeEach(async () => {
 });
 
 test("リストを覚えて読み戻せる。限定公開のリンクと招待リンク、写真の読み取りを使えるかは覚えない（D-304・D-309）", async () => {
-  saveOfflineList(list(1, { can_use_ai: true }));
+  saveOfflineList(list(1, { can_use_ai: true, is_fake_ai: true }));
   const stored = await offline.readOffline("list-1");
   assert.equal(stored.data.title, "リスト1");
   assert.equal(stored.savedAt, NOW.getTime());
@@ -59,6 +59,7 @@ test("リストを覚えて読み戻せる。限定公開のリンクと招待�
   assert.equal(stored.data.invite_token, null);
   assert.equal(stored.data.invite_expires_at, null);
   assert.ok(!("can_use_ai" in stored.data));
+  assert.ok(!("is_fake_ai" in stored.data));
   assert.equal(await read("list-2"), null);
 });
 

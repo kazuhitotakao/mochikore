@@ -11,8 +11,9 @@ class UserResource extends JsonResource
 {
     /**
      * @param  bool|null  $canUseAi  写真の読み取りを使えるか（D-309）。画面が入口を出すかを決める API-04 だけで渡し、null なら返さない
+     * @param  bool  $isFakeAi  仮の読み取りか（D-305）
      */
-    public function __construct(User $resource, private ?bool $canUseAi = null)
+    public function __construct(User $resource, private ?bool $canUseAi = null, private bool $isFakeAi = false)
     {
         parent::__construct($resource);
     }
@@ -35,6 +36,8 @@ class UserResource extends JsonResource
                     ? $this->pending_email
                     : null,
             'can_use_ai' => $this->when($this->canUseAi !== null, $this->canUseAi),
+            // 仮の読み取りのときだけ返す。画面が「写真は外部へ送りません」と出す（SC-22-2）。本番では返さない
+            'is_fake_ai' => $this->when($this->canUseAi === true && $this->isFakeAi, true),
         ];
     }
 }
