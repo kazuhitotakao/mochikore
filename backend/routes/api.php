@@ -33,6 +33,7 @@ use App\Http\Controllers\PackingListItemController;
 use App\Http\Controllers\PasteItemsController;
 use App\Http\Controllers\PublicListLikeController;
 use App\Http\Controllers\PublicPackingListController;
+use App\Http\Controllers\ReadListPhotoController;
 use App\Http\Controllers\RealtimeAuthController;
 use App\Http\Controllers\RegisterController;
 use App\Http\Controllers\ReorderGroupsController;
@@ -115,6 +116,8 @@ Route::middleware('auth:sanctum')->group(function () {
             ->middleware(NotifyListChange::class);
         Route::get('/lists', [PackingListController::class, 'index']);
         Route::post('/lists', [PackingListController::class, 'store']);
+        // API-99・D-305：写真に書いてある項目を読み取る。リストを変えないので、配信（NotifyListChange）は付けない
+        Route::post('/ai/list-photos', ReadListPhotoController::class);
         // API-100・D-308：写真から読み取って選んだ項目で、リスト・グループ・項目・メモを1回で作る
         Route::post('/lists/with-items', CreateListWithItemsController::class);
         Route::get('/lists/{list}', [PackingListController::class, 'show']);

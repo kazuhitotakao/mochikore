@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * 写真の読み取り（F-53）1回分の記録。番号（id）を reading_id として画面へ返し、登録（API-100）で1回だけ受け取る（D-308）。
  * 使った人・回数・費用・登録したリストだけを持ち、写真と読み取った文字は、この表にもログにも残さない（D-310）。
  */
-#[Fillable(['feature', 'status'])]
+#[Fillable(['feature', 'status', 'provider', 'cost_yen'])]
 class AiRequest extends Model
 {
     /** @use HasFactory<AiRequestFactory> */
@@ -22,7 +22,15 @@ class AiRequest extends Model
     // 機能の名前（feature）。今は写真の読み取りだけ
     public const FEATURE_LIST_PHOTO = 'list_photo';
 
-    // D-308・V-51：1回の登録で新しく足せる項目の数。読み取った項目と、手で足した項目を合わせて数える
+    // V-50：受け取る写真の中身（2.5MB）と、長い辺の大きさ
+    public const MAX_PHOTO_BYTES = 2_621_440;
+
+    public const MAX_PHOTO_SIDE = 2000;
+
+    // D-309：読み取り中とみなす長さ。途中で止まった読み取りが processing のまま残っても、これを過ぎたら次を受け付ける
+    public const PROCESSING_SECONDS = 60;
+
+    // D-308・V-51：1回の登録で新しく足せる項目の数。読み取った項目と、手で足した項目を合わせて数える。API-99 が返すのもこの数まで
     public const MAX_ITEMS = 200;
 
     /**
