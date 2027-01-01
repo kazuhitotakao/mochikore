@@ -6,6 +6,7 @@ use App\Enums\AiRequestStatus;
 use App\Models\AiRequest;
 use App\Models\PackingList;
 use App\Models\User;
+use App\Services\FakePhotoReader;
 use App\Services\PhotoReader;
 use Closure;
 use Illuminate\Log\Events\MessageLogged;
@@ -33,7 +34,7 @@ class ReadListPhotoTest extends ListApiTestCase
 
     public function test_ふつうに読めたときの候補を返し、リストは変えない(): void
     {
-        $user = User::factory()->create();
+        $user = $this->photoReadingUser();
 
         $this->actingAsUser($user)->postJson(self::URL, ['photo' => self::photo()])
             ->assertOk()
@@ -64,7 +65,7 @@ class ReadListPhotoTest extends ListApiTestCase
     #[DataProvider('scenes')]
     public function test_読み取った結果の場面ごとに、理由と印を分けて返す(string $scene, array $expected): void
     {
-        $user = User::factory()->create();
+        $user = $this->photoReadingUser();
         config(['photo_reading.fake_scene' => $scene]);
 
         $data = $this->actingAsUser($user)->postJson(self::URL, ['photo' => self::photo()])->assertOk()->json('data');
@@ -100,7 +101,7 @@ class ReadListPhotoTest extends ListApiTestCase
     {
         config(['photo_reading.fake_scene' => 'many']);
 
-        $data = $this->actingAsUser(User::factory()->create())->postJson(self::URL, ['photo' => self::photo()])->assertOk()->json('data');
+        $data = $this->actingAsUser($this->photoReadingUser())->postJson(self::URL, ['photo' => self::photo()])->assertOk()->json('data');
 
         $this->assertTrue($data['truncated']);
         $this->assertSame([], $data['items']);
@@ -114,7 +115,7 @@ class ReadListPhotoTest extends ListApiTestCase
         Sleep::fake();
         config(['photo_reading.fake_scene' => 'slow']);
 
-        $this->actingAsUser(User::factory()->create())->postJson(self::URL, ['photo' => self::photo()])
+        $this->actingAsUser($this->photoReadingUser())->postJson(self::URL, ['photo' => self::photo()])
             ->assertOk()->assertJsonPath('data.result', 'ok');
 
         Sleep::assertSequence([Sleep::for(20)->seconds()]);
@@ -122,7 +123,7 @@ class ReadListPhotoTest extends ListApiTestCase
 
     public function test_読み取る側の失敗は、通信の失敗と区別できる422で返す(): void
     {
-        $user = User::factory()->create();
+        $user = $this->photoReadingUser();
         config(['photo_reading.fake_scene' => 'error']);
 
         $this->actingAsUser($user)->postJson(self::URL, ['photo' => self::photo()])
@@ -138,7 +139,7 @@ class ReadListPhotoTest extends ListApiTestCase
     public function test_上限の場面は、読み取らずに断る(): void
     {
         $this->travelTo('2027-01-31 23:00:00');
-        $this->actingAsUser(User::factory()->create());
+        $this->actingAsUser($this->photoReadingUser());
 
         config(['photo_reading.fake_scene' => 'daily_limit']);
         $this->postJson(self::URL, ['photo' => self::photo()])
@@ -165,7 +166,7 @@ class ReadListPhotoTest extends ListApiTestCase
 
     public function test_使えないときは、写真を読み取らずに断る(): void
     {
-        $this->actingAsUser(User::factory()->create());
+        $this->actingAsUser($this->photoReadingUser());
         $assertUnavailable = fn () => $this->postJson(self::URL, ['photo' => self::photo()])
             ->assertUnprocessable()
             ->assertExactJson(['message' => '写真の読み取りは今使えません。', 'code' => 'ai_unavailable']);
@@ -182,13 +183,20 @@ class ReadListPhotoTest extends ListApiTestCase
             $assertUnavailable();
         }
 
+        // D-309：設定していても、許可していない人には読み取らせない
+        $this->app->detectEnvironment(fn () => 'testing');
+        $this->allowPhotoReading(User::factory()->create());
+        $assertUnavailable();
+        $this->allowPhotoReading();
+        $assertUnavailable();
+
         $this->assertDatabaseEmpty('ai_requests');
     }
 
     public function test_前の読み取りが終わるまで次を受け付けず、1分を過ぎたら終わったものとみなす(): void
     {
         $this->freezeSecond();
-        $user = User::factory()->create();
+        $user = $this->photoReadingUser();
         $running = AiRequest::factory()->for($user)->create(['status' => AiRequestStatus::Processing, 'created_at' => now()->subSeconds(20)]);
         // ほかの人の読み取り中は関係しない
         AiRequest::factory()->create(['status' => AiRequestStatus::Processing]);
@@ -214,7 +222,7 @@ class ReadListPhotoTest extends ListApiTestCase
 
     public function test_返した番号で、読み取った項目を1回だけ登録できる(): void
     {
-        $user = User::factory()->create();
+        $user = $this->photoReadingUser();
         $reading = $this->actingAsUser($user)->postJson(self::URL, ['photo' => self::photo()])->assertOk()->json('data');
 
         $body = [
@@ -259,7 +267,7 @@ class ReadListPhotoTest extends ListApiTestCase
             'note' => '決めていない項目',
         ]);
 
-        $data = $this->actingAsUser(User::factory()->create())->postJson(self::URL, ['photo' => self::photo()])->assertOk()->json('data');
+        $data = $this->actingAsUser($this->photoReadingUser())->postJson(self::URL, ['photo' => self::photo()])->assertOk()->json('data');
 
         $this->assertSame('夏の 旅行'.str_repeat('あ', 95), $data['title']);
         $this->assertSame($this->categoryId('旅行・お泊まり'), $data['category_id']);
@@ -295,7 +303,7 @@ class ReadListPhotoTest extends ListApiTestCase
         $items = fn (int $count) => array_map(fn (int $number) => ['name' => "項目{$number}", 'memo' => null], range(1, $count));
         $answer = fn (array $items, array $groups) => ['is_readable' => true, 'has_unread' => false, 'title' => null, 'category' => '知らないカテゴリー', 'items' => $items, 'groups' => $groups];
         $groups = fn (int $count, int $each) => array_map(fn (int $number) => ['name' => "グループ{$number}", 'items' => $items($each)], range(1, $count));
-        $this->actingAsUser(User::factory()->create());
+        $this->actingAsUser($this->photoReadingUser());
 
         $this->bindReader(fn () => $answer($items(100), $groups(20, 5)));
         $this->postJson(self::URL, ['photo' => self::photo()])->assertOk()
@@ -332,7 +340,7 @@ class ReadListPhotoTest extends ListApiTestCase
     #[DataProvider('wrongShapes')]
     public function test_形の違う答えは、読み取れなかったものとして扱う(array $changes): void
     {
-        $user = User::factory()->create();
+        $user = $this->photoReadingUser();
         $this->bindReader(fn () => [
             'is_readable' => true, 'has_unread' => false, 'title' => null, 'category' => null, 'items' => [], 'groups' => [], ...$changes,
         ]);
@@ -372,7 +380,7 @@ class ReadListPhotoTest extends ListApiTestCase
         Event::listen(function (MessageLogged $event) use (&$logged) {
             $logged[] = $event->message.' '.($event->context['exception'] ?? '');
         });
-        $user = User::factory()->create();
+        $user = $this->photoReadingUser();
         $this->actingAsUser($user);
         $photo = self::photo();
 
@@ -406,7 +414,7 @@ class ReadListPhotoTest extends ListApiTestCase
     #[DataProvider('invalidBodies')]
     public function test_写真が条件に合わなければ、読み取らずに422を返す(array $body, string $field, string $message): void
     {
-        $this->actingAsUser(User::factory()->create())->postJson(self::URL, $body)
+        $this->actingAsUser($this->photoReadingUser())->postJson(self::URL, $body)
             ->assertUnprocessable()
             ->assertExactJson([
                 'message' => '入力内容を確認してください。',
@@ -459,7 +467,7 @@ class ReadListPhotoTest extends ListApiTestCase
 
             return ['is_readable' => true, 'has_unread' => false, 'title' => null, 'category' => null, 'items' => [], 'groups' => []];
         });
-        $this->actingAsUser(User::factory()->create());
+        $this->actingAsUser($this->photoReadingUser());
 
         $photos = [
             self::resized($jpeg, AiRequest::MAX_PHOTO_SIDE, 1),
@@ -478,7 +486,9 @@ class ReadListPhotoTest extends ListApiTestCase
     {
         $this->postJson(self::URL, ['photo' => self::photo()])->assertUnauthorized()->assertJsonPath('code', 'unauthenticated');
 
-        $this->actingAsUser(User::factory()->unverified()->create())->postJson(self::URL, ['photo' => self::photo()])
+        $unverified = User::factory()->unverified()->create();
+        $this->allowPhotoReading($unverified);
+        $this->actingAsUser($unverified)->postJson(self::URL, ['photo' => self::photo()])
             ->assertForbidden()->assertJsonPath('code', 'email_not_verified');
 
         $this->assertDatabaseEmpty('ai_requests');
@@ -511,11 +521,11 @@ class ReadListPhotoTest extends ListApiTestCase
      */
     private function bindReader(Closure $answer): void
     {
-        $this->app->instance(PhotoReader::class, new class($answer) implements PhotoReader
+        $this->app->instance(PhotoReader::class, new class($answer) extends FakePhotoReader
         {
             public function __construct(private Closure $answer) {}
 
-            public function read(#[SensitiveParameter] string $jpeg): array
+            public function read(#[SensitiveParameter] string $jpeg, Closure $recordUsage): array
             {
                 return ($this->answer)($jpeg);
             }

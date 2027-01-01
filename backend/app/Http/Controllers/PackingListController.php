@@ -76,6 +76,7 @@ class PackingListController extends Controller
      * API-07 自分のリスト・参加しているリストの内容。削除済みの持ち物は返さない。
      */
     public function show(
+        Request $request,
         PackingList $list,
         PurchaseIntervalService $purchaseIntervals,
         PhotoReadingAccess $photoReading,
@@ -94,7 +95,7 @@ class PackingListController extends Controller
         return new PackingListDetailResource(
             $list,
             $purchaseIntervals->forItems($list, $list->items),
-            $photoReading->isAvailable(),
+            $photoReading->isAvailableTo($request->user()),
         );
     }
 

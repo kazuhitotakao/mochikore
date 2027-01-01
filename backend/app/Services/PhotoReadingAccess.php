@@ -5,9 +5,12 @@ namespace App\Services;
 use App\Enums\ApiErrorCode;
 use App\Enums\FakePhotoScene;
 use App\Exceptions\ApiException;
+use App\Models\AiRequest;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 /**
- * 写真の読み取り（F-53）を今使えるか。API-04・07 の can_use_ai で返し、画面は true のときだけ入口を出す（D-309）。
+ * 写真の読み取り（F-53）を今使える人と、回数・費用の上限（D-309）。
  */
 class PhotoReadingAccess
 {
@@ -22,41 +25,91 @@ class PhotoReadingAccess
     private const FAKE_READER_ENVIRONMENTS = ['local', 'testing'];
 
     /**
+     * 環境変数で許可した本人だけが使える。API-04・07 の can_use_ai で返し、画面は true のときだけ入口を出す。
+     * 上限に達していても true のまま（入口を消さず、「読み取る」を押したときに理由を出す）。
+     */
+    public function isAvailableTo(User $user): bool
+    {
+        return $this->hasReader() && in_array($user->id, config('photo_reading.allowed_user_ids'), true);
+    }
+
+    /**
+     * 入口を隠すだけにせず、API-99 でも断る（07_権限）。
+     */
+    public function ensureAvailableTo(User $user): void
+    {
+        if (! $this->isAvailableTo($user)) {
+            throw new ApiException(ApiErrorCode::AiUnavailable, '写真の読み取りは今使えません。');
+        }
+    }
+
+    /**
+     * 今日の回数・今月の費用の上限。日と月は日本時間（アプリの時刻）で区切る。
+     * 同時に送られても超えないよう、本人の行をロックした中で呼び、同じトランザクションで今回の行を足す。
+     */
+    public function ensureWithinLimits(User $user, PhotoReader $reader): void
+    {
+        if (! $reader->isCounted()) {
+            $this->ensureSceneIsWithinLimits();
+
+            return;
+        }
+
+        $readToday = $user->aiRequests()
+            ->where('is_counted', true)
+            ->where('created_at', '>=', now()->startOfDay())
+            ->count();
+        if ($readToday >= config('photo_reading.daily_limit_per_user')) {
+            throw $this->dailyLimitReached();
+        }
+
+        // 月の額は全員の合計なので、本人の行のロックでは足りない。今月の行とその後ろをロックし、
+        // ほかの人が同時に送った読み取りは、こちらが行を足し終わるまで待たせる
+        $spentThisMonth = (float) AiRequest::where('created_at', '>=', now()->startOfMonth())
+            ->lockForUpdate()
+            // 実際の費用が分からない回（読み取り中も）は、見込みの額で数える
+            ->sum(DB::raw('COALESCE(cost_yen, estimated_cost_yen)'));
+        // 表と同じ小数4桁にそろえ、ちょうど上限の額を小数の誤差で断らない
+        if (round($spentThisMonth + $reader->estimatedCostYen(), 4) > config('photo_reading.monthly_limit_yen')) {
+            throw $this->monthlyLimitReached();
+        }
+    }
+
+    /**
      * 外部のAIはまだ選んでいないので、仮の読み取りのほかは使えないものとして扱う（D-305）。
      */
-    public function isAvailable(): bool
+    private function hasReader(): bool
     {
         return config('photo_reading.reader') === self::FAKE_READER
             && app()->environment(self::FAKE_READER_ENVIRONMENTS);
     }
 
     /**
-     * 入口を隠すだけにせず、API-99 でも断る（07_権限）。
+     * 仮の読み取りは数えないので上限に達しない。断ったときの画面は、場面（FakePhotoScene）を選んで確かめる。
      */
-    public function ensureAvailable(): void
-    {
-        if (! $this->isAvailable()) {
-            throw new ApiException(ApiErrorCode::AiUnavailable, '写真の読み取りは今使えません。');
-        }
-    }
-
-    /**
-     * D-309：今日の回数・今月の費用の上限。仮の読み取りは数えないので、断ったときの画面は場面（FakePhotoScene）で確かめる。
-     */
-    public function ensureWithinLimits(): void
+    private function ensureSceneIsWithinLimits(): void
     {
         match (FakePhotoScene::current()) {
-            FakePhotoScene::DailyLimit => throw new ApiException(
-                ApiErrorCode::TooManyRequests,
-                '今日の読み取りは上限に達しました。明日またお試しください。',
-                // 日の区切りは日本時間（アプリの時刻）
-                (int) ceil(now()->diffInSeconds(now()->addDay()->startOfDay())),
-            ),
-            FakePhotoScene::MonthlyLimit => throw new ApiException(
-                ApiErrorCode::AiUnavailable,
-                '今月の読み取りは上限に達しました。来月またお試しください。',
-            ),
+            FakePhotoScene::DailyLimit => throw $this->dailyLimitReached(),
+            FakePhotoScene::MonthlyLimit => throw $this->monthlyLimitReached(),
             default => null,
         };
+    }
+
+    private function dailyLimitReached(): ApiException
+    {
+        return new ApiException(
+            ApiErrorCode::TooManyRequests,
+            '今日の読み取りは上限に達しました。明日またお試しください。',
+            (int) ceil(now()->diffInSeconds(now()->addDay()->startOfDay())),
+        );
+    }
+
+    private function monthlyLimitReached(): ApiException
+    {
+        return new ApiException(
+            ApiErrorCode::AiUnavailable,
+            '今月の読み取りは上限に達しました。来月またお試しください。',
+        );
     }
 }

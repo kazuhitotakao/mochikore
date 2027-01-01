@@ -20,7 +20,10 @@
     <php>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <env name="AI_ALLOWED_USER_IDS" value=""/>
+        <env name="AI_DAILY_LIMIT_PER_USER" value=""/>
         <env name="AI_FAKE_SCENE" value=""/>
+        <env name="AI_MONTHLY_LIMIT_YEN" value=""/>
         <env name="AI_PHOTO_READER" value=""/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>

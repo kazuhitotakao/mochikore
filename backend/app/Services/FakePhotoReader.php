@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\FakePhotoScene;
 use App\Exceptions\PhotoReadingFailedException;
+use Closure;
 use Illuminate\Support\Sleep;
 use SensitiveParameter;
 
@@ -17,7 +18,27 @@ class FakePhotoReader implements PhotoReader
      */
     private const SLOW_SECONDS = 20;
 
-    public function read(#[SensitiveParameter] string $jpeg): array
+    public function provider(): string
+    {
+        return PhotoReadingAccess::FAKE_READER;
+    }
+
+    public function model(): ?string
+    {
+        return null;
+    }
+
+    public function isCounted(): bool
+    {
+        return false;
+    }
+
+    public function estimatedCostYen(): float
+    {
+        return 0;
+    }
+
+    public function read(#[SensitiveParameter] string $jpeg, Closure $recordUsage): array
     {
         return match (FakePhotoScene::current()) {
             FakePhotoScene::Partial => [...$this->schoolTrip(), 'has_unread' => true],

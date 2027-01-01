@@ -29,15 +29,18 @@ class PhotoReadingService
      */
     public function read(User $user, #[SensitiveParameter] string $jpeg): array
     {
-        $this->access->ensureAvailable();
-        $this->access->ensureWithinLimits();
+        $this->access->ensureAvailableTo($user);
         $reading = $this->start($user);
+        $recordUsage = function (?int $inputTokens, ?int $outputTokens, float $costYen) use ($reading): void {
+            $reading->update(['input_tokens' => $inputTokens, 'output_tokens' => $outputTokens, 'cost_yen' => $costYen]);
+        };
 
         // 読み取りは長くかかるので、本人の行をロックしたまま待たない（ほかの操作を止めないため）
         try {
-            $candidates = $this->normalizer->normalize($this->reader->read($jpeg));
+            $candidates = $this->normalizer->normalize($this->reader->read($jpeg, $recordUsage));
         } catch (Throwable $e) {
-            $reading->update(['status' => AiRequestStatus::Failed]);
+            // D-309：答えを渡せなかった回は、回数に数えない。かかった費用は残す
+            $reading->update(['status' => AiRequestStatus::Failed, 'is_counted' => false]);
 
             throw $e instanceof PhotoReadingFailedException
                 ? new ApiException(ApiErrorCode::AiReadFailed, '読み取れませんでした。もう一度お試しください。')
@@ -50,7 +53,9 @@ class PhotoReadingService
     }
 
     /**
-     * D-309：1人1件ずつ。前の読み取りが終わっていなければ断り、終わっていれば今回の行を「読み取り中」で足す。
+     * D-309：1人1件ずつ。前の読み取りが終わっていない・上限に達しているなら断り、そうでなければ今回の行を「読み取り中」で足す。
+     * 回数と見込みの額は、送る前に入れておく。途中で止まっても、送ったかもしれない分を数え漏らさないため。
+     * 月の初めての読み取りが別の人と重なると、今月の行のロックで待ち合うことがあるので、DBが止めた側をやり直す。
      */
     private function start(User $user): AiRequest
     {
@@ -73,13 +78,18 @@ class PhotoReadingService
                 );
             }
 
+            $this->access->ensureWithinLimits($user, $this->reader);
+
             return $user->aiRequests()->create([
                 'feature' => AiRequest::FEATURE_LIST_PHOTO,
                 'status' => AiRequestStatus::Processing,
-                // D-309：仮の読み取りは、回数にも費用にも数えない（is_counted と estimated_cost_yen は、表の既定値の false・0 のまま）
-                'provider' => PhotoReadingAccess::FAKE_READER,
-                'cost_yen' => 0,
+                'provider' => $this->reader->provider(),
+                'model' => $this->reader->model(),
+                'is_counted' => $this->reader->isCounted(),
+                'estimated_cost_yen' => $this->reader->estimatedCostYen(),
+                // 仮の読み取りは費用がかからないと分かっている。ほかは、使用量が分かるまで空にする
+                'cost_yen' => $this->reader->isCounted() ? null : 0,
             ]);
-        });
+        }, 3);
     }
 }
