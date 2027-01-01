@@ -33,9 +33,14 @@ const isConnectionFailure = (failure) =>
   failure.status === 0 &&
   failure.message === NETWORK_ERROR_MESSAGE;
 
-test("窓口は、写真の読み取り（API-99）と、読み取った項目でのリスト作成（API-100）を通す", () => {
+test("窓口は、写真の読み取り（API-99）と、読み取った項目の登録（API-100・101）を通す", () => {
   assert.ok(findAllowedRoute("POST", "/ai/list-photos"));
   assert.ok(findAllowedRoute("POST", "/lists/with-items"));
+  assert.ok(findAllowedRoute("POST", "/lists/12/items/from-photo"));
+  assert.equal(
+    findAllowedRoute("POST", "/lists/mine/items/from-photo"),
+    undefined,
+  );
   assert.equal(findAllowedRoute("GET", "/ai/list-photos"), undefined);
   assert.equal(findAllowedRoute("POST", "/ai/list-photos/1"), undefined);
   assert.equal(findAllowedRoute("POST", "/ai/other"), undefined);

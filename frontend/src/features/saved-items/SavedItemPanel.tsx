@@ -46,6 +46,7 @@ import {
 } from "@/features/lists/undoableReuses";
 import { useTokyoDay } from "@/features/lists/useTokyoDay";
 import { PhotoReadingFlow } from "@/features/photo-reading/PhotoReadingFlow";
+import type { TargetList } from "@/features/photo-reading/reviewMarks";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import {
@@ -130,10 +131,16 @@ type Props = {
   showAllRestock?: boolean;
   // D-309：写真の読み取りを使える人に「写真から」（SC-08-9）を出す。まとめ表示（SC-20）では渡さない
   canReadPhoto?: boolean;
+  // D-307：写真から足すときに、同じ項目の印を付けるための、このリストの今の中身
+  photoTarget: TargetList;
   onClose: () => void;
   // 追加できた持ち物（選んだ順）と、よく使うグループから新しく作ったグループ、チェックを外して戻した持ち物（D-270）。
   // 親は SC-07 に足してパネルを閉じる
   onAdded: (result: BulkAddResult) => void;
+  // 写真から読み取った項目を追加できた（API-101、SC-22-10）。親は SC-07 に足してパネルを閉じる（選んでいたものは追加しない）
+  onPhotoAdded: (result: BulkAddResult) => void;
+  // 写真から追加しようとしたら、このリストの中身が古かった。親が読み直す
+  onPhotoOutOfDate: () => void;
   // 409 で読み直した、このリストの最新の持ち物
   onListReloaded: (items: PackingListItem[]) => void;
   // D-283：チェックの履歴を消した後の項目。親が一覧へ反映し、「いつもの」などを出し直す
@@ -158,8 +165,11 @@ export function SavedItemPanel({
   usual,
   showAllRestock = false,
   canReadPhoto = false,
+  photoTarget,
   onClose,
   onAdded,
+  onPhotoAdded,
+  onPhotoOutOfDate,
   onListReloaded,
   onHistoryChanged,
   onHistoryOutOfDate,
@@ -867,6 +877,12 @@ export function SavedItemPanel({
         <PhotoReadingFlow
           title="写真から追加"
           entrance={photoEntrance}
+          target={{
+            kind: "existing",
+            list: photoTarget,
+            onAdded: onPhotoAdded,
+            onOutOfDate: onPhotoOutOfDate,
+          }}
           onClose={() => setReadingPhoto(false)}
         />
       )}

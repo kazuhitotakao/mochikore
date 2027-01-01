@@ -24,15 +24,20 @@ const reopenedGroups = new Map<number, ReopenedGroup>();
 
 /**
  * 「選んで追加」で追加できた。saved は追加した後の項目、reused は追加する前の状態、reopened は再表示したグループの前の状態
- * （どれも API-34 の応答）
+ * （どれも API-34・101 の応答）。写真の新しい項目を足すために再表示しただけのグループ（D-307）は、取り消す項目がないので覚えない
  */
 export function rememberReuses(
   saved: PackingListItem[],
   reused: ReusedItem[],
   reopened: ReopenedGroup[] = [],
 ): void {
-  for (const group of reopened) reopenedGroups.set(group.id, group);
   const savedById = new Map(saved.map((item) => [item.id, item]));
+  const reusedGroupIds = new Set(
+    reused.map(({ id }) => savedById.get(id)?.group_id),
+  );
+  for (const group of reopened) {
+    if (reusedGroupIds.has(group.id)) reopenedGroups.set(group.id, group);
+  }
   for (const entry of reused) {
     const item = savedById.get(entry.id);
     if (item) {

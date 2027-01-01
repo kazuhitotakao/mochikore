@@ -44,7 +44,9 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { SaveGroupDialog } from "@/features/saved-items/SaveGroupDialog";
 import { SaveItemDialog } from "@/features/saved-items/SaveItemDialog";
 import { SavedItemPanel } from "@/features/saved-items/SavedItemPanel";
+import type { TargetList } from "@/features/photo-reading/reviewMarks";
 import {
+  photoAddedNotice,
   restockOf,
   reuseNotice,
   splitReturned,
@@ -513,7 +515,8 @@ export function ListDetail({
     | string
     | { text: string; href: string }
     | { text: string; restore: PackingListItem }
-    | { text: string; recheck: ReusedItem[] }
+    // D-307：新しく足した項目もあるときは、ボタンを「リストにあった3件を元に戻す」にする（undoLabel）
+    | { text: string; recheck: ReusedItem[]; undoLabel?: string }
     | null
   >(carried?.text ?? null);
   const [reordering, setReordering] = useState(false);
@@ -749,6 +752,31 @@ export function ListDetail({
           )
         : NO_USUAL_ITEMS,
     [recurring, panelOpen, restockBarOn, reusable, unsavedChanges.edits],
+  );
+  // D-307：写真から足すときに、同じ項目の印を付けるための今の中身。「いつもの」と同じ項目を、画面の上から下への順で渡す
+  const photoTarget = useMemo<TargetList>(
+    () => ({
+      id: list.id,
+      title: meta.title,
+      recurring,
+      groups: allGroups,
+      items: panelOpen
+        ? listSections(allGroups, reusable)
+            .flatMap((section) => section.items)
+            .map((item) =>
+              withUnsavedEdit(item, unsavedChanges.edits.get(item.id)),
+            )
+        : NO_USUAL_ITEMS,
+    }),
+    [
+      list.id,
+      meta.title,
+      recurring,
+      allGroups,
+      panelOpen,
+      reusable,
+      unsavedChanges.edits,
+    ],
   );
   // D-279：端末の記録を読む前（サーバーが描くとき・それを引き継ぐとき）は、サーバーが描いた日で候補を選ぶ。
   // 読んだ後は端末の今日に切り替える（「選んで追加」はその後にしか開けないので、「いつもの」とは食い違わない）
@@ -1125,7 +1153,8 @@ export function ListDetail({
   // Laravel がこの通信で戻した項目（returned）を、行と同じ名前で返す。ほかの人が先に戻していた分は入れない。
   // D-280：見た後に買われていて Laravel が戻さなかった項目（bought）は、チェック済みのまま新しい記録に替え、別に返す。
   // D-285：再表示して戻した項目は、一覧に出る。ほかのメンバーが隠していて戻さなかった項目（hidden）も別に返す。
-  // D-293：隠したグループの中の項目なら、グループを再表示し、選んでいない項目は個別に隠れる
+  // D-293：隠したグループの中の項目なら、グループを再表示し、選んでいない項目は個別に隠れる。
+  // D-307：写真の新しい項目を隠したグループに足したときも同じ（戻した項目がなくても、グループの再表示だけを行う）
   function applyUnchecked({
     unchecked_items: saved,
     reused_items: reused = [],
@@ -1136,7 +1165,9 @@ export function ListDetail({
     bought: PackingListItem[];
     hidden: PackingListItem[];
   } {
-    if (saved.length === 0) return { returned: [], bought: [], hidden: [] };
+    if (saved.length === 0 && reopened.length === 0) {
+      return { returned: [], bought: [], hidden: [] };
+    }
     // D-302：Laravel が返した状態に替えるので、その項目のまだ送っていないチェックは送らない
     dropUnsentChecks(
       list.id,
@@ -1190,6 +1221,62 @@ export function ListDetail({
       syncNow();
     }
     return result;
+  }
+
+  // 「選んで追加」（API-34）と、そこからの写真の読み取り（API-101、D-307）で追加できた。
+  // SC-08-6・SC-22-10：成功したらパネルを閉じて SC-07 に足す。項目は並びのとおりに末尾へ、グループの項目は同じ名前の
+  // グループの最後か新しいグループに入った（D-172）。
+  // D-271：戻した項目は「元に戻す」を添えて知らせる（新しく足した分は戻さない）。
+  // D-280：見た後に買われていて戻さなかった項目も知らせる。D-285：ほかのメンバーが隠していて戻さなかった項目も知らせる
+  function handlePanelAdded(result: BulkAddResult, fromPhoto: boolean) {
+    setPanelOpen(false);
+    const reused = result.reused_items ?? [];
+    const reopened = result.reopened_groups ?? [];
+    // D-308：返事が届かずに写真の追加を送り直して、前の分がもう登録されていた。結果は空で返るので、読み直して出す
+    if (
+      fromPhoto &&
+      result.items.length === 0 &&
+      result.unchecked_items.length === 0
+    ) {
+      syncNow();
+      return;
+    }
+    const intoHiddenGroup = result.items.filter(
+      (item) =>
+        inHiddenGroup(item) &&
+        !reopened.some((group) => group.id === item.group_id),
+    ).length;
+    applyAddedWithGroups(result);
+    const { returned, bought, hidden } = applyUnchecked(result);
+    // D-289：知らせが消えた後も、「選んで追加」の「追加済み」の行から取り消せるように覚える
+    rememberReuses(result.unchecked_items, reused, reopened);
+    // D-307：写真から足すと、隠したグループは再表示される。この画面だけが隠れたままなのは、ほかのメンバーが
+    // 先に再表示していたとき。合図を待たずに読み直す
+    if (fromPhoto && intoHiddenGroup > 0) syncNow();
+    const text = fromPhoto
+      ? photoAddedNotice(
+          reuseText,
+          result.items.length,
+          returned,
+          bought,
+          hidden,
+        )
+      : // D-250：隠したグループに入った項目は見えないので、知らせる
+        `${reuseNotice(reuseText, returned, bought, result.items.length, hidden)}${hiddenGroupNotice(intoHiddenGroup)}`;
+    if (returned.length > 0) {
+      setRestoreError(null);
+      // 「元に戻す」は、Laravel が返した戻す前の状態へ戻す（D-285）
+      setNotice({
+        text,
+        recheck: reused,
+        undoLabel:
+          fromPhoto && result.items.length > 0
+            ? `リストにあった${returned.length}件を元に戻す`
+            : undefined,
+      });
+    } else if (text !== "") {
+      setNotice(text);
+    }
   }
 
   // D-283（利用者の指示）：チェックの履歴を消した後の項目（API-97）を、一覧へ反映する。
@@ -3966,40 +4053,10 @@ export function ListDetail({
               showAllRestock={panelShowsAllRestock}
               canReadPhoto={canReadPhoto && !combined}
               onClose={() => setPanelOpen(false)}
-              onAdded={(result) => {
-                // API-34：項目は選んだ順に末尾へ、よく使うグループは同じ名前のグループの最後か新しいグループに入った（D-172）。
-                // SC-08-6：成功したらパネルを閉じて SC-07 に足す
-                const reopened = result.reopened_groups ?? [];
-                const intoHiddenGroup = result.items.filter(
-                  (item) =>
-                    inHiddenGroup(item) &&
-                    !reopened.some((group) => group.id === item.group_id),
-                ).length;
-                applyAddedWithGroups(result);
-                const { returned, bought, hidden } = applyUnchecked(result);
-                // D-289：知らせが消えた後も、「選んで追加」の「追加済み」の行から取り消せるように覚える
-                rememberReuses(
-                  result.unchecked_items,
-                  result.reused_items ?? [],
-                  reopened,
-                );
-                setPanelOpen(false);
-                // D-271：戻した項目は「元に戻す」を添えて知らせる（お気に入り・グループから足した分は戻さない）。
-                // D-280：見た後に買われていて戻さなかった項目も知らせる。
-                // D-285：ほかのメンバーが隠していて戻さなかった項目も知らせる。
-                // D-250：隠したグループに入った項目は見えないので、知らせる
-                const text = `${reuseNotice(reuseText, returned, bought, result.items.length, hidden)}${hiddenGroupNotice(intoHiddenGroup)}`;
-                if (returned.length > 0) {
-                  setRestoreError(null);
-                  // 「元に戻す」は、Laravel が返した戻す前の状態へ戻す（D-285）
-                  setNotice({
-                    text,
-                    recheck: result.reused_items ?? [],
-                  });
-                } else if (text !== "") {
-                  setNotice(text);
-                }
-              }}
+              photoTarget={photoTarget}
+              onAdded={(result) => handlePanelAdded(result, false)}
+              onPhotoAdded={(result) => handlePanelAdded(result, true)}
+              onPhotoOutOfDate={() => syncNow()}
               onHistoryChanged={applyHistoryChange}
               onHistoryOutOfDate={() => syncNow()}
               onReuseUndone={(saved, reopened) => {
@@ -4137,7 +4194,7 @@ export function ListDetail({
                       onClick={() => handleRecheckUsual(notice.recheck)}
                       className="btn-outline btn-sm tap-target"
                     >
-                      元に戻す
+                      {notice.undoLabel ?? "元に戻す"}
                     </button>
                   </>
                 ) : (

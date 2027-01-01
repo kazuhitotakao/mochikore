@@ -365,12 +365,15 @@ export function ListForm({
           title="写真から作成"
           entrance={photoEntrance}
           // SC-22-6：先に入れた内容を、確認画面の最初の値と登録に使う
-          newList={{
-            title,
-            categoryId,
-            description,
-            recurringChoice,
-            categories,
+          target={{
+            kind: "new",
+            input: {
+              title,
+              categoryId,
+              description,
+              recurringChoice,
+              categories,
+            },
           }}
           onClose={() => setReadingPhoto(false)}
         />

@@ -30,7 +30,7 @@ trait NormalizesListText
     }
 
     /**
-     * 項目の並びの中のメモ（API-100）は、1件ずつではなくまとめて書き換えるので、文字の変換だけを分けておく。
+     * 項目の並びの中のメモ（API-100・101）は、1件ずつではなくまとめて書き換えるので、文字の変換だけを分けておく。
      */
     private function toLineFeeds(string $text): string
     {

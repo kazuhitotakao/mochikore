@@ -362,7 +362,7 @@ test("選んだ後に、同じ項目がリストに足された・行の代表�
   );
 });
 
-const { reuseNotice, seenCheckedAts, splitReturned } =
+const { photoAddedNotice, reuseNotice, seenCheckedAts, splitReturned } =
   await import("../src/features/saved-items/usualShopping.ts");
 const { reuseWords } = await import("../src/features/lists/recurring.ts");
 // D-287：知らせの言葉。買い物のリストと、ほかのリスト
@@ -501,6 +501,29 @@ test("戻した結果の知らせは「追加しました」と書き、買わ�
     "2件は購入済みです。",
   );
   assert.equal(reuseNotice(shopping, [], [milk], 3), "牛乳は購入済みです。");
+});
+
+test("写真から足した知らせは、新しい項目と、リストにあった項目を合わせた件数で書く（SC-22-12）", () => {
+  const milk = { name: "牛乳" };
+  const egg = { name: "卵" };
+  const rice = { name: "米" };
+  const notice = (...args) => photoAddedNotice(shopping, ...args);
+  assert.equal(notice(4, [], [], []), "4件を追加しました。");
+  // 今ある項目だけなら、「選んで追加」と同じ文
+  assert.equal(notice(0, [milk], [], []), "「牛乳」を追加しました。");
+  assert.equal(notice(0, [milk, egg, rice], [], []), "3件を追加しました。");
+  assert.equal(notice(0, [], [milk], []), "牛乳は購入済みです。");
+  // 両方
+  assert.equal(notice(4, [milk, egg, rice], [], []), "7件を追加しました。");
+  // 確かめている間に買われた・隠された項目は、足した件数に入れずに続けて書く
+  assert.equal(
+    notice(1, [egg], [milk], [rice]),
+    "2件を追加しました。牛乳は購入済みです。米は隠されています。",
+  );
+  assert.equal(
+    notice(1, [], [milk, egg], []),
+    "1件を追加しました。2件は購入済みです。",
+  );
 });
 
 test("ほかのメンバーが隠していて戻さなかった項目は、最後に続けて知らせる（D-285）", () => {

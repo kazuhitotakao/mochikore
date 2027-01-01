@@ -76,6 +76,17 @@ test("追加する前の状態（チェック・隠した状態）だけを送�
 const baby = { id: 7, was_checked: false, item_ids: [31, 32] };
 const wasHidden = (id) => ({ id, was_checked: false, was_hidden: true });
 
+test("写真の新しい項目を足すために再表示しただけのグループは、覚えない（D-307）", () => {
+  const group = { id: 9, was_checked: false, item_ids: [41] };
+  rememberReuses([added(42, { group_id: 7 })], [wasChecked(42)], [group]);
+  // 個別に隠れた項目を、後から「いつもの」で追加した。取り消しても、グループごとは隠さない
+  rememberReuses([added(41, { group_id: 9 })], [wasHidden(41)], []);
+  assert.equal(
+    reopenedGroupOf(added(41, { group_id: 9 }), wasHidden(41)),
+    undefined,
+  );
+});
+
 test("再表示したグループの前の状態は、そのグループの隠していた項目の取り消しにだけ添える（D-293）", () => {
   rememberReuses([added(31, { group_id: 7 })], [wasHidden(31)], [baby]);
   // 続けて追加した別の項目。グループはもう表示しているので、再表示したグループは届かない

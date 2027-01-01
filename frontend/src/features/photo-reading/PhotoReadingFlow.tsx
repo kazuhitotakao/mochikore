@@ -18,11 +18,13 @@ import {
   type PhotoCrop,
   type SentPhoto,
 } from "./readingPhoto";
-import type { NewListInput, ReviewDialog, ReviewHandle } from "./ReviewDialog";
+import type {
+  RegisterTarget,
+  ReviewDialog,
+  ReviewHandle,
+} from "./ReviewDialog";
 import { useBackToClose } from "./useBackToClose";
 
-// SC-22-12
-const UNAVAILABLE_MESSAGE = "写真の読み取りは今使えません。";
 // SC-22-3：1分待っても届かなければ、SC-22-2 へ戻して理由を出す（AI は45秒・窓口は55秒で打ち切るので、それより長くする）
 const READING_TIMEOUT_MS = 60_000;
 
@@ -47,9 +49,8 @@ type Props = {
   title: string;
   // 開いた入口のボタン。閉じたらカーソルを戻す
   entrance: RefObject<HTMLButtonElement | null>;
-  // 新しいリストを作るとき（SC-06 から）に、先に入れてあった内容。
-  // 今あるリストへの追加（API-101、SC-08 から）はまだないので、渡さなければ、読み取らずに使えないときの文言を出す
-  newList?: NewListInput;
+  // 登録する先。新しいリスト（SC-06 から）か、今あるリスト（SC-08 から）
+  target: RegisterTarget;
   onClose: () => void;
 };
 
@@ -58,7 +59,7 @@ type Props = {
  * 開いている間だけ置き、閉じたら親が外す。写真と読み取った内容は useState だけに持ち、localStorage・Cache Storage に入れない（D-306）。
  * ListForm などの <form> の外に置く（中に置くと、この中の入力欄の Enter で後ろのフォームまで送られる）
  */
-export function PhotoReadingFlow({ title, entrance, newList, onClose }: Props) {
+export function PhotoReadingFlow({ title, entrance, target, onClose }: Props) {
   const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
   const [crop, setCrop] = useState<PhotoCrop | null>(null);
@@ -111,16 +112,12 @@ export function PhotoReadingFlow({ title, entrance, newList, onClose }: Props) {
     returnToCrop();
   }
 
-  async function read(target: PhotoCrop) {
+  async function read(chosen: PhotoCrop) {
     let photo: SentPhoto;
     try {
-      photo = exportReadingPhoto(target);
+      photo = exportReadingPhoto(chosen);
     } catch (failure) {
       setError(photoErrorMessage(failure));
-      return;
-    }
-    if (!newList) {
-      setError(UNAVAILABLE_MESSAGE);
       return;
     }
 
@@ -184,18 +181,23 @@ export function PhotoReadingFlow({ title, entrance, newList, onClose }: Props) {
           }}
         />
       )}
-      {step.name === "review" && Review && newList && (
+      {step.name === "review" && Review && (
         <Review
           ref={reviewRef}
           photo={step.photo}
           reading={step.reading}
-          list={newList}
+          target={target}
           onClose={close}
           onCropAgain={() => returnToCrop()}
           // SC-22-10：作ったリストの内容（SC-07）へ。戻るでこの画面に戻らないよう置き換える（SC-06 の保存と同じ）
           onCreated={({ id }) =>
             removeHistory(() => goBackTo(router, `/lists/${id}`, "replace"))
           }
+          // SC-22-10：後ろのリスト（SC-07）に足す。この流れと SC-08 は、呼ぶ側が閉じる
+          onAdded={(result) => {
+            removeHistory();
+            if (target.kind === "existing") target.onAdded(result);
+          }}
         />
       )}
       {choosing && (

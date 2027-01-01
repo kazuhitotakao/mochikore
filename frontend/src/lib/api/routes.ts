@@ -105,6 +105,8 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "POST", path: /^\/ai\/list-photos$/, timeoutMs: 55_000 },
   // API-100・D-308：写真から読み取って選んだ項目で、新しいリストを作る
   { method: "POST", path: /^\/lists\/with-items$/ },
+  // API-101・D-307：写真から読み取って選んだ項目を、今あるリストへ足す
+  { method: "POST", path: /^\/lists\/\d+\/items\/from-photo$/ },
   // API-13
   { method: "POST", path: /^\/lists\/\d+\/reset-checks$/ },
   // API-10

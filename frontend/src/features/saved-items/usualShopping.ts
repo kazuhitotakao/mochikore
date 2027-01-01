@@ -353,6 +353,21 @@ export function reuseNotice(
   return added > 0 ? `${bought.length}件は${words.done}` : words.allDone;
 }
 
+/**
+ * SC-22-12・D-307：写真から足した結果の知らせ。added は新しく足した項目の数。今ある項目だけを使ったときは、reuseNotice と同じ文。
+ * 新しい項目もあれば合わせた件数で書く（「元に戻す」が効く件数は、ボタンに「リストにあった3件を元に戻す」と書く）
+ */
+export function photoAddedNotice(
+  words: ReuseWords,
+  added: number,
+  returned: { name: string }[],
+  bought: { name: string }[],
+  hidden: { name: string }[],
+): string {
+  if (added === 0) return reuseNotice(words, returned, bought, 0, hidden);
+  return `${added + returned.length}件を追加しました。${reuseNotice(words, [], bought, added, hidden)}`;
+}
+
 // どちらも API が返した日時（savedCheckedAt を通した後）。同じ時刻かを、幅を持たせずに比べる
 function isSameCheck(a: string | null, b: string | null): boolean {
   if (a === null || b === null) return a === b;
