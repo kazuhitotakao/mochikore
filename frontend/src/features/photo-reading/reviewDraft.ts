@@ -60,6 +60,20 @@ export function draftFromReading(
   return resetChanged(EMPTY_DRAFT, draft, list);
 }
 
+/** 中身（項目・グループの名前とメモ・並び・選んだかどうか）が同じか。「くわしく読む」で消える変更があるかに使う（D-311） */
+export function isSameDraft(a: ReviewDraft, b: ReviewDraft): boolean {
+  return contentOf(a) === contentOf(b);
+}
+
+function contentOf({ groups, ungrouped }: ReviewDraft): string {
+  const rows = (items: readonly ReviewItem[]) =>
+    items.map(({ id, name, memo, selected }) => [id, name, memo, selected]);
+  return JSON.stringify([
+    groups.map(({ id, name, items }) => [id, name, rows(items)]),
+    rows(ungrouped),
+  ]);
+}
+
 /** 使っていない、次の番号。項目とグループで重ならないようにする */
 export function nextId(draft: ReviewDraft): number {
   return (

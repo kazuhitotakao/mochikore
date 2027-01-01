@@ -19,8 +19,12 @@ type Props = {
   photo: SentPhoto;
   // 読み取れなかった理由。読み取っている間は null
   failure: Exclude<PhotoReading["result"], "ok"> | null;
-  // 「×」・Esc・「やめる」。読み取っている間は SC-22-2 へ戻り、読み取れなかったときは確かめずに閉じる
+  // 「くわしく読む」で読み直せなかった理由（SC-22-12）。読み取れなかった理由の下に出す
+  error: string | null;
+  // 「×」・Esc・「やめる」。読み取っている間は前の面へ戻り、読み取れなかったときは確かめずに閉じる
   onClose: () => void;
+  // D-311：同じ写真を読み直す。もう使ったときは null
+  onReadInDetail: (() => void) | null;
   onCropAgain: () => void;
   onChooseAgain: () => void;
   onTypeIn: () => void;
@@ -33,7 +37,9 @@ export function ReadingDialog({
   title,
   photo,
   failure,
+  error,
   onClose,
+  onReadInDetail,
   onCropAgain,
   onChooseAgain,
   onTypeIn,
@@ -71,7 +77,7 @@ export function ReadingDialog({
           className="h-auto max-h-[40dvh] w-auto max-w-3/5 rounded-xl border border-line"
         />
         {/* 読み取り中と読み取れなかったときで高さをそろえ、結果が届いても写真を動かさない */}
-        <div className="flex min-h-52 w-full flex-col items-center gap-6">
+        <div className="flex min-h-72 w-full flex-col items-center gap-6">
           <div id={statusId} role="status" className="text-center">
             <p className="text-lg font-bold">
               {failure ? FAILURE_TITLES[failure] : "読み取っています…"}
@@ -79,6 +85,11 @@ export function ReadingDialog({
             {failure === null && (
               <p className="mt-1 text-sm text-muted">
                 画面を開いたままお待ちください。
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="mt-1 text-sm text-danger">
+                {error}
               </p>
             )}
           </div>
@@ -95,6 +106,15 @@ export function ReadingDialog({
             </>
           ) : (
             <div className="flex w-full max-w-xs flex-col gap-3">
+              {onReadInDetail && (
+                <button
+                  type="button"
+                  onClick={onReadInDetail}
+                  className="btn-outline"
+                >
+                  くわしく読む
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onCropAgain}

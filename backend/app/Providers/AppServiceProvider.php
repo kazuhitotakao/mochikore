@@ -34,7 +34,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // D-305・D-310：写真を読み取る部品。AIの会社を選ぶまでは、仮の読み取りだけ（使ってよい環境かは PhotoReadingAccess で確かめる）
+        // D-305・D-310：写真を読み取る部品。外部のAIへつなぐまでは、仮の読み取りだけ（使ってよい環境かは PhotoReadingAccess で確かめる）
         $this->app->bind(PhotoReader::class, FakePhotoReader::class);
     }
 

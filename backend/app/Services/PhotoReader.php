@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\PhotoReadingMode;
 use App\Exceptions\PhotoReadingFailedException;
 use Closure;
 use SensitiveParameter;
@@ -17,9 +18,9 @@ interface PhotoReader
     public function provider(): string;
 
     /**
-     * 読み取るAIのモデル。なければ null。
+     * 読み取るAIのモデル。「くわしく読む」では、よく読めるモデルに替える（D-311）。なければ null。
      */
-    public function model(): ?string;
+    public function model(PhotoReadingMode $mode): ?string;
 
     /**
      * 回数と費用に数え、上限で止めるか（D-309）。外部へ送らない仮の読み取りだけが false。
@@ -27,9 +28,9 @@ interface PhotoReader
     public function isCounted(): bool;
 
     /**
-     * D-309：1回にかかる費用の見込み（円）。送る前に月の額を確かめるのに使うので、少なく見積もらない。
+     * D-309：その読み方で、1回にかかる費用の見込み（円）。送る前に月の額を確かめるのに使うので、少なく見積もらない。
      */
-    public function estimatedCostYen(): float;
+    public function estimatedCostYen(PhotoReadingMode $mode): float;
 
     /**
      * 返すのは、まだ確かめていない答え。形・文字数・件数・カテゴリーは PhotoReadingNormalizer が確かめてから画面へ返す。
@@ -49,5 +50,5 @@ interface PhotoReader
      *
      * @throws PhotoReadingFailedException 読み取る側の失敗。写真や答えを含む例外は、このクラスの外へ出さない
      */
-    public function read(#[SensitiveParameter] string $jpeg, Closure $recordUsage): array;
+    public function read(#[SensitiveParameter] string $jpeg, PhotoReadingMode $mode, Closure $recordUsage): array;
 }

@@ -51,6 +51,7 @@ import {
   applyBulkAction,
   bulkActionOf,
   draftFromReading,
+  isSameDraft,
   resetChanged,
   resetForList,
   toPayload,
@@ -114,6 +115,10 @@ type Props = {
   photo: SentPhoto;
   reading: PhotoReading;
   target: RegisterTarget;
+  // 「くわしく読む」で読み直せなかった理由（SC-22-12）
+  readingError: string | null;
+  // D-311：同じ写真を読み直し、この画面の中身を入れ替える。直した内容があれば、確かめてから呼ぶ。もう使ったときは null
+  onReadInDetail: (() => void) | null;
   // 確かめた後（項目がなければ確かめずに）、開く前の画面へ戻る
   onClose: () => void;
   // 確かめた後、読み取る所の選択（SC-22-2）へ戻る
@@ -133,6 +138,8 @@ export function ReviewDialog({
   photo,
   reading,
   target,
+  readingError,
+  onReadInDetail,
   onClose,
   onCropAgain,
   onCreated,
@@ -158,6 +165,8 @@ export function ReviewDialog({
   const [draft, setDraft] = useState<ReviewDraft>(() =>
     draftFromReading(reading, list),
   );
+  // 読み取ったときの中身。直した内容があるかを比べるのに使う（D-311）
+  const [original, setOriginal] = useState({ title, categoryId, draft });
   // 「…」を開いている行・名前を直している行（PreviewList の itemKey・groupKey）と、項目を足す欄を開いている所
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -167,6 +176,8 @@ export function ReviewDialog({
   const [viewingPhoto, setViewingPhoto] = useState(false);
   // 破棄を確かめている操作（閉じる・切り抜き直す）
   const [discarding, setDiscarding] = useState<"close" | "crop" | null>(null);
+  // 「くわしく読む」で、直した内容が消えることを確かめている
+  const [confirmingDetail, setConfirmingDetail] = useState(false);
   // 中の項目ごと削除しようとしているグループと、見出しの「…」から選んだか（D-189：「キャンセル」でその「…」を開き直す）
   const [deletingGroup, setDeletingGroup] = useState<{
     group: ReviewGroup;
@@ -190,6 +201,10 @@ export function ReviewDialog({
   if (latestList !== list && frozenPlan === null && !sending) {
     setList(latestList);
     setDraft(resetForList(draft, list, latestList));
+    setOriginal({
+      ...original,
+      draft: resetForList(original.draft, list, latestList),
+    });
   }
 
   // 1つも読み取れずに「自分で入力する」で開いたときは、見比べる項目がないので出さない
@@ -213,6 +228,17 @@ export function ReviewDialog({
     return [...fields].some((field) => trimLikeLaravel(field.value) !== "");
   }
 
+  // D-311：読み直すと中身が入れ替わるので、直した内容があれば確かめる
+  function readInDetail() {
+    const isEdited =
+      title !== original.title ||
+      categoryId !== original.categoryId ||
+      !isSameDraft(draft, original.draft) ||
+      hasTypedText();
+    if (isEdited) setConfirmingDetail(true);
+    else onReadInDetail?.();
+  }
+
   // SC-22-11：読み取った内容を破棄する前に確かめる。項目が1件もなければ、確かめずに進む
   function discard(then: "close" | "crop") {
     if (items.length > 0 || hasTypedText()) {
@@ -231,8 +257,9 @@ export function ReviewDialog({
     back() {
       if (sending) return "stay";
       // 重ねた面を開いていれば、その面だけを閉じる
-      if (discarding || deletingGroup) {
+      if (discarding || deletingGroup || confirmingDetail) {
         setDiscarding(null);
+        setConfirmingDetail(false);
         setDeletingGroup(null);
         return "stay";
       }
@@ -416,17 +443,42 @@ export function ReviewDialog({
               data-split-scroll
               className="scrollbar-gutter-stable min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 [overflow-anchor:none] short:flex-none short:overflow-visible"
             >
-              {(hasUnread || reading.truncated) && (
+              {(onReadInDetail ||
+                readingError ||
+                hasUnread ||
+                reading.truncated) && (
                 <div className="mb-4 space-y-1 text-sm">
-                  {hasUnread && (
-                    <p>
-                      <span className="inline-block">
-                        読めないところがありました。
-                      </span>
-                      <span className="inline-block">
-                        写真と見比べてください。
-                      </span>
+                  {readingError && (
+                    <p role="alert" className="text-danger">
+                      {readingError}
                     </p>
+                  )}
+                  {(onReadInDetail || hasUnread) && (
+                    // 幅320などで文とボタンが1行に入らなければ、ボタンを次の行へ送る（文を細かく折らない）
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                      {hasUnread ? (
+                        <p className="grow basis-49">
+                          <span className="inline-block">
+                            読めないところがありました。
+                          </span>
+                          <span className="inline-block">
+                            写真と見比べてください。
+                          </span>
+                        </p>
+                      ) : (
+                        <p className="text-muted">うまく読めていないときは</p>
+                      )}
+                      {onReadInDetail && (
+                        <button
+                          type="button"
+                          disabled={sending}
+                          onClick={readInDetail}
+                          className="tap-target shrink-0 btn-outline btn-sm"
+                        >
+                          くわしく読む
+                        </button>
+                      )}
+                    </div>
                   )}
                   {reading.truncated && (
                     <p>項目が多いため、一部だけを出しています。</p>
@@ -609,6 +661,19 @@ export function ReviewDialog({
           if (discarding) finishDiscard(discarding);
         }}
         onCancel={() => setDiscarding(null)}
+      />
+      <ConfirmDialog
+        open={confirmingDetail}
+        title="くわしく読む"
+        message="写真をもう一度読み取りますか？"
+        caution="※ 直した内容は消えます。"
+        confirmLabel="くわしく読む"
+        cancelLabel="キャンセル"
+        onConfirm={() => {
+          setConfirmingDetail(false);
+          onReadInDetail?.();
+        }}
+        onCancel={() => setConfirmingDetail(false)}
       />
       {/* グループの削除の確認は、SC-07 と同じ（D-105・D-168） */}
       <ConfirmDialog

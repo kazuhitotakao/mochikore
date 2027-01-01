@@ -3,6 +3,7 @@
 namespace Tests\Feature\Lists;
 
 use App\Enums\AiRequestStatus;
+use App\Enums\PhotoReadingMode;
 use App\Models\AiRequest;
 use App\Models\PackingList;
 use App\Models\User;
@@ -17,7 +18,7 @@ use RuntimeException;
 use SensitiveParameter;
 
 /**
- * API-99 写真に書いてある項目を読み取る（F-53、SC-22、D-305〜D-310、V-50）。
+ * API-99 写真に書いてある項目を読み取る（F-53、SC-22、D-305〜D-311、V-50）。
  */
 class ReadListPhotoTest extends ListApiTestCase
 {
@@ -95,6 +96,49 @@ class ReadListPhotoTest extends ListApiTestCase
                 ['name' => 'のり', 'memo' => null],
             ]]],
         ];
+    }
+
+    public function test_くわしく読むと、読み取れなかった写真も読み直せる(): void
+    {
+        $this->actingAsUser($this->photoReadingUser());
+        $names = fn (array $data) => array_map(fn (array $group) => array_column($group['items'], 'name'), $data['groups']);
+
+        foreach (['', 'partial', 'unreadable'] as $scene) {
+            config(['photo_reading.fake_scene' => $scene]);
+            $first = $this->postJson(self::URL, ['photo' => self::photo(), 'is_detailed' => false])->assertOk()->json('data');
+            $detailed = $this->postJson(self::URL, ['photo' => self::photo(), 'is_detailed' => true])->assertOk()->json('data');
+
+            // 読み直した結果は、別の番号で登録する（D-308）
+            $this->assertNotSame($first['reading_id'], $detailed['reading_id']);
+            $this->assertNotContains('帽子', array_merge([], ...$names($first)));
+            $this->assertSame('ok', $detailed['result']);
+            $this->assertFalse($detailed['has_unread']);
+            $this->assertSame([['お弁当', '水筒'], ['着替え', 'カッパ', '帽子']], $names($detailed));
+        }
+
+        config(['photo_reading.fake_scene' => 'no_items']);
+        $this->postJson(self::URL, ['photo' => self::photo(), 'is_detailed' => true])->assertOk()->assertJsonPath('data.result', 'no_items');
+
+        config(['photo_reading.fake_scene' => 'monthly_limit']);
+        $this->postJson(self::URL, ['photo' => self::photo(), 'is_detailed' => true])->assertUnprocessable()
+            ->assertExactJson(['message' => '今月の「くわしく読む」は上限に達しました。来月またお試しください。', 'code' => 'ai_unavailable']);
+    }
+
+    public function test_読み取る部品には読み方を渡し、省略はふだんの読み取りにする(): void
+    {
+        $modes = [];
+        $this->bindReader(function (string $photo, PhotoReadingMode $mode) use (&$modes) {
+            $modes[] = $mode;
+
+            return ['is_readable' => true, 'has_unread' => false, 'title' => null, 'category' => null, 'items' => [], 'groups' => []];
+        });
+        $this->actingAsUser($this->photoReadingUser());
+
+        foreach ([[], ['is_detailed' => false], ['is_detailed' => true]] as $body) {
+            $this->postJson(self::URL, ['photo' => self::photo(), ...$body])->assertOk();
+        }
+
+        $this->assertSame([PhotoReadingMode::Normal, PhotoReadingMode::Normal, PhotoReadingMode::Detailed], $modes);
     }
 
     public function test_多すぎるときは、画面に並ぶ順で20グループ・200件までにして、一部だけと知らせる(): void
@@ -433,6 +477,7 @@ class ReadListPhotoTest extends ListApiTestCase
     {
         $required = '写真を選んでください。';
         $invalid = 'この写真は使えません。別の写真を選んでください。';
+        $mode = '読み取り方が正しくありません。もう一度お試しください。';
         $jpeg = self::fixture('square-256.jpg');
         $dataUrl = fn (string $bytes, string $type = 'image/jpeg') => "data:{$type};base64,".base64_encode($bytes);
 
@@ -454,6 +499,10 @@ class ReadListPhotoTest extends ListApiTestCase
             '横が2,001px' => [['photo' => $dataUrl(self::resized($jpeg, 2001, 100))], 'photo', $invalid],
             '縦が2,001px' => [['photo' => $dataUrl(self::resized($jpeg, 100, 2001))], 'photo', $invalid],
             '2.5MBを1バイト超える' => [['photo' => $dataUrl(self::padded($jpeg, AiRequest::MAX_PHOTO_BYTES + 1))], 'photo', $invalid],
+            '読み方がnull' => [['photo' => $dataUrl($jpeg), 'is_detailed' => null], 'is_detailed', $mode],
+            '読み方が数値' => [['photo' => $dataUrl($jpeg), 'is_detailed' => 1], 'is_detailed', $mode],
+            '読み方が文字' => [['photo' => $dataUrl($jpeg), 'is_detailed' => 'true'], 'is_detailed', $mode],
+            '読み方が配列' => [['photo' => $dataUrl($jpeg), 'is_detailed' => [true]], 'is_detailed', $mode],
             '定義していないキー' => [['photo' => $dataUrl($jpeg), 'list_id' => 1], 'list_id', 'この項目は送信できません。'],
         ];
     }
@@ -525,9 +574,9 @@ class ReadListPhotoTest extends ListApiTestCase
         {
             public function __construct(private Closure $answer) {}
 
-            public function read(#[SensitiveParameter] string $jpeg, Closure $recordUsage): array
+            public function read(#[SensitiveParameter] string $jpeg, PhotoReadingMode $mode, Closure $recordUsage): array
             {
-                return ($this->answer)($jpeg);
+                return ($this->answer)($jpeg, $mode);
             }
         });
     }

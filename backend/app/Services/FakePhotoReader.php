@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\FakePhotoScene;
+use App\Enums\PhotoReadingMode;
 use App\Exceptions\PhotoReadingFailedException;
 use Closure;
 use Illuminate\Support\Sleep;
@@ -23,7 +24,7 @@ class FakePhotoReader implements PhotoReader
         return PhotoReadingAccess::FAKE_READER;
     }
 
-    public function model(): ?string
+    public function model(PhotoReadingMode $mode): ?string
     {
         return null;
     }
@@ -33,50 +34,62 @@ class FakePhotoReader implements PhotoReader
         return false;
     }
 
-    public function estimatedCostYen(): float
+    public function estimatedCostYen(PhotoReadingMode $mode): float
     {
         return 0;
     }
 
-    public function read(#[SensitiveParameter] string $jpeg, Closure $recordUsage): array
+    public function read(#[SensitiveParameter] string $jpeg, PhotoReadingMode $mode, Closure $recordUsage): array
     {
-        return match (FakePhotoScene::current()) {
-            FakePhotoScene::Partial => [...$this->schoolTrip(), 'has_unread' => true],
+        $scene = FakePhotoScene::current();
+        // D-311：「くわしく読む」では、読めない所があった・文字を読めなかった場面でも読み取れる。項目がない場面は、ないまま
+        if ($mode === PhotoReadingMode::Detailed && in_array($scene, [FakePhotoScene::Partial, FakePhotoScene::Unreadable], true)) {
+            return $this->schoolTrip($mode);
+        }
+
+        return match ($scene) {
+            FakePhotoScene::Partial => [...$this->schoolTrip($mode), 'has_unread' => true],
             FakePhotoScene::NoItems => $this->answer(),
             FakePhotoScene::Unreadable => [...$this->answer(), 'is_readable' => false, 'has_unread' => true],
             FakePhotoScene::Many => $this->tooMany(),
             FakePhotoScene::Duplicates => $this->shopping(),
             FakePhotoScene::Error => throw new PhotoReadingFailedException,
-            FakePhotoScene::Slow => $this->slowSchoolTrip(),
+            FakePhotoScene::Slow => $this->slowSchoolTrip($mode),
             // 上限の場面は、読み取る前に PhotoReadingAccess が断るので、ここには来ない
-            FakePhotoScene::Ok, FakePhotoScene::DailyLimit, FakePhotoScene::MonthlyLimit => $this->schoolTrip(),
+            FakePhotoScene::Ok, FakePhotoScene::DailyLimit, FakePhotoScene::MonthlyLimit => $this->schoolTrip($mode),
         };
     }
 
     /**
      * 園のお便り。グループに入れる項目・入れない項目・メモのある項目が1回で見えるようにする。
+     * 「くわしく読む」では、結果が入れ替わったと分かるよう、帽子が1件増える。
      *
      * @return array<string, mixed>
      */
-    private function schoolTrip(): array
+    private function schoolTrip(PhotoReadingMode $mode): array
     {
+        $clothes = [$this->item('着替え', '2組'), $this->item('カッパ', '雨天時のみ')];
+        if ($mode === PhotoReadingMode::Detailed) {
+            $clothes[] = $this->item('帽子', '名前を書く');
+        }
+
         return $this->answer('遠足の持ち物', '保育園・学校', [
             $this->item('ビニール袋', '2枚'),
             $this->item('レジャーシート'),
         ], [
             ['name' => '食事', 'items' => [$this->item('お弁当'), $this->item('水筒')]],
-            ['name' => '衣類', 'items' => [$this->item('着替え', '2組'), $this->item('カッパ', '雨天時のみ')]],
+            ['name' => '衣類', 'items' => $clothes],
         ]);
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function slowSchoolTrip(): array
+    private function slowSchoolTrip(PhotoReadingMode $mode): array
     {
         Sleep::for(self::SLOW_SECONDS)->seconds();
 
-        return $this->schoolTrip();
+        return $this->schoolTrip($mode);
     }
 
     /**

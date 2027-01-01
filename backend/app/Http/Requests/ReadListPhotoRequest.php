@@ -2,13 +2,14 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\PhotoReadingMode;
 use App\Models\AiRequest;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
 /**
- * API-99 写真に書いてある項目を読み取る（F-53、SC-22-2・3、V-50）。
+ * API-99 写真に書いてある項目を読み取る（F-53、SC-22-2〜5、V-50）。
  * 画面が、枠の中だけを JPEG に作り直して送る。サーバーでは作り直さず、保存もしない（D-310）。
  */
 class ReadListPhotoRequest extends FormRequest
@@ -31,6 +32,8 @@ class ReadListPhotoRequest extends FormRequest
         return [
             // V-50：形の違いは中身を開く前に止め、大きすぎる文字を読み解かない
             'photo' => ['bail', 'required', 'string', 'max:'.self::maxDataUrlLength(AiRequest::MAX_PHOTO_BYTES), $this->checkPhoto(...)],
+            // D-311：「くわしく読む」。省略はふだんの読み取り
+            'is_detailed' => ['bail', 'sometimes', 'required', 'boolean:strict'],
         ];
     }
 
@@ -42,6 +45,7 @@ class ReadListPhotoRequest extends FormRequest
         return [
             'photo.required' => __('validation.photo.required'),
             'photo.*' => __('validation.photo.invalid'),
+            'is_detailed.*' => __('validation.photo.mode'),
         ];
     }
 
@@ -51,8 +55,8 @@ class ReadListPhotoRequest extends FormRequest
     public function after(): array
     {
         return [function (Validator $validator) {
-            // C-03：写真のほか（リストのIDや名前など）は受け取らない。読み取る側へ送るのは写真だけにする（D-310）
-            foreach (array_diff(array_keys($this->getInputSource()->all()), ['photo']) as $field) {
+            // C-03：写真と読み方のほか（リストのIDや名前など）は受け取らない。読み取る側へ送るのは写真だけにする（D-310）
+            foreach (array_diff(array_keys($this->getInputSource()->all()), ['photo', 'is_detailed']) as $field) {
                 $validator->errors()->add((string) $field, __('validation.undefined_field'));
             }
         }];
@@ -64,6 +68,14 @@ class ReadListPhotoRequest extends FormRequest
     public function photo(): string
     {
         return $this->image ?? '';
+    }
+
+    /**
+     * ふだんの読み取りか、「くわしく読む」か（D-311）。
+     */
+    public function mode(): PhotoReadingMode
+    {
+        return $this->validated('is_detailed', false) ? PhotoReadingMode::Detailed : PhotoReadingMode::Normal;
     }
 
     /**
