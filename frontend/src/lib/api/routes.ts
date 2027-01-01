@@ -2,6 +2,8 @@ type AllowedRoute = {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   // Laravel の /api より後ろのパス（例：/^\/lists\/\d+$/）
   path: RegExp;
+  // Laravel の返事を待つ長さ（ミリ秒）。省略すると、ほかのAPIと同じ10秒（forward.ts）
+  timeoutMs?: number;
 };
 
 // テスト40：共通の窓口（/api/[...path]）から Laravel へ通してよいAPIだけを並べる。
@@ -99,6 +101,10 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
     method: "POST",
     path: /^\/shared\/lists\/[A-Za-z0-9]{32}\/items\/import$/,
   },
+  // API-99・D-305：写真に書いてある項目を読み取る。外部のAIの答え（45秒まで）を待つので、この1つだけ長く待つ（08_認証と構成）
+  { method: "POST", path: /^\/ai\/list-photos$/, timeoutMs: 55_000 },
+  // API-100・D-308：写真から読み取って選んだ項目で、新しいリストを作る
+  { method: "POST", path: /^\/lists\/with-items$/ },
   // API-13
   { method: "POST", path: /^\/lists\/\d+\/reset-checks$/ },
   // API-10
@@ -158,8 +164,14 @@ export const ALLOWED_ROUTES: readonly AllowedRoute[] = [
   { method: "POST", path: /^\/groups\/\d+\/repeat-items$/ },
 ];
 
-export function isAllowedRoute(method: string, path: string): boolean {
-  return ALLOWED_ROUTES.some(
+/**
+ * 通してよいAPIなら、その決まり（待つ長さ）を返す。並べていないAPIなら undefined。
+ */
+export function findAllowedRoute(
+  method: string,
+  path: string,
+): AllowedRoute | undefined {
+  return ALLOWED_ROUTES.find(
     (route) => route.method === method && route.path.test(path),
   );
 }

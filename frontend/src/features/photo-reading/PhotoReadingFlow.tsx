@@ -1,36 +1,83 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { focusMenuButton, useInputModality } from "@/components/menuFocus";
+import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
+import { clientApi } from "@/lib/api/client";
+import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import { goBackTo } from "@/lib/backNavigation";
 import { photoErrorMessage } from "@/lib/photoFile";
+import type { PhotoReading } from "@/types/api";
 import { PhotoCropDialog } from "./PhotoCropDialog";
 import { PhotoSourceDialog } from "./PhotoSourceDialog";
-import { exportReadingPhoto, type PhotoCrop } from "./readingPhoto";
+import { ReadingDialog } from "./ReadingDialog";
+import {
+  exportReadingPhoto,
+  type PhotoCrop,
+  type SentPhoto,
+} from "./readingPhoto";
+import type { NewListInput, ReviewDialog, ReviewHandle } from "./ReviewDialog";
 import { useBackToClose } from "./useBackToClose";
 
 // SC-22-12
 const UNAVAILABLE_MESSAGE = "写真の読み取りは今使えません。";
+// SC-22-3：1分待っても届かなければ、SC-22-2 へ戻して理由を出す（AI は45秒・窓口は55秒で打ち切るので、それより長くする）
+const READING_TIMEOUT_MS = 60_000;
+
+// 確認画面の部品は並べ替えを含んで大きいので、この流れを開いてから読み込む（写真を使わない人の SC-06・SC-07 を重くしない）
+const loadReviewDialog = async () =>
+  (await import("./ReviewDialog")).ReviewDialog;
+
+// 写真を選んだ後の面。読み取る所の選択（SC-22-2）・読み取り中（3）・読み取れなかったとき（4）・確認画面（5〜12）
+type Step =
+  | { name: "crop" }
+  | { name: "reading"; photo: SentPhoto }
+  | {
+      name: "failed";
+      photo: SentPhoto;
+      reading: PhotoReading;
+      failure: Exclude<PhotoReading["result"], "ok">;
+    }
+  | { name: "review"; photo: SentPhoto; reading: PhotoReading };
 
 type Props = {
   // 最初の面（SC-22-1）の見出し。「写真から作成」（SC-06 から）・「写真から追加」（SC-08 から）
   title: string;
   // 開いた入口のボタン。閉じたらカーソルを戻す
   entrance: RefObject<HTMLButtonElement | null>;
+  // 新しいリストを作るとき（SC-06 から）に、先に入れてあった内容。
+  // 今あるリストへの追加（API-101、SC-08 から）はまだないので、渡さなければ、読み取らずに使えないときの文言を出す
+  newList?: NewListInput;
   onClose: () => void;
 };
 
 /**
- * SC-22 写真から作成・追加（F-53、D-306）。写真を選び（SC-22-1）、読み取る所を決める（SC-22-2）。
- * 開いている間だけ置き、閉じたら親が外す。写真は useState だけに持ち、localStorage・Cache Storage に入れない（D-306）。
+ * SC-22 写真から作成・追加（F-53、D-306）。写真を選び、読み取る所を決め、読み取った項目を確かめて登録する。
+ * 開いている間だけ置き、閉じたら親が外す。写真と読み取った内容は useState だけに持ち、localStorage・Cache Storage に入れない（D-306）。
  * ListForm などの <form> の外に置く（中に置くと、この中の入力欄の Enter で後ろのフォームまで送られる）
  */
-export function PhotoReadingFlow({ title, entrance, onClose }: Props) {
+export function PhotoReadingFlow({ title, entrance, newList, onClose }: Props) {
+  const router = useRouter();
+  const redirectIfAuthError = useAuthErrorRedirect();
   const [crop, setCrop] = useState<PhotoCrop | null>(null);
   const [choosing, setChoosing] = useState(true);
+  const [step, setStep] = useState<Step>({ name: "crop" });
   const [error, setError] = useState<string | null>(null);
-  const removeHistory = useBackToClose(crop !== null, onClose);
+  const [Review, setReview] = useState<typeof ReviewDialog | null>(null);
+  const reviewRef = useRef<ReviewHandle>(null);
+  // 読み取り中の通信。「やめる」・閉じたときに打ち切り、後から届いた結果で画面を変えない
+  const request = useRef<AbortController | null>(null);
+  const removeHistory = useBackToClose(crop !== null, handleBack);
 
-  // D-297：SC-22-2 を開いた元のボタンは SC-22-1 と一緒に消えているので、閉じたら入口へカーソルを戻す。
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    // 写真を選んでいる間に済ませておく。読み込めなければ、「読み取る」を押したときにもう一度読み込む
+    loadReviewDialog().catch(() => {});
+  }, []);
+
+  // D-297：SC-22-2 からの面を開いた元のボタンは、前の面と一緒に消えているので、閉じたら入口へカーソルを戻す。
   // 指・マウスで閉じたときは動かさない（D-189）
   useInputModality();
   useEffect(() => {
@@ -43,40 +90,141 @@ export function PhotoReadingFlow({ title, entrance, onClose }: Props) {
     onClose();
   }
 
-  // 読み取るAPI（API-99）はまだないので、送る写真を作れることだけを確かめ、使えないときの文言を出す（D-305）
-  function read(target: PhotoCrop) {
+  // ブラウザの戻る（端からのスワイプも）。読み取り中は「やめる」と同じ、確認画面は破棄を確かめる
+  function handleBack(): "stay" | void {
+    if (step.name === "reading") {
+      cancelReading();
+      return "stay";
+    }
+    if (step.name === "review") return reviewRef.current?.back();
+    onClose();
+  }
+
+  // 写真と枠は残して、読み取る所の選択（SC-22-2）へ戻る
+  function returnToCrop(message: string | null = null) {
+    setStep({ name: "crop" });
+    setError(message);
+  }
+
+  function cancelReading() {
+    request.current?.abort();
+    returnToCrop();
+  }
+
+  async function read(target: PhotoCrop) {
+    let photo: SentPhoto;
     try {
-      exportReadingPhoto(target);
-      setError(UNAVAILABLE_MESSAGE);
+      photo = exportReadingPhoto(target);
     } catch (failure) {
       setError(photoErrorMessage(failure));
+      return;
+    }
+    if (!newList) {
+      setError(UNAVAILABLE_MESSAGE);
+      return;
+    }
+
+    const controller = new AbortController();
+    request.current = controller;
+    setError(null);
+    setStep({ name: "reading", photo });
+    try {
+      // 読み取った後に確認画面を開けないことがないよう、送る前に読み込みを終える
+      const loaded = await loadReviewDialog();
+      setReview(() => loaded);
+      const reading = await clientApi<PhotoReading>("/ai/list-photos", {
+        method: "POST",
+        body: { photo: photo.src },
+        // リストは変えないので、後ろの画面の読み直しを待たせない
+        mutates: false,
+        timeoutMs: READING_TIMEOUT_MS,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      setStep(
+        reading.result === "ok"
+          ? { name: "review", photo, reading }
+          : { name: "failed", photo, reading, failure: reading.result },
+      );
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      returnToCrop(
+        redirectIfAuthError(failure) ? null : readingErrorMessage(failure),
+      );
     }
   }
 
   return (
     <>
-      {crop && (
+      {/* 読み取り中と読み取れなかったときの面は、この上に重ねる（戻ったときに、写真と枠を描き直さない） */}
+      {crop && step.name !== "review" && (
         <PhotoCropDialog
           crop={crop}
           onCropChange={setCrop}
           error={error}
           onClose={close}
           onChooseAgain={() => setChoosing(true)}
-          onRead={() => read(crop)}
+          onRead={() => void read(crop)}
+        />
+      )}
+      {(step.name === "reading" || step.name === "failed") && (
+        <ReadingDialog
+          title={title}
+          photo={step.photo}
+          failure={step.name === "failed" ? step.failure : null}
+          onClose={step.name === "failed" ? close : cancelReading}
+          onCropAgain={() => returnToCrop()}
+          onChooseAgain={() => setChoosing(true)}
+          onTypeIn={() => {
+            if (step.name !== "failed") return;
+            // スマホでキーボードを出すには、押した操作の中で欄まで描いてカーソルを置く必要がある
+            const { photo, reading } = step;
+            flushSync(() => setStep({ name: "review", photo, reading }));
+            reviewRef.current?.startTyping();
+          }}
+        />
+      )}
+      {step.name === "review" && Review && newList && (
+        <Review
+          ref={reviewRef}
+          photo={step.photo}
+          reading={step.reading}
+          list={newList}
+          onClose={close}
+          onCropAgain={() => returnToCrop()}
+          // SC-22-10：作ったリストの内容（SC-07）へ。戻るでこの画面に戻らないよう置き換える（SC-06 の保存と同じ）
+          onCreated={({ id }) =>
+            removeHistory(() => goBackTo(router, `/lists/${id}`, "replace"))
+          }
         />
       )}
       {choosing && (
         <PhotoSourceDialog
           title={title}
-          // 「選び直す」から開いて選ばずに閉じたら、今の写真と枠に戻る
+          // 「選び直す」から開いて選ばずに閉じたら、開く前の面に戻る
           onClose={crop ? () => setChoosing(false) : close}
           onChosen={(chosen) => {
             setCrop(chosen);
             setChoosing(false);
-            setError(null);
+            returnToCrop();
           }}
         />
       )}
     </>
   );
+}
+
+// SC-22-12：読み取れなかった理由。上限・使えないとき・AI側の失敗は、Laravel の文をそのまま出す
+function readingErrorMessage(failure: unknown): string {
+  if (!(failure instanceof ApiError)) return NETWORK_ERROR_MESSAGE;
+  switch (failure.code) {
+    case "ai_unavailable":
+    case "ai_read_failed":
+    case "too_many_requests":
+      return failure.message;
+    case "validation_error":
+      return failure.errors.photo?.[0] ?? failure.message;
+    default:
+      return NETWORK_ERROR_MESSAGE;
+  }
 }

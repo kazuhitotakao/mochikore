@@ -6,12 +6,14 @@ type ClientApiOptions = {
   // D-36：利用者の操作による通信だけ期限を延ばす。自動の通信では false にする
   userActivity?: boolean;
   // データを変える通信か。省略すると GET 以外は変える通信として数える。
-  // データを変えない POST（共同編集のチャンネルの認可、API-63）だけ false にする
+  // データを変えない POST（共同編集のチャンネルの認可 API-63、写真の読み取り API-99）だけ false にする
   mutates?: boolean;
   // D-170・D-171：data だけでなく meta も読むとき（API-05・65 の並び順）
   includeMeta?: boolean;
   // D-302：返事を待つ時間（ミリ秒）。過ぎたら通信を打ち切り、通信の失敗として扱う。省略すると待ち続ける
   timeoutMs?: number;
+  // 利用者が途中でやめるときの合図（写真の読み取りの「やめる」、SC-22-3）。届いたら打ち切り、通信の失敗と同じ形で返す
+  signal?: AbortSignal;
 };
 
 // D-119・F-35：共同編集では、ほかのメンバーの変更が届くたびにリストを読み直す。
@@ -55,6 +57,7 @@ export async function clientApi<T>(
     mutates = method !== "GET",
     includeMeta = false,
     timeoutMs,
+    signal,
   }: ClientApiOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -63,8 +66,12 @@ export async function clientApi<T>(
   if (mutates && realtimeSocketId) headers["X-Socket-ID"] = realtimeSocketId;
 
   // D-302：電波が弱いと、返事が来ないまま待ち続けることがある。待つ時間を決めた通信は、過ぎたら打ち切る
-  const timeout = timeoutMs === undefined ? null : new AbortController();
-  const timer = timeout && setTimeout(() => timeout.abort(), timeoutMs);
+  const abort =
+    timeoutMs === undefined && !signal ? null : new AbortController();
+  const stop = () => abort?.abort();
+  const timer = timeoutMs === undefined ? null : setTimeout(stop, timeoutMs);
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop);
 
   if (mutates) pendingMutations += 1;
   try {
@@ -75,7 +82,7 @@ export async function clientApi<T>(
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: "no-store",
-        signal: timeout?.signal,
+        signal: abort?.signal,
       });
     } catch {
       throw new ApiError(0, "server_error", NETWORK_ERROR_MESSAGE);
@@ -85,13 +92,14 @@ export async function clientApi<T>(
       return await parseApiResponse<T>(res, { includePagination: includeMeta });
     } catch (failure) {
       // 返事の途中で打ち切ったときも、つながらなかったとき（status 0）と同じにする
-      if (timeout?.signal.aborted) {
+      if (abort?.signal.aborted) {
         throw new ApiError(0, "server_error", NETWORK_ERROR_MESSAGE);
       }
       throw failure;
     }
   } finally {
     if (timer !== null) clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
     if (mutates) {
       pendingMutations -= 1;
       finishedMutations += 1;

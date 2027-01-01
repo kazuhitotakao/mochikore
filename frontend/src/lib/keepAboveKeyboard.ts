@@ -20,6 +20,14 @@ const TAP_MAX_MS = 500;
 
 let cancelCurrent: (() => void) | null = null;
 
+// 画面ではなく中を動かす入れ物（data-split-scroll）。画面の大きさによって動かなくなる入れ物（overflow が visible）は
+// 飛ばし、その外側の入れ物を見る。なければ null（画面を動かす）
+function scrollPaneOf(target: HTMLElement): HTMLElement | null {
+  const pane = target.closest<HTMLElement>("[data-split-scroll]");
+  if (!pane || getComputedStyle(pane).overflowY !== "visible") return pane;
+  return pane.parentElement && scrollPaneOf(pane.parentElement);
+}
+
 function isTouchDevice(): boolean {
   return window.matchMedia("(pointer: coarse)").matches;
 }
@@ -109,8 +117,8 @@ function setHeadroom(px: number) {
  * ブラウザに任せ（scrollIntoView）、それでも動かなければ動かし方を変えてやり直す。
  * 届かないからといって下の余白は足さない（足すと、入力中にどこまでも下へスクロールできてしまう、利用者の報告）。
  * カーソルがその範囲にある間は、キーボードの高さが変わるたびに合わせる（日本語の変換候補が出て高くなったときなど）。
- * まとめ表示の分割表示（D-125）では、画面ではなくそのリストの入れ物（data-split-scroll）の中を動かす。入れ物の高さは
- * useKeyboardFit が見えている範囲に合わせるので、それを待ってから合わせる。
+ * まとめ表示の分割表示（D-125）と写真の読み取りの確認画面（SC-22）では、画面ではなく入れ物（data-split-scroll）の中を動かす。
+ * 入れ物の高さは useKeyboardFit が見えている範囲に合わせるので、それを待ってから合わせる。
  * パソコンなど使わない場面では false を返す（呼んだ側で今までどおり scrollIntoView する）。
  */
 export function keepAboveKeyboard(
@@ -121,9 +129,7 @@ export function keepAboveKeyboard(
   cancelCurrent = null;
   const viewport = window.visualViewport;
   if (!target || !viewport || !isTouchDevice()) return false;
-  const pane = target.closest<HTMLElement>("[data-split-scroll]");
-  const container =
-    pane && getComputedStyle(pane).overflowY !== "visible" ? pane : null;
+  const container = scrollPaneOf(target);
   let adjusts = 0;
   let settleTimer = 0;
   let confirmFrame = 0;
