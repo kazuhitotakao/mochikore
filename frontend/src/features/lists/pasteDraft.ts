@@ -1,37 +1,29 @@
-import { arrayMove } from "@dnd-kit/sortable";
 import {
   UNGROUPED_NAME,
   type PasteItemInput,
   type PasteRow,
 } from "./pasteText";
+import {
+  mapItems,
+  updateGroup,
+  type PreviewDraft,
+  type PreviewGroup,
+  type PreviewItem,
+} from "./previewDraft";
 
-// D-165（利用者が案から選んだ）：まとめて追加のプレビュー（SC-07-26）は、SC-07 と同じ形で持つ。
-// グループが上、グループに入れない項目は下にまとめる（追加した後の SC-07 と同じ並び）。
-// 貼った文の位置ではなく、どのグループに入っているかで所属を決めるので、長押しで動かす操作が使える。
+// まとめて追加のプレビュー（SC-07-26）が持つ中身。並びの形と直し方は、写真の読み取りの確認画面（SC-22-7）と
+// 共有する（previewDraft）
 
-export type PasteItem = {
-  // 行を見分ける番号（読み取った行の順番。1から）。並べ替え（dnd-kit）の ID にも使う
-  id: number;
-  name: string;
+export type PasteItem = PreviewItem & {
   // 100文字で切ったか（D-143）
   truncated: boolean;
   // D-163：行の頭にチェック済みの印があったか
   checked: boolean;
 };
 
-export type PasteGroup = {
-  // 見出しの行の番号。項目の番号と重ならない（「グループにする」で作ったときは、その項目の番号を引き継ぐ）
-  id: number;
-  name: string;
-  truncated: boolean;
-  items: PasteItem[];
-};
+export type PasteGroup = PreviewGroup<PasteItem> & { truncated: boolean };
 
-export type PasteDraft = {
-  groups: PasteGroup[];
-  // グループに入れない項目（SC-07 の未分類と同じく、いちばん下）
-  ungrouped: PasteItem[];
-};
+export type PasteDraft = PreviewDraft<PasteItem, PasteGroup>;
 
 /**
  * 読み取った行をプレビューの形にする。最初の見出しより前と「未分類」の見出しの後の項目はグループに入れない。
@@ -102,181 +94,44 @@ export function toPastePayload(
   };
 }
 
-export function allItems(draft: PasteDraft): PasteItem[] {
-  return [...draft.groups.flatMap((group) => group.items), ...draft.ungrouped];
-}
-
-/** 項目が入っているグループの番号（未分類は null）。見つからなければ undefined */
-export function groupOfItem(
-  draft: PasteDraft,
-  itemId: number,
-): number | null | undefined {
-  if (draft.ungrouped.some((item) => item.id === itemId)) return null;
-  return draft.groups.find((group) =>
-    group.items.some((item) => item.id === itemId),
-  )?.id;
-}
-
-function withoutItem(draft: PasteDraft, itemId: number): PasteDraft {
-  return {
-    groups: draft.groups.map((group) =>
-      group.items.some((item) => item.id === itemId)
-        ? { ...group, items: group.items.filter((item) => item.id !== itemId) }
-        : group,
-    ),
-    ungrouped: draft.ungrouped.filter((item) => item.id !== itemId),
-  };
-}
-
-function findItem(draft: PasteDraft, itemId: number): PasteItem | undefined {
-  return allItems(draft).find((item) => item.id === itemId);
-}
-
-export function removeItem(draft: PasteDraft, itemId: number): PasteDraft {
-  return withoutItem(draft, itemId);
-}
-
 export function renameItem(
   draft: PasteDraft,
   itemId: number,
   name: string,
 ): PasteDraft {
-  const rename = (item: PasteItem) =>
-    item.id === itemId ? { ...item, name, truncated: false } : item;
-  return {
-    groups: draft.groups.map((group) => ({
-      ...group,
-      items: group.items.map(rename),
-    })),
-    ungrouped: draft.ungrouped.map(rename),
-  };
+  return mapItems(draft, (item) =>
+    item.id === itemId ? { ...item, name, truncated: false } : item,
+  );
 }
 
-/** 名前は入力欄が確かめてから渡す（空・「未分類」・プレビューのほかのグループと同じ名前にはしない、V-14） */
 export function renameGroup(
   draft: PasteDraft,
   groupId: number,
   name: string,
 ): PasteDraft {
-  return {
-    ...draft,
-    groups: draft.groups.map((group) =>
-      group.id === groupId ? { ...group, name, truncated: false } : group,
-    ),
-  };
+  return updateGroup(draft, groupId, (group) => ({
+    ...group,
+    name,
+    truncated: false,
+  }));
 }
 
-/**
- * 「グループにする」。D-167（利用者が案から選んだ）：SC-07（D-166）と同じく、その項目の名前で空のグループを作り、
- * 項目は見出しに変わる。ほかの項目は動かさない（中へは長押しで入れる。今までは下に続く項目も中に入れていた）。
- * グループの中から作ったらそのグループのすぐ下、未分類から作ったらグループの最後（未分類のすぐ上）に置く。
- * 「未分類」・プレビューのほかのグループと同じ名前では作れない（V-14）ので、呼ぶ側で validateGroupName で確かめる
- */
-export function makeGroup(draft: PasteDraft, itemId: number): PasteDraft {
-  const from = groupOfItem(draft, itemId);
-  const item = findItem(draft, itemId);
-  if (from === undefined || !item) return draft;
-  if (
-    item.name === UNGROUPED_NAME ||
-    draft.groups.some((group) => group.name === item.name)
-  )
-    return draft;
-  const created: PasteGroup = {
+/** 「グループにする」で、項目から作る空のグループ */
+export function groupFromItem(item: PasteItem): PasteGroup {
+  return {
     id: item.id,
     name: item.name,
     truncated: item.truncated,
     items: [],
   };
-  const rest = withoutItem(draft, itemId);
-  if (from === null) return { ...rest, groups: [...rest.groups, created] };
-  return {
-    ...rest,
-    groups: rest.groups.flatMap((group) =>
-      group.id === from ? [group, created] : [group],
-    ),
-  };
 }
 
-/**
- * 見出しをやめる。mode が "item" なら見出しを項目にし、中の項目と一緒に未分類の最後へ移す（見出しの項目が先）。
- * "removeAll" なら中の項目ごと削除する（D-164・D-165・D-168）
- */
-export function dropGroup(
-  draft: PasteDraft,
-  groupId: number,
-  mode: "item" | "removeAll",
-): PasteDraft {
-  const group = draft.groups.find((candidate) => candidate.id === groupId);
-  if (!group) return draft;
-  const moved =
-    mode === "removeAll"
-      ? []
-      : [
-          {
-            id: group.id,
-            name: group.name,
-            truncated: group.truncated,
-            checked: false,
-          },
-          ...group.items,
-        ];
+/** 「項目にする」で、見出しから作る項目（チェックは引き継がない） */
+export function itemFromGroup(group: PasteGroup): PasteItem {
   return {
-    groups: draft.groups.filter((candidate) => candidate.id !== groupId),
-    ungrouped: [...draft.ungrouped, ...moved],
+    id: group.id,
+    name: group.name,
+    truncated: group.truncated,
+    checked: false,
   };
-}
-
-/** 項目を、指定したグループ（null は未分類）の index の位置へ動かす */
-export function moveItem(
-  draft: PasteDraft,
-  itemId: number,
-  to: number | null,
-  index: number,
-): PasteDraft {
-  const item = findItem(draft, itemId);
-  if (!item) return draft;
-  const rest = withoutItem(draft, itemId);
-  const insert = (items: PasteItem[]) => {
-    const at = Math.max(0, Math.min(index, items.length));
-    return [...items.slice(0, at), item, ...items.slice(at)];
-  };
-  if (to === null) return { ...rest, ungrouped: insert(rest.ungrouped) };
-  return {
-    ...rest,
-    groups: rest.groups.map((group) =>
-      group.id === to ? { ...group, items: insert(group.items) } : group,
-    ),
-  };
-}
-
-/** 同じ所（グループか未分類）の中で、項目を相手の項目の位置へ動かす */
-export function reorderItem(
-  draft: PasteDraft,
-  itemId: number,
-  overId: number,
-): PasteDraft {
-  const reorder = (items: PasteItem[]) => {
-    const from = items.findIndex((item) => item.id === itemId);
-    const to = items.findIndex((item) => item.id === overId);
-    return from < 0 || to < 0 ? items : arrayMove(items, from, to);
-  };
-  return {
-    groups: draft.groups.map((group) => ({
-      ...group,
-      items: reorder(group.items),
-    })),
-    ungrouped: reorder(draft.ungrouped),
-  };
-}
-
-/** グループを、中の項目ごと相手のグループの位置へ動かす */
-export function moveGroup(
-  draft: PasteDraft,
-  groupId: number,
-  overId: number,
-): PasteDraft {
-  const from = draft.groups.findIndex((group) => group.id === groupId);
-  const to = draft.groups.findIndex((group) => group.id === overId);
-  if (from < 0 || to < 0 || from === to) return draft;
-  return { ...draft, groups: arrayMove(draft.groups, from, to) };
 }

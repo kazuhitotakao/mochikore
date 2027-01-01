@@ -137,11 +137,13 @@ test("透明な部分は白い紙として扱う（写真を描いた後ろへ�
 test("枠の中だけを、長い辺2,000pxまでのJPEGにする（V-50）", async () => {
   natural = { width: 4000, height: 3000 };
   const crop = await loadReadingPhoto(file());
-  const url = exportReadingPhoto({
+  const { src, ...size } = exportReadingPhoto({
     ...crop,
     frame: { x: 500, y: 1000, width: 3200, height: 1600 },
   });
-  assert.ok(url.startsWith("data:image/jpeg;base64,"));
+  assert.ok(src.startsWith("data:image/jpeg;base64,"));
+  // 確認画面で同じ形に出せるよう、送った写真の大きさも返す
+  assert.deepEqual(size, { width: READING_MAX_SIDE, height: 1000 });
   const sent = canvases.at(-1);
   assert.deepEqual([sent.width, sent.height], [READING_MAX_SIDE, 1000]);
   assert.deepEqual(callsOf(sent, "scale"), [["scale", 0.625, 0.625]]);

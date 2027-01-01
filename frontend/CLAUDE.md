@@ -39,13 +39,13 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
   2. `lib/api/routes.ts` にあるメソッドとURLだけを通す
   3. HttpOnly Cookie のトークンを `Authorization: Bearer` へ移す
   4. 利用者の操作のときだけ `X-User-Activity` を付ける（自動処理・先読みには付けない）
-  5. タイムアウトを付けて転送する。転送元のヘッダーをそのまま渡さない。利用者のIPは `lib/api/clientIp.ts` で読み、合言葉（`NEXTJS_PROXY_KEY`）付きで渡す（D-41）
+  5. タイムアウト（10秒）を付けて転送する。長くかかる写真の読み取り（API-99）だけは、`routes.ts` の `timeoutMs` で55秒にする（D-310）。転送元のヘッダーをそのまま渡さない。利用者のIPは `lib/api/clientIp.ts` で読み、合言葉（`NEXTJS_PROXY_KEY`）付きで渡す（D-41）
   6. 401 なら Cookie を削除する。応答の形は変えず、204 は本文なしで返す
 - トークンを扱う `login`・`register`・`logout`・`me`・`reset-password`（保存できたらCookieを消す）と、Server Componentの401でCookieを消す `session-expired`（D-76）は、共通の窓口とは別ファイルにする。
 - Laravel のトークンをブラウザの JavaScript や localStorage へ渡さない。ブラウザへは `user` だけ返す。
 - 共同編集の配信（F-35・D-119）：WebSocket は `lib/realtime/useListChannel.ts` だけで使う（pusher-js。laravel-echo は入れない）。チャンネルの認可は窓口の API-63 を通し、接続先（開発は `REVERB_APP_KEY`・`REVERB_PUBLIC_*`、公開先の Pusher は `PUSHER_APP_KEY`・`PUSHER_APP_CLUSTER`）は `lib/realtime/config.ts`（server-only）で読んで Server Component から渡す。`NEXT_PUBLIC_` は付けない。接続は画面に1本だけ作り、まとめ表示（SC-20）で複数のリストを聞くときもチャンネルだけを分ける（`X-Socket-ID` を1つにそろえるため、D-124）。
 - 配信で届くのは合図だけ。SC-07 は `useRemoteListSync` が API-07 を、SC-09 は API-29 を読み直して反映する。合図・画面に戻ったときの読み直しは自動の通信なので `userActivity: false` にする（D-36）。
-- データを変える通信は `clientApi` が数えている（送信中は読み直しを待たせ、`X-Socket-ID` を添えて自分を配信先から外す）。データを変えない POST だけ `mutates: false` を付ける。画面から `fetch` を直接呼ぶと数えられないので、必ず `clientApi` を通す。
+- データを変える通信は `clientApi` が数えている（送信中は読み直しを待たせ、`X-Socket-ID` を添えて自分を配信先から外す）。データを変えない POST（API-63・99）だけ `mutates: false` を付ける。画面から `fetch` を直接呼ぶと数えられないので、必ず `clientApi` を通す。利用者が途中でやめられる通信には `signal` を渡す（打ち切っても、Laravel の処理は止まらない）。
 - Cookie がないときは API-04 を呼ばず、ログイン前として表示する（D-80）。
 - Cookie は `mochikore_token`。HttpOnly・SameSite=Lax・Path=/・期限はログインから1年。Secure は本番だけ有効にする（08_認証と構成、D-78）。
 - ほかに置く Cookie は、ホーム画面から閉じて開き直したときにサーバーが移す先の `mochikore_resume`（最後の画面の URL だけ。`lib/lastScreen.ts`、D-220）だけ。名前などの中身は入れない（画面の作り 4）。
@@ -72,7 +72,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 ## 画面の共通の決まり
 
 - 375px 基準の1列、パソコンでは中央に最大 640px（D-73）。例外はまとめ表示（SC-20）だけで、`main` に `data-wide-page` を付け、幅1024px以上では最大1280pxにしてリストを横に並べる（1列320px以上、`layout.tsx`、D-124）。
-- 指で押すボタン・リンクは、押せる範囲を44px四方以上にする。文字だけのリンク・ボタンには `tap-target`（globals.css）を付け、縦並び（flex-col）の中では `self-start` も付けて横いっぱいに広げない（D-73）。項目・グループの見出しのチェック欄は、見た目（20・24・28px）を変えずに `check-tap`（globals.css）で広げる（名前と重ならないよう右へ8px・左へ16px、D-274）。例外は文字の大きさ「小」の項目の行だけで、行を40pxに詰めるため、隣の行と重ならないよう行の中の押せる範囲の高さも40pxにする（`xsmall:`、D-291、利用者が案から選んだ）。グループの見出しは44pxのまま。項目の行の高さを変えるときは、`ItemRow`・`UnsavedItemRow`・`SelectionList`・`AddItemRow`・浮かせた行（`ListDetail`）・`LoadingRows` をそろえる。入力欄の文字は、iPhone で拡大されないよう16pxより小さくしない（項目の表示を「小」の14pxにしたときも、D-153）。
+- 指で押すボタン・リンクは、押せる範囲を44px四方以上にする。文字だけのリンク・ボタンには `tap-target`（globals.css）を付け、縦並び（flex-col）の中では `self-start` も付けて横いっぱいに広げない（D-73）。項目・グループの見出しのチェック欄は、見た目（20・24・28px）を変えずに `check-tap`（globals.css）で広げる（名前と重ならないよう右へ8px・左へ16px、D-274）。例外は文字の大きさ「小」の項目の行だけで、行を40pxに詰めるため、隣の行と重ならないよう行の中の押せる範囲の高さも40pxにする（`xsmall:`、D-291、利用者が案から選んだ）。グループの見出しは44pxのまま。項目の行の高さを変えるときは、`ItemRow`・`UnsavedItemRow`・`SelectionList`・`AddItemRow`・浮かせた行（`ListDetail`）・`LoadingRows`・写真の確認画面（`ReviewList`・`ItemFields`）をそろえる。入力欄の文字は、iPhone で拡大されないよう16pxより小さくしない（項目の表示を「小」の14pxにしたときも、D-153）。
 - 押せるボタン・チェック欄・選択肢の指の形は globals.css でそろえている。部品ごとに `cursor-pointer` を付けない。dnd-kit の `role="button"` は対象外（D-73）。
 - 押したときの色（D-151、利用者が案から選んだ）：押している間は一段濃い色にし、画面を移るリンクは次の画面が出るまで残す。画面を移るリンクは `next/link` の `Link` を直接使わず、`components/AppLink.tsx` の `AppLink`（使い方は同じ。Server Component からも使える）を使う。中の `LinkPendingMark` が行き先を読み込む間だけ `data-link-pending` を置く（`BackLink` も同じ印を置く）。色は globals.css の `pressed:`（`:active` と `data-link-pending`）でそろえ、`btn-primary`・`btn-outline`・`btn-danger`・`text-link`・`back-button` は自分で持つ。そのほかの押せるものには、白・生成りの地の上なら `press`、薄い緑の地の上・選んでいる選択肢なら `press-soft`、文字だけのボタンは `press-text`（地を影で広げ、並びを変えない）を付ける。SC-05 のカードは `press-card`（中のリンクに `data-card-link`、「…」の下も含めてカード全体。左スワイプで動かしている間は外す）。スイッチは押すボタンに `group` を付けると `SwitchIndicator` が溝を濃くする。`group-pressed:` は祖先の `group` ならどれでも効くので、`group` を入れ子にしない。持ち物の行（名前・メモ）・チェック欄・グループの見出しの名前・SC-09 の持ち物と丸・選ぶ表示の行・チェック欄だけが切り替わる一覧の行・追加欄を開く空きには付けない（押した瞬間に表示が変わる・長押しでドラッグするため）。globals.css でマウスを重ねたときの色を書くときは `@media (hover: hover)` の中に置く（Tailwind の `hover:` と同じ。iPhone は押した後もほかを押すまで `:hover` が残るため）。
 - 配色は生成り色の地と深い緑（02_画面の絵、D-73）。色は globals.css の名前（`bg-brand`・`text-muted`・`border-line`・`text-danger` など）、ボタン・入力欄・リンク・枠・ラベルは `btn-primary`・`btn-outline`・`btn-danger`・`btn-danger-outline`・`field`・`text-link`・`card`・`tag` を使う。押すとその場で何かが起きる操作は下線の文字にせず枠のボタンにする（赤い操作は `btn-danger-outline`、行の中・通知・エラーの中は `btn-sm tap-target` を足す。確認で確定する赤は塗りの `btn-danger`）。`text-link` は文の中のリンク・メールアドレス・目次・ページ下の補助の行き先だけに使い、ボタンと並べて選ぶもの・通知の「開く」・エラーの中の次の操作はボタンにする（D-191、利用者が AI の判断に任せた）。戻るボタン「←」は `BackLink`（見た目は `back-button`。白い丸44px・矢印22px、同じ行の「…」・印・スイッチは丸と中央をそろえる、D-162）を使う。オン・オフの切り替えは `SwitchIndicator` を使い、ボタンに `role="switch"`・`aria-checked` を付ける。アイコンは `Icon`（components/Icon.tsx）を使う。`zinc` などの色や色の値を部品に直接書かない。暗い表示用の配色は作らない。書体は Noto Sans JP（`layout.tsx` の `next/font/google`。自分のサイトから配る）。
@@ -90,7 +90,8 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 
 ## 共通の部品（同じ機能を別々に作らない）
 
-- 行の「…」は `components/RowMenu`、指の端末の左スワイプは `features/lists/SwipeDeleteRow`（ボタンは `swipeActionsOf` で「…」と同じ項目から作る）。SC-07・SC-20 とまとめて追加のプレビューで共有し、片方だけ作り直さない（D-168・D-190、画面の作り 7・13）。
+- 行の「…」は `components/RowMenu`、指の端末の左スワイプは `features/lists/SwipeDeleteRow`（ボタンは `swipeActionsOf` で「…」と同じ項目から作る）。SC-07・SC-20 とまとめて追加のプレビュー・写真の確認画面（SC-22）で共有し、片方だけ作り直さない（D-168・D-190、画面の作り 7・13）。
+- 登録する前に直す一覧（まとめて追加のプレビュー SC-07-26 と、写真の確認画面 SC-22-7）は、`features/lists/` の `PreviewList`・`previewDraft.ts`・`useRowEscape.ts`・`RenameField` を共有する。並べ替え・スワイプ・「…」・Esc の動きはここだけに書き、行の中身・見た目・行に持たせる値だけを使う側（`PastePreviewList`・`pasteDraft.ts` と `ReviewList`・`reviewDraft.ts`）に書く。変えたら両方の画面を確かめる（画面の作り 7・20）。
 - 項目を動かす先の判定は `itemSorting.ts` の `detectItemTarget`（SC-07 とプレビューで共通、画面の作り 12）。グループと未分類の並びは `features/lists/ungroupedPlacement.ts` の `listSections` で作る（未分類は `above_group_id` で、いちばん上・グループの間・いちばん下に置ける。最後にあると決めつけない、D-295、画面の作り 11）。グループは「…」・左スワイプの「グループにする」で作り、項目を重ねてグループにする動きは作らない（D-215）。
 - 項目の名前の欄は `ItemNameField`（1行の `input` にしない）、メモの欄は `MemoField`（D-141・D-142、画面の作り 8）。
 - チェック・名前とメモの編集・1件の削除の保存は、`features/lists/itemSaveQueue.ts` の `enqueueItemSave` で押した順に1つずつ送る（D-146・D-150・D-194、画面の作り 8）。
@@ -116,7 +117,7 @@ Next.jsは `node_modules/next/dist/docs/` の説明を優先する（インス�
 - 買い足し候補（D-278）の判定・並び・「約n日ごと」の表示は `features/lists/restock.ts` にまとめ、`usualShopping.ts` が「いつもの」に入れる。前回からの日数は `lastChecked.ts` の `daysSinceChecked`、同じ商品の判定は `sameItems.ts` の `sameLabelKey`（名前とメモ。グループは見ない、D-284）を使い、別に作らない。普段の購入間隔は API の `purchase_interval_days` を使い、画面では計算しない（画面の作り 11）。
 - リストの上の買い足し候補の行（SC-07-30、D-279）は `features/lists/RestockBarRow`。候補は「いつもの」の買い足し候補（`usualShopping.ts` の `restockOf`。20件まで）を `ListDetail` で1回だけ選び、行と「いつもの」で同じものを使う（行のために別の計算を作らない）。行にだけ出さないもの（隠した項目・「×」で見送った項目）は、20件に絞った後に `features/lists/restockBar.ts` の `restockBarCandidates` で除く（行の候補が、いつも「いつもの」の中にあるように）。見送りと「…」の「買い足し候補を上に表示」は `useRestockBar.ts` で端末に覚え、通信しない（項目・チェック・履歴・リストの更新日時・ほかのメンバーの画面を変えない）。鍵は API-07 の `viewer_id`（見ている本人のID）で利用者ごとに分ける。見送りは「見送ったときの前回のチェック」で覚え、それより新しいチェックが付くまで出さない（日時は `savedChecks.ts` の `savedCheckedAt` で保存できた値に直す）。SC-07 だけに出し、SC-20 には出さない。名前を何件出すかは幅を測らず CSS（`restock-fit`）で決める。ページを読み込んだ直後は、`restockBarScript` が React より先に印を付け（見送った候補を一瞬も出さない）、候補はサーバーが描いた日（`renderedDay`）で選んでから端末の今日に切り替える（画面の作り 11）。
 - チェックの履歴（SC-07-28）は `features/lists/CheckHistoryDialog` を SC-07・SC-08・SC-20 で共有する。行の「…」は「履歴を削除」だけで、消しても項目のチェックは変えない（D-288）。出すかは API-91 の `can_delete` に従う（画面で権限を決めない）。消す履歴は API-91 の `id` で送り、保存できてから行を消す。消した後の項目（API-97 の応答）は `ListDetail` の `applyHistoryChange` で一覧へ入れ、読み直さない（D-283、画面の作り 8）。
-- 写真の読み取り（SC-22、D-305・D-306）は `features/photo-reading/`。入口（SC-06-11・SC-08-9）は API-04・07 の `can_use_ai` が true のときだけ出し、リストの編集とまとめ表示（SC-20）には出さない。写真と読み取った内容は useState だけに持ち、localStorage・Cache Storage・URL に入れない。写真の読み込みと JPEG 作りは `lib/photoFile.ts` を写真の設定（SC-12-13）と共有し、別に作らない（画面の作り 20）。
+- 写真の読み取り（SC-22、D-305・D-306）は `features/photo-reading/`。入口（SC-06-11・SC-08-9）は API-04・07 の `can_use_ai` が true のときだけ出し、リストの編集とまとめ表示（SC-20）には出さない。写真と読み取った内容は useState だけに持ち、localStorage・Cache Storage・URL に入れない。写真の読み込みと JPEG 作りは `lib/photoFile.ts` を写真の設定（SC-12-13）と共有し、別に作らない。写真の中の同じ項目は `sameItems.ts` の `sameItemKey` で比べ、選ぶ・外す・登録する中身の決まりは `reviewDraft.ts` にまとめる。確認画面（`ReviewDialog`）は流れを開いてから読み込むので、型のほかは直接 import しない（写真を使わない人の画面を重くしない。画面の作り 20）。
 - 別の画面へ移った後に出す結果（SC-11 の公開リストの削除、公開リストのコピー、SC-20 のまとめ表示の削除）は、移った先の画面下に出す（`features/lists/carriedNotice.ts`。SC-05・SC-07・SC-10・SC-21 が最初の値として読む、D-230・D-256、画面の作り 16）。URL に付けた一度だけの印（`?verified=1`）は、出した後に `lib/dropSearchParam.ts` で外し、使い回した画面（D-148）では同じ renderId で出し直さない（D-256）。
 
 ## 壊しやすい所

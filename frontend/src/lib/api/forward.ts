@@ -3,8 +3,9 @@ import type { NextRequest } from "next/server";
 import type { ApiErrorBody } from "@/types/api";
 import { deleteAuthToken, getAuthToken } from "./authCookie";
 import { clientIpFrom } from "./clientIp";
-import { isAllowedRoute } from "./routes";
+import { findAllowedRoute } from "./routes";
 
+// 長くかかるAPIだけは、routes.ts で別に決める
 const LARAVEL_TIMEOUT_MS = 10_000;
 const UNSAFE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
 const USER_ACTIVITY_HEADER = "X-User-Activity";
@@ -22,6 +23,7 @@ type CallOptions = {
   userActivity?: boolean;
   clientIp?: string;
   socketId?: string;
+  timeoutMs?: number;
 };
 
 /**
@@ -35,7 +37,8 @@ export async function forwardToLaravel(
   if (rejected) return rejected;
 
   const apiPath = "/" + path.map(encodeURIComponent).join("/");
-  if (!isAllowedRoute(request.method, apiPath)) {
+  const route = findAllowedRoute(request.method, apiPath);
+  if (!route) {
     // テスト40：許可していないAPIは Laravel へ送らない
     return apiErrorResponse(404, {
       message: "ページが見つかりません。",
@@ -43,7 +46,7 @@ export async function forwardToLaravel(
     });
   }
 
-  return sendToLaravel(request, apiPath);
+  return sendToLaravel(request, apiPath, route.timeoutMs);
 }
 
 /**
@@ -72,6 +75,7 @@ export function rejectCrossOrigin(request: NextRequest): Response | null {
 export async function sendToLaravel(
   request: NextRequest,
   apiPath: string,
+  timeoutMs?: number,
 ): Promise<Response> {
   const laravel = await callLaravel(request.method, apiPath, {
     token: await getAuthToken(),
@@ -82,6 +86,7 @@ export async function sendToLaravel(
     userActivity: request.headers.get(USER_ACTIVITY_HEADER) === "1",
     clientIp: clientIpFrom(request.headers),
     socketId: socketIdFrom(request),
+    timeoutMs,
   });
 
   if (!laravel) return laravelUnavailableResponse();
@@ -103,6 +108,7 @@ export async function callLaravel(
     userActivity = false,
     clientIp,
     socketId,
+    timeoutMs = LARAVEL_TIMEOUT_MS,
   }: CallOptions = {},
 ): Promise<Response | null> {
   const baseUrl = process.env.LARAVEL_API_BASE_URL;
@@ -132,7 +138,7 @@ export async function callLaravel(
       body: body || undefined,
       cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.timeout(LARAVEL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     // トークンや入力内容は残さず、どこへの通信が失敗したかだけを残す

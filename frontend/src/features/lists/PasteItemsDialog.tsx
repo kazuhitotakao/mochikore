@@ -12,17 +12,18 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
 import { fullViewportHeight } from "@/lib/screenKeyboard";
 import type { PasteItemsResult } from "@/types/api";
 import { ITEM_LIMIT_MESSAGE, itemAdditionLimitMessage } from "./itemErrors";
-import { groupKey, PastePreviewList } from "./PastePreviewList";
+import { PastePreviewList } from "./PastePreviewList";
 import {
-  allItems,
   draftFromRows,
-  dropGroup,
   toPastePayload,
   type PasteDraft,
   type PasteGroup,
 } from "./pasteDraft";
 import { MAX_PASTED_ITEMS, parsePastedText } from "./pasteText";
+import { allItems, dropGroup } from "./previewDraft";
+import { groupKey } from "./PreviewList";
 import { groupDeleteMessage } from "./SwipeDeleteRow";
+import { useRowEscape } from "./useRowEscape";
 
 // 1つのリストのグループ（D-57・V-14）と、削除していない項目（D-97）の上限。Laravel と同じ
 const MAX_GROUPS = 20;
@@ -101,16 +102,8 @@ export function PasteItemsDialog({
   const [deletingGroup, setDeletingGroup] = useState<PasteGroup | null>(null);
   // D-189（利用者の指示）：見出しの「…」から削除を選んだか。確認の「キャンセル」でその「…」を開き直す
   const deletingFromMenu = useRef(false);
-  // D-165：行を動かしている間か。その間の Esc は並べ替えだけをやめ、ダイアログは閉じない
-  const dragging = useRef(false);
-  // D-168：行の「…」のメニューを開いているか。メニュー（RowMenu）は Esc を受けると自分で閉じるので、
-  // ダイアログに Esc が届くころには「何も開いていない」ように見える。押した時点で開いていたかを覚えておく
-  const menuOpen = useRef(false);
-  useEffect(() => {
-    menuOpen.current = openKey !== null;
-  }, [openKey]);
   // 行を動かしている間・メニューを開いている間の Esc（それぞれが取りやめるので、ダイアログは閉じない）
-  const escapeHandledByRow = useRef(false);
+  const { onDraggingChange, isRowEscape } = useRowEscape(openKey !== null);
 
   // D-167（利用者の指示）：ダイアログの大きさ（高さと位置）は、操作や中身にかかわらず変えない。
   // 開いたときに画面の高さから決め、一覧（PastePreviewList）が残りの高さを使う。中身が増えたり減ったりしても、
@@ -136,21 +129,6 @@ export function PasteItemsDialog({
     }
     window.addEventListener("resize", remeasure);
     return () => window.removeEventListener("resize", remeasure);
-  }, []);
-
-  // 並べ替え（dnd-kit）・メニュー（RowMenu）が Esc を受け取ってやめる前に覚えておく。ダイアログの cancel はその後に同じ処理の中で届く。
-  // マウスで動かしている間はカーソルがダイアログの外（body）にあることがあるので、window で先に受ける
-  useEffect(() => {
-    function rememberEscape(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      if (!dragging.current && !menuOpen.current) return;
-      escapeHandledByRow.current = true;
-      window.setTimeout(() => {
-        escapeHandledByRow.current = false;
-      }, 0);
-    }
-    window.addEventListener("keydown", rememberEscape, true);
-    return () => window.removeEventListener("keydown", rememberEscape, true);
   }, []);
 
   // チェック済みの印のある項目があるときだけ、引き継ぐかを選べる。外して印がなくなったら、引き継がないのと同じ
@@ -222,10 +200,7 @@ export function PasteItemsDialog({
         onCancel={(event) => {
           event.preventDefault();
           // 行を動かしている間の Esc は並べ替えだけをやめ（動かす前に戻る）、メニューを開いている間の Esc はメニューだけを閉じる
-          if (escapeHandledByRow.current) {
-            escapeHandledByRow.current = false;
-            return;
-          }
+          if (isRowEscape()) return;
           // 名前を変えている間の Esc は、名前の変更だけを取りやめる
           if (editingKey !== null) {
             setEditingKey(null);
@@ -309,9 +284,7 @@ export function PasteItemsDialog({
               onOpenKeyChange={setOpenKey}
               editingKey={editingKey}
               onEditingKeyChange={setEditingKey}
-              onDraggingChange={(value) => {
-                dragging.current = value;
-              }}
+              onDraggingChange={onDraggingChange}
               onError={setError}
               onDeleteGroup={(group, fromMenu) => {
                 deletingFromMenu.current = fromMenu;
@@ -377,7 +350,7 @@ export function PasteItemsDialog({
         onConfirm={() => {
           if (deletingGroup) {
             const { id } = deletingGroup;
-            changeDraft((current) => dropGroup(current, id, "removeAll"));
+            changeDraft((current) => dropGroup(current, id, null));
           }
           setDeletingGroup(null);
         }}

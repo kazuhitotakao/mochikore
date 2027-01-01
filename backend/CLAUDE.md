@@ -45,7 +45,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 
 ## エラー
 
-- エラーは必ず `message` と `code` を返す。23種類のコードは `App\Enums\ApiErrorCode` にまとめ、`App\Exceptions\ApiException` で返す。
+- エラーは必ず `message` と `code` を返す。25種類のコードは `App\Enums\ApiErrorCode` にまとめ、`App\Exceptions\ApiException` で返す。
 - 標準の例外は `bootstrap/app.php` で変換する：入力エラー 422 `validation_error`、未ログイン 401 `unauthenticated`、回数制限 429 `too_many_requests` と `retry_after`、署名付きリンクの403 は 422 `link_invalid`、想定外 500 `server_error`（詳細は返さない）。
 - メール未認証の403は、標準の `verified` ではなく ApiException を投げる自作ミドルウェアで返す。
 
@@ -102,6 +102,10 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 
 - 読み取り1回を `ai_requests`（`AiRequest`）の1行に残し、その番号（id）を `reading_id` として使う。持つのは使った人・結果・回数・費用・登録したリストだけで、写真・読み取った文字・AIの答えは、表・ログ・例外のどこにも入れない（D-310）。回数に数えるか（`is_counted`）と費用（`cost_yen`）は分けて持つ（D-309）。利用者・リストを消しても行は残す（SET NULL）。
 - 使えるかは `PhotoReadingAccess::isAvailable()` で決め、API-04・07 の `can_use_ai` で返す（画面は true のときだけ入口を出す）。ほかの本人の応答（API-01・02・55）には入れない。読み取りの種類は環境変数 `AI_PHOTO_READER`（`config/photo_reading.php`）で、空なら使わない。`fake`（決まった見本を返す仮の読み取り）は `APP_ENV` が local・testing のときだけ使え、本番では設定しても使えない（D-305）。テストは `phpunit.xml` で空にしてあるので、使うテストだけ `config()` で入れる。
+- 読み取り（API-99、`POST /api/ai/list-photos`、V-50）が受け取るのは写真だけ（JPEG の data URL。中身2.5MB・長い辺2,000pxまで。確かめ方は、本人の写真（V-32）と `ReadsJpegDataUrl` で共有する）。`PhotoReadingService` が、使えるか・上限 → 1人1件ずつ（D-309）→ 読み取り → 結果（`status`）の順に進める。1人1件ずつは、本人の行をロックして「読み取り中」の行を探し、なければ足す。読み取りは長くかかるので、このトランザクションの外で待つ（ほかの操作を止めないため）。途中で止まって「読み取り中」のまま残った行は、60秒（`AiRequest::PROCESSING_SECONDS`）を過ぎたら数えない。リストを変えないので `NotifyListChange` は付けない。
+- 写真を渡すと候補が返る部品は `PhotoReader` 1つにし、外部のAIとのやりとりは、それを実装するクラスの中だけに書く（D-310）。今あるのは、写真を見ずに見本を返す `FakePhotoReader` だけ。どの結果を返すかは環境変数 `AI_FAKE_SCENE`（`FakePhotoScene`。空なら `ok`）で選び、回数にも費用にも数えない。使える人・1日の回数・月の費用の上限はまだ作っていない（D-309。断ったときの画面は、場面の `daily_limit`・`monthly_limit` で確かめる）。自動テストから外部のAIを呼ばない。
+- 部品の答えは信じず、`PhotoReadingNormalizer` が形・文字数・件数（20グループ・200件）・カテゴリーを条件に合わせてから返す（D-310）。同じ名前のグループは1つにまとめ、「未分類」という名前のグループの項目は、グループに入れない項目にする。同じ項目はまとめない（使うかは本人が選ぶ、D-307）。
+- 読み取る側の失敗（つながらない・時間切れ・答えの形が違う）は `PhotoReadingFailedException` だけを部品の外へ出し（理由も元の例外も持たせない）、422 `ai_read_failed` で返す。502〜504 で返すと、画面が「通信できない」とみなす（D-302）。写真・答えを受け取る引数には `#[SensitiveParameter]` を付け、例外の記録にも出さない（D-310）。
 - 1回の読み取りで登録できるのは1回だけ（D-308）。`PhotoReadingRegistrationService` が本人→読み取りの行の順にロックし（退会と同じ順）、登録したら `packing_list_id` と `registered_at` を入れる。登録済みかは `registered_at` で見る（リストが完全に消えると `packing_list_id` は空になる）。同じ番号の送り直しは、何も作らずに200で最初のリストを返し、そのリストを削除していたら404。ほかの人の番号も404（D-43）。
 - 送り直しかどうかは、追加の回数（D-97）を数える前にも確かめ、リスト100件・1時間1,000件に達していても最初のリストを返す。同時に届いて数えた後に分かったら、数えた分を戻す（`ItemAdditionLimiter::refund`）。読み取りの回数・費用の上限は、登録では見ない（D-309）。
 - 写真から作成（API-100、`POST /api/lists/with-items`、V-51）は、リスト・グループ・項目・メモを1トランザクションで作る。リスト本体の条件は `StorePackingListRequest`（API-06）を継ぎ、リストは `PackingListService::create`、項目は API-34・74 と同じ `PackingListItemService::insertWithGroups` で作る。メモを渡すのは API-100 だけ（API-74 はメモを受け取らない、V-34）。チェックは受け取らず、いつもチェックなしで作る。

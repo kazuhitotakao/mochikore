@@ -3,7 +3,7 @@
 namespace App\Enums;
 
 /**
- * 06_API一覧「エラーコード一覧」のうち、Laravel が返す23種類（D-54）。
+ * 06_API一覧「エラーコード一覧」のうち、Laravel が返す25種類（D-54）。
  * 画面は message ではなく code で理由を見分けるので、値を変えない。
  */
 enum ApiErrorCode: string
@@ -25,6 +25,10 @@ enum ApiErrorCode: string
     case CombinedViewLimitReached = 'combined_view_limit_reached';
     // D-200：公開リストは1人100件まで
     case PublicListLimitReached = 'public_list_limit_reached';
+    // D-309：許可されていない・止めている・今月の費用の上限に達した
+    case AiUnavailable = 'ai_unavailable';
+    // API-99：AIにつながらない・時間切れ・答えの形が違う。502〜504 で返すと、画面が「通信できない」とみなす（D-302）ので422にする
+    case AiReadFailed = 'ai_read_failed';
     case LinkInvalid = 'link_invalid';
     case Unauthenticated = 'unauthenticated';
     case EmailNotVerified = 'email_not_verified';
@@ -52,6 +56,8 @@ enum ApiErrorCode: string
             self::JoinedListLimitReached,
             self::CombinedViewLimitReached,
             self::PublicListLimitReached,
+            self::AiUnavailable,
+            self::AiReadFailed,
             self::LinkInvalid => 422,
             self::Unauthenticated => 401,
             self::EmailNotVerified,

@@ -110,16 +110,24 @@ export function SelectionList({
 }
 
 // 完了チェック（四角）と見分けられるよう、丸い印にする。選ぶと塗りつぶして ✓ を出す（色だけで示さない）。
-// SC-09 で選んだ持ち物（D-112）にも同じ印を使う
-export function SelectMark({ selected }: { selected: boolean }) {
+// SC-09 で選んだ持ち物（D-112）にも同じ印を使う。partial は、グループの中の一部だけを選んでいるときの「−」（SC-22-7）
+export function SelectMark({
+  selected,
+  partial = false,
+}: {
+  selected: boolean;
+  partial?: boolean;
+}) {
   return (
     <span
       aria-hidden="true"
       className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-xs ${
-        selected ? "border-brand bg-brand text-white" : "border-line-strong"
+        selected || partial
+          ? "border-brand bg-brand text-white"
+          : "border-line-strong"
       }`}
     >
-      {selected ? "✓" : ""}
+      {selected ? "✓" : partial ? "−" : ""}
     </span>
   );
 }

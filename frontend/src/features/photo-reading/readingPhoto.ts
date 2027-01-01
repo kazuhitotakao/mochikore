@@ -29,6 +29,9 @@ export type PhotoCrop = {
   frame: Frame;
 };
 
+/** 送った写真（枠の中だけを作り直した JPEG の data URL）と、その大きさ（px）。画面の中だけで持つ（D-306） */
+export type SentPhoto = Size & { src: string };
+
 /** 選んだ写真を読み込む。使えない写真は、画面に出す理由を持つ PhotoError で失敗する（V-50） */
 export async function loadReadingPhoto(file: File): Promise<PhotoCrop> {
   const photo = await loadPhotoFile(file, ({ width, height }) =>
@@ -64,13 +67,14 @@ export function drawWholePhoto(
   drawFrame(canvas, size, { photo, turns, frame });
 }
 
-/** 枠の中だけを、送る大きさの JPEG（data URL）に作り直す */
-export function exportReadingPhoto(crop: PhotoCrop): string {
+/** 枠の中だけを、送る大きさの JPEG に作り直す */
+export function exportReadingPhoto(crop: PhotoCrop): SentPhoto {
   const canvas = document.createElement("canvas");
-  if (!drawFrame(canvas, outputSize(crop.frame, READING_MAX_SIDE), crop)) {
+  const size = outputSize(crop.frame, READING_MAX_SIDE);
+  if (!drawFrame(canvas, size, crop)) {
     throw new PhotoError("写真を作れませんでした。もう一度お試しください。");
   }
-  return encodeJpeg(canvas, READING_MAX_BYTES);
+  return { ...size, src: encodeJpeg(canvas, READING_MAX_BYTES) };
 }
 
 // 枠の中を、size（px）の大きさで canvas に描く。端末のメモリが足りず描けないときは false

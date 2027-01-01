@@ -349,6 +349,26 @@ export type PasteItemsResult = {
   items: PackingListItem[];
 };
 
+// API-99 写真に書いてある項目1件。メモは数量・注意書きなど（D-305）
+export type PhotoReadingItem = { name: string; memo: string | null };
+
+// API-99 写真の読み取りの結果（F-53、D-305）。reading_id は登録（API-100）で1回だけ使える番号（D-308）
+export type PhotoReading = {
+  reading_id: number;
+  // no_items は文字は読めたが項目がない、unreadable は文字を読めない（SC-22-4 で分けて出す）
+  result: "ok" | "no_items" | "unreadable";
+  // 読めない所があった
+  has_unread: boolean;
+  // 200件・20グループを超えた分を除いた
+  truncated: boolean;
+  // リスト名とカテゴリーの案。決められなければ null で、本人が入れる
+  title: string | null;
+  category_id: number | null;
+  // グループに入れない項目
+  items: PhotoReadingItem[];
+  groups: { name: string; items: PhotoReadingItem[] }[];
+};
+
 // API-75 項目をグループにした結果（D-166）。項目は見出しに変わり、group は中が空
 export type ItemToGroupResult = {
   group: PackingListGroup;
@@ -467,7 +487,7 @@ export type CombinedViewIndex = {
   meta: { combined_view_sort: ListSort };
 };
 
-// 06_API一覧「エラーコード一覧」のうち Laravel が返す23種類と、Next.js の窓口だけが返す origin_not_allowed
+// 06_API一覧「エラーコード一覧」のうち Laravel が返す25種類と、Next.js の窓口だけが返す origin_not_allowed
 export type ApiErrorCode =
   | "validation_error"
   | "email_already_registered"
@@ -492,6 +512,8 @@ export type ApiErrorCode =
   | "too_many_requests"
   | "server_error"
   | "grouping_conflict"
+  | "ai_unavailable"
+  | "ai_read_failed"
   | "origin_not_allowed";
 
 export type ApiErrorBody = {
