@@ -621,6 +621,47 @@ class PackingListItemService
     }
 
     /**
+     * API-101 写真から読み取って選んだ項目を足す（F-53、D-307・D-308）。親リストをロックした後に呼ぶ。
+     * 新しい項目の足し方は貼り付け（API-74）、今ある項目（$itemIds）の戻し方は一括追加（API-34）と同じ。違いは次の2つだけ。
+     * ・「くり返し使うリスト」（D-286）がオフなら、見えている項目は変えない（uncheckForReuse の $usesShownItems）。
+     * ・同じ名前のグループが隠れていたら、再表示して足す。前からある項目は個別に隠したままにし、足した項目だけを見せる
+     *   （API-34・74 は再表示しないので、足した項目も隠れる。D-250）。
+     * どの項目を使い直し、どれを新しく足すかは画面が分けて送る。使えなかった項目の代わりに、新しい項目を足すことはしない。
+     *
+     * @param  list<array{name: string, is_checked: bool, memo?: string|null}>  $items
+     * @param  list<array{name: string, check_mode: GroupCheckMode, items: list<array{name: string, is_checked: bool, memo?: string|null}>}>  $groups
+     * @param  list<int>  $itemIds
+     * @param  list<string|null>  $seenCheckedAts  $itemIds と同じ順。送らなければ []
+     * @param  list<int>  $unhideItemIds
+     * @return array{grouping_revision: int, groups: Collection<int, PackingListGroup>, items: Collection<int, PackingListItem>, unchecked_items: Collection<int, PackingListItem>, reused_items: list<array{id: int, was_checked: bool, was_hidden: bool}>, reopened_groups: list<array{id: int, was_checked: bool, item_ids: list<int>}>, hidden_item_ids: list<int>}
+     */
+    public function addFromPhoto(User $user, PackingList $locked, array $items, array $groups, array $itemIds, array $seenCheckedAts, array $unhideItemIds): array
+    {
+        $reused = $this->uncheckForReuse($locked, $user, $itemIds, $seenCheckedAts, $unhideItemIds, $locked->isRecurring());
+
+        // 今ある項目を戻すために上で再表示したグループは、もう隠れていないので、ここでは選ばれない（戻した項目を隠し直さない）
+        $names = array_column($groups, 'name');
+        $reopened = $this->reopenGroups(
+            $locked,
+            $locked->groups()->where('is_hidden', true)->get()
+                ->filter(fn (PackingListGroup $group) => in_array($group->name, $names, true)),
+            [],
+        );
+        $result = $items !== [] || $groups !== []
+            ? $this->insertWithGroups($user, $locked, $items, $groups)
+            : ['grouping_revision' => $locked->grouping_revision, 'groups' => new Collection, 'items' => new Collection];
+
+        return [
+            ...$result,
+            // 戻さなかった項目も、グループの再表示で個別に隠れることがあるので、そのときは読み直す
+            'unchecked_items' => $reopened === [] ? $reused['items'] : $reused['items']->fresh(),
+            'reused_items' => $reused['reused'],
+            'reopened_groups' => [...$reused['reopened'], ...$reopened],
+            'hidden_item_ids' => $reused['hidden'],
+        ];
+    }
+
+    /**
      * D-270：「いつもの」で選んだ、このリストの持ち物を今日のリストへ戻す。新しい持ち物は作らず、チェックを外すだけなので、
      * 名前・メモ・グループ・並び順・付けた日時と人・チェックの履歴は残り、revision・親の更新日時も変えない（D-25）。
      * D-272（利用者が案から選んだ。D-271 を変更）：外した日時は覚えない。戻した後のチェックは、時間に関係なく新しい購入として
@@ -643,9 +684,11 @@ class PackingListItemService
      * @param  list<int>  $itemIds
      * @param  list<string|null>  $seenCheckedAts  $itemIds と同じ順。送らなければ []
      * @param  list<int>  $unhideItemIds
+     * @param  bool  $usesShownItems  D-307：false なら、$unhideItemIds にない見えている項目を変えない（写真から足す API-101 で、
+     *                                「くり返し使うリスト」がオフのとき）。チェック済みのまま返すだけで、エラーにはしない
      * @return array{items: Collection<int, PackingListItem>, reused: list<array{id: int, was_checked: bool, was_hidden: bool}>, reopened: list<array{id: int, was_checked: bool, item_ids: list<int>}>, hidden: list<int>}
      */
-    private function uncheckForReuse(PackingList $locked, User $user, array $itemIds, array $seenCheckedAts, array $unhideItemIds): array
+    private function uncheckForReuse(PackingList $locked, User $user, array $itemIds, array $seenCheckedAts, array $unhideItemIds, bool $usesShownItems = true): array
     {
         if ($itemIds === []) {
             return ['items' => new Collection, 'reused' => [], 'reopened' => [], 'hidden' => []];
@@ -677,6 +720,9 @@ class PackingListItemService
             $isHidden = $item->is_hidden || $hiddenGroups->has($item->group_id);
             // すでに今日のリストにある（ほかのメンバーが先に戻したなど）
             if (! $item->is_checked && ! $isHidden) {
+                continue;
+            }
+            if (! $usesShownItems && ! $isHidden && ! in_array($id, $unhideItemIds, true)) {
                 continue;
             }
             $wasBought = in_array($id, $boughtSince, true);
@@ -722,8 +768,8 @@ class PackingListItemService
      * 所属・順番・チェック・履歴・メモは変えない。もともと個別に隠していた項目はそのまま（item_ids に入れず、取り消しで見分ける）。
      * 削除したばかりの項目（一時削除）も隠しておく（「元に戻す」で、選んでいない項目が表示されないように）。
      *
-     * @param  Collection<int, PackingListGroup>  $groups  戻す項目が入っている、隠したグループ
-     * @param  list<int>  $reusedIds
+     * @param  Collection<int, PackingListGroup>  $groups  戻す項目が入っている、隠したグループ（D-307：写真の新しい項目を足す先のことも）
+     * @param  list<int>  $reusedIds  隠さずに出しておく項目。新しい項目を足すだけなら []
      * @return list<array{id: int, was_checked: bool, item_ids: list<int>}> グループごとの再表示する前の状態。item_ids は、個別には隠していなかった項目
      */
     private function reopenGroups(PackingList $locked, Collection $groups, array $reusedIds): array
@@ -776,11 +822,11 @@ class PackingListItemService
     }
 
     /**
-     * API-34・74・100 で共通の、グループと項目をまとめて入れる処理（D-161・D-172・D-308）。親リストをロックした後に呼ぶ
+     * API-34・74・100・101 で共通の、グループと項目をまとめて入れる処理（D-161・D-172・D-308）。親リストをロックした後に呼ぶ
      * （API-100 では、同じトランザクションで作ったばかりのリスト）。
      * 同じ名前（完全一致）のグループがあればその最後へ入れ、なければ名前付きグループの最後に送った順で作る。
      * 送る中に同じ名前が2つあれば1つのグループにまとめる（別のカテゴリーのよく使うグループなど。設定は先のもの）。
-     * メモ（memo）を渡すのは写真から作るとき（API-100）だけ。渡さなければメモなしで入れる（D-161・D-172）。
+     * メモ（memo）を渡すのは写真から足すとき（API-100・101）だけ。渡さなければメモなしで入れる（D-161・D-172）。
      *
      * @param  list<array{name: string, is_checked: bool, memo?: string|null}>  $items
      * @param  list<array{name: string, check_mode: GroupCheckMode, items: list<array{name: string, is_checked: bool, memo?: string|null}>}>  $groups

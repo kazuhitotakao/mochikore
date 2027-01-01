@@ -50,16 +50,8 @@ class PhotoReadingRegistrationService
             }
 
             $list = $this->lists->create($user, $attributes);
-            $this->items->insertWithGroups($user, $list, $this->newItems($items), array_map(fn (array $group) => [
-                'name' => $group['name'],
-                // D-248：リストのグループは normal だけで保存する（グループの種類は旧画面との互換用）
-                'check_mode' => GroupCheckMode::Normal,
-                'items' => $this->newItems($group['items']),
-            ], $groups));
-
-            $reading->packingList()->associate($list);
-            $reading->registered_at = now();
-            $reading->save();
+            $this->items->insertWithGroups($user, $list, $this->newItems($items), $this->newGroups($groups));
+            $this->markRegistered($reading, $list);
 
             // 項目を入れて進んだ版と更新日時を読み直す
             return $list->refresh();
@@ -71,6 +63,60 @@ class PhotoReadingRegistrationService
         }
 
         return $list;
+    }
+
+    /**
+     * API-101 読み取って選んだ項目を、今あるリストへ足す（V-52、D-307）。新しい項目（$items・$groups）を足す処理と、
+     * 今ある項目（$itemIds）を使う処理を1回で行い、途中で失敗したら何も変えない。
+     * 同じ読み取りがもう一度届いたら、何も変えずに null を返す（画面はリストを読み直す）。
+     *
+     * @param  list<array{name: string, memo?: string|null}>  $items
+     * @param  list<array{name: string, items: list<array{name: string, memo?: string|null}>}>  $groups
+     * @param  list<int>  $itemIds
+     * @param  list<string|null>  $seenCheckedAts  D-280：画面が見ていた、$itemIds の前回のチェックの日時（同じ順）。送らなければ []
+     * @param  list<int>  $unhideItemIds  D-285：$itemIds のうち、画面が隠した項目と見ていて、再表示して戻す項目
+     * @return array<string, mixed>|null PackingListItemService::addFromPhoto の結果
+     */
+    public function addToList(User $user, PackingList $list, int $readingId, array $items, array $groups, array $itemIds, array $seenCheckedAts, array $unhideItemIds): ?array
+    {
+        // createList と同じく、送り直しが1時間の件数の上限で断られないよう、数える前に確かめる
+        $reading = $user->aiRequests()->find($readingId) ?? abort(404);
+        if ($reading->registered_at !== null) {
+            return null;
+        }
+
+        // D-97：数えるのは新しい項目だけ。今ある項目を使う分は数えない
+        $count = $this->items->countItems($items, $groups);
+        $result = $this->additionLimiter->attempt($user->id, $count, fn () => DB::transaction(function () use ($user, $list, $readingId, $items, $groups, $itemIds, $seenCheckedAts, $unhideItemIds) {
+            // ほかの項目の操作と同じく、親リストを先にロックする。createList のように本人の行を先にロックすると、
+            // 本人がほかの端末で同時にチェックした（親リスト→チェックした人の外部キーの順）ときに、互いに待ち合う
+            $locked = PackingList::whereKey($list->id)->lockForUpdate()->firstOrFail();
+            $reading = $user->aiRequests()->whereKey($readingId)->lockForUpdate()->first() ?? abort(404);
+            // C-05：同時に2回届いたときの2回目は、ロックを待った後のここで登録済みになっている
+            if ($reading->registered_at !== null) {
+                return null;
+            }
+
+            $result = $this->items->addFromPhoto(
+                $user, $locked, $this->newItems($items), $this->newGroups($groups), $itemIds, $seenCheckedAts, $unhideItemIds,
+            );
+            $this->markRegistered($reading, $locked);
+
+            return $result;
+        }));
+
+        if ($result === null) {
+            $this->additionLimiter->refund($user->id, $count);
+        }
+
+        return $result;
+    }
+
+    private function markRegistered(AiRequest $reading, PackingList $list): void
+    {
+        $reading->packingList()->associate($list);
+        $reading->registered_at = now();
+        $reading->save();
     }
 
     /**
@@ -99,5 +145,19 @@ class PhotoReadingRegistrationService
             'memo' => $item['memo'] ?? null,
             'is_checked' => false,
         ], $items);
+    }
+
+    /**
+     * @param  list<array{name: string, items: list<array{name: string, memo?: string|null}>}>  $groups
+     * @return list<array{name: string, check_mode: GroupCheckMode, items: list<array{name: string, memo: string|null, is_checked: bool}>}>
+     */
+    private function newGroups(array $groups): array
+    {
+        return array_map(fn (array $group) => [
+            'name' => $group['name'],
+            // D-248：リストのグループは normal だけで保存する（グループの種類は旧画面との互換用）
+            'check_mode' => GroupCheckMode::Normal,
+            'items' => $this->newItems($group['items']),
+        ], $groups);
     }
 }

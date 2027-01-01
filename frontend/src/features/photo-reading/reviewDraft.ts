@@ -6,8 +6,15 @@ import {
   type PreviewGroup,
   type PreviewItem,
 } from "@/features/lists/previewDraft";
-import { sameItemKey } from "@/features/lists/sameItems";
 import type { PhotoReading, PhotoReadingItem } from "@/types/api";
+import {
+  isDuplicate,
+  isMarkChanged,
+  marksOf,
+  type Marks,
+  type ReviewPlan,
+  type TargetList,
+} from "./reviewMarks";
 
 // 写真の読み取りの確認画面（SC-22-5〜10）が持つ中身。並びの形と直し方は、まとめて追加のプレビュー（SC-07-26）と
 // 共有する（previewDraft）。登録するまでは、この画面の中だけの変更（D-306）
@@ -22,17 +29,18 @@ export type ReviewGroup = PreviewGroup<ReviewItem>;
 
 export type ReviewDraft = PreviewDraft<ReviewItem, ReviewGroup>;
 
-/** SC-22-8：写真の中の、同じ項目の2つ目からの行の番号と、同じ項目の数。ここにない行は重複ではない */
-export type Duplicates = ReadonlyMap<number, number>;
-
 /** まとめて選ぶボタン（SC-22-7）を押したときにすること */
 export type BulkAction = "select-all" | "select-unique" | "clear";
 
 const EMPTY_DRAFT: ReviewDraft = { groups: [], ungrouped: [] };
 
-/** 読み取った内容を確認画面の形にする。重複の行は外し、ほかは選んだ状態で始める（SC-22-8） */
+/**
+ * 読み取った内容を確認画面の形にする。重複の行は外し、ほかは選んだ状態で始める（SC-22-8）。
+ * list は追加する先のリスト。新しいリストを作るときは null
+ */
 export function draftFromReading(
   reading: Pick<PhotoReading, "items" | "groups">,
+  list: TargetList | null,
 ): ReviewDraft {
   let id = 0;
   const toItem = ({ name, memo }: PhotoReadingItem): ReviewItem => ({
@@ -49,7 +57,7 @@ export function draftFromReading(
     })),
     ungrouped: reading.items.map(toItem),
   };
-  return resetChanged(EMPTY_DRAFT, draft);
+  return resetChanged(EMPTY_DRAFT, draft, list);
 }
 
 /** 使っていない、次の番号。項目とグループで重ならないようにする */
@@ -86,42 +94,39 @@ export function itemFromGroup({ id, name }: ReviewGroup): ReviewItem {
   return { id, name, memo: null, selected: true };
 }
 
-/** 同じ項目の見分け方は、買い物などと同じ（グループ・名前・メモが同じ。全角と半角などは区別しない、D-284・D-307） */
-export function findDuplicates(draft: ReviewDraft): Duplicates {
-  const rows = new Map<string, number[]>();
-  const collect = (groupId: number | null, items: readonly ReviewItem[]) => {
-    for (const { id, name, memo } of items) {
-      const key = sameItemKey({ group_id: groupId, name, memo });
-      const same = rows.get(key);
-      if (same) same.push(id);
-      else rows.set(key, [id]);
-    }
-  };
-  for (const group of draft.groups) collect(group.id, group.items);
-  collect(null, draft.ungrouped);
-  return new Map(
-    [...rows.values()].flatMap((ids) =>
-      ids.slice(1).map((id): [number, number] => [id, ids.length]),
-    ),
-  );
-}
-
 /**
- * SC-22-8：項目を直した・足した・消した後に、重複かどうかが変わった行（新しい行も）を、始めの状態に戻す。
- * 重複になった行は外し、重複でなくなった行は選ぶ。同じ項目の数が変わっただけの行は、選んだかどうかを変えない。
+ * SC-22-8：項目を直した・足した・消した後に、印が変わった行（新しい行も）を、その印の始めの状態に戻す。
+ * 重複の行は外し、ほかは選ぶ。写真の中の同じ項目の数が変わっただけの行は、選んだかどうかを変えない。
  * 並べ替えとグループの移動では呼ばない（選んだかどうかを変えないため）
  */
 export function resetChanged(
   before: ReviewDraft,
   after: ReviewDraft,
+  list: TargetList | null,
+): ReviewDraft {
+  return resetRows(before, marksOf(before, list), after, marksOf(after, list));
+}
+
+/** SC-22-8：確かめている間に、ほかのメンバーの変更が届いた。印が変わった行を、その印の始めの状態に戻す */
+export function resetForList(
+  draft: ReviewDraft,
+  before: TargetList | null,
+  after: TargetList | null,
+): ReviewDraft {
+  return resetRows(draft, marksOf(draft, before), draft, marksOf(draft, after));
+}
+
+function resetRows(
+  before: ReviewDraft,
+  was: Marks,
+  after: ReviewDraft,
+  now: Marks,
 ): ReviewDraft {
   const known = new Set(allItems(before).map((item) => item.id));
-  const was = findDuplicates(before);
-  const now = findDuplicates(after);
   return mapItems(after, (item) =>
-    known.has(item.id) && was.has(item.id) === now.has(item.id)
+    known.has(item.id) && !isMarkChanged(was.get(item.id), now.get(item.id))
       ? item
-      : { ...item, selected: !now.has(item.id) },
+      : { ...item, selected: !isDuplicate(now, item.id) },
   );
 }
 
@@ -138,9 +143,9 @@ export function toggleItem(draft: ReviewDraft, itemId: number): ReviewDraft {
  */
 export function selectionOf(
   items: readonly ReviewItem[],
-  duplicates: Duplicates,
+  marks: Marks,
 ): "all" | "some" | "none" | null {
-  const unique = items.filter((item) => !duplicates.has(item.id));
+  const unique = items.filter((item) => !isDuplicate(marks, item.id));
   if (unique.length === 0) return null;
   if (unique.every((item) => item.selected)) return "all";
   return items.some((item) => item.selected) ? "some" : "none";
@@ -153,60 +158,65 @@ export function selectionOf(
 export function toggleGroup(
   draft: ReviewDraft,
   groupId: number,
-  duplicates: Duplicates,
+  marks: Marks,
 ): ReviewDraft {
   const group = draft.groups.find((candidate) => candidate.id === groupId);
   if (!group) return draft;
-  const clears = selectionOf(group.items, duplicates) === "all";
+  const clears = selectionOf(group.items, marks) === "all";
   const ids = new Set(group.items.map((item) => item.id));
   return mapItems(draft, (item) =>
-    ids.has(item.id) ? selectTogether(item, clears, duplicates) : item,
+    ids.has(item.id) ? selectTogether(item, clears, marks) : item,
   );
 }
 
 /** まとめて選ぶボタンの働き。押しても変わらないときは null（ボタンを出さない、SC-22-7） */
 export function bulkActionOf(
   draft: ReviewDraft,
-  duplicates: Duplicates,
+  marks: Marks,
 ): BulkAction | null {
   const items = allItems(draft);
   const allUnique = items.every(
-    (item) => item.selected || duplicates.has(item.id),
+    (item) => item.selected || isDuplicate(marks, item.id),
   );
   if (allUnique) return items.some((item) => item.selected) ? "clear" : null;
-  return duplicates.size > 0 ? "select-unique" : "select-all";
+  return items.some((item) => isDuplicate(marks, item.id))
+    ? "select-unique"
+    : "select-all";
 }
 
 export function applyBulkAction(
   draft: ReviewDraft,
   action: BulkAction,
-  duplicates: Duplicates,
+  marks: Marks,
 ): ReviewDraft {
   return mapItems(draft, (item) =>
-    selectTogether(item, action === "clear", duplicates),
+    selectTogether(item, action === "clear", marks),
   );
 }
 
 function selectTogether(
   item: ReviewItem,
   clears: boolean,
-  duplicates: Duplicates,
+  marks: Marks,
 ): ReviewItem {
   if (clears) return { ...item, selected: false };
-  return duplicates.has(item.id) ? item : { ...item, selected: true };
+  return isDuplicate(marks, item.id) ? item : { ...item, selected: true };
 }
 
 /**
- * 登録する中身（API-100）。選んだ項目だけを、選んだ順番に関係なく一覧の並びのとおりに送り、
- * 選んだ項目のないグループは作らない（SC-22-10、D-307）
+ * 登録する新しい項目（API-100・101）。選んだ項目だけを、選んだ順番に関係なく一覧の並びのとおりに送り、
+ * 選んだ項目のないグループは作らない（SC-22-10、D-307）。今ある項目を使う行（reuses）は、別に送るので入れない
  */
-export function toPayload(draft: ReviewDraft): {
+export function toPayload(
+  draft: ReviewDraft,
+  { reuses }: ReviewPlan,
+): {
   items: PhotoReadingItem[];
   groups: { name: string; items: PhotoReadingItem[] }[];
 } {
   const chosen = (items: readonly ReviewItem[]): PhotoReadingItem[] =>
     items
-      .filter((item) => item.selected)
+      .filter((item) => item.selected && !reuses.has(item.id))
       .map(({ name, memo }) => ({ name, memo }));
   return {
     items: chosen(draft.ungrouped),

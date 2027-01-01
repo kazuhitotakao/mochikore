@@ -8,14 +8,22 @@ const {
   addItem,
   applyBulkAction,
   bulkActionOf,
-  draftFromReading,
-  findDuplicates,
-  resetChanged,
+  draftFromReading: fromReading,
+  resetChanged: resetWith,
   selectionOf,
   toPayload,
   toggleGroup,
   toggleItem,
 } = await import("../src/features/photo-reading/reviewDraft.ts");
+const { marksOf, planOf } =
+  await import("../src/features/photo-reading/reviewMarks.ts");
+// ここでは新しいリストを作るとき（比べるリストがない）だけを確かめる。今あるリストへの追加は reviewMarks.test.mjs
+const draftFromReading = (reading) => fromReading(reading, null);
+const resetChanged = (before, after) => resetWith(before, after, null);
+const marks = (target) => marksOf(target, null);
+const copies = (target) =>
+  [...marks(target)].map(([id, { count }]) => [id, count]);
+const payload = (target) => toPayload(target, planOf(target, null));
 
 const item = (name, memo = null) => ({ name, memo });
 // 番号は、グループ・中の項目・グループに入れない項目の順：
@@ -48,14 +56,11 @@ test("写真の中の同じ項目は、2つ目からを重複と見て外して�
     allItems(draft).map((candidate) => candidate.id),
     [2, 3, 4, 5, 6, 7],
   );
-  assert.deepEqual(
-    [...findDuplicates(draft)],
-    [
-      [3, 3],
-      [4, 3],
-      [7, 2],
-    ],
-  );
+  assert.deepEqual(copies(draft), [
+    [3, 3],
+    [4, 3],
+    [7, 2],
+  ]);
   assert.deepEqual(selectedIds(draft), [2, 5, 6]);
 });
 
@@ -70,18 +75,15 @@ test("同じ項目かは、グループ・名前・メモで見分ける。全�
       item("らっぷ"),
     ],
   });
-  assert.deepEqual(
-    [...findDuplicates(mixed)],
-    [
-      [6, 3],
-      [7, 3],
-    ],
-  );
+  assert.deepEqual(copies(mixed), [
+    [6, 3],
+    [7, 3],
+  ]);
 });
 
 test("直して重複でなくなった行は選び、重複になった行は外す（SC-22-8）", () => {
   const renamed = edit(draft, 7, { name: "のり（韓国）" });
-  assert.deepEqual([...findDuplicates(renamed).keys()], [3, 4]);
+  assert.deepEqual([...marks(renamed).keys()], [3, 4]);
   assert.deepEqual(selectedIds(renamed), [2, 5, 6, 7]);
   // 元の名前に戻すと、また外れる
   assert.deepEqual(selectedIds(edit(renamed, 7, { name: "のり" })), [2, 5, 6]);
@@ -91,8 +93,8 @@ test("直して重複でなくなった行は選び、重複になった行は�
 
 test("1つ目を消すと、次の行が重複でなくなって選ばれる", () => {
   const removed = resetChanged(draft, removeItem(draft, 2));
-  assert.equal(findDuplicates(removed).has(3), false);
-  assert.equal(findDuplicates(removed).get(4), 2);
+  assert.equal(marks(removed).has(3), false);
+  assert.equal(marks(removed).get(4).count, 2);
   assert.deepEqual(selectedIds(removed), [3, 5, 6]);
 });
 
@@ -102,12 +104,12 @@ test("重複かどうかが変わらない行は、選んだかどうかを変�
   assert.deepEqual(selectedIds(chosen), [2, 4, 6]);
   // 3 が別の名前になると、4 の「写真にnつあります」の数だけが変わる
   const renamed = edit(chosen, 3, { name: "ブラシ" });
-  assert.equal(findDuplicates(renamed).get(4), 2);
+  assert.equal(marks(renamed).get(4).count, 2);
   assert.deepEqual(selectedIds(renamed), [2, 3, 4, 6]);
 });
 
 test("グループの丸は、重複でない行をまとめて選ぶ・外す（D-307）", () => {
-  const duplicates = findDuplicates(draft);
+  const duplicates = marks(draft);
   const cleared = toggleGroup(draft, 1, duplicates);
   assert.deepEqual(selectedIds(cleared), [5, 6]);
   // 自分で選んだ重複だけのときは「一部」。もう一度押すと重複でない行を選び、自分で選んだ重複は外さない
@@ -122,7 +124,7 @@ test("グループの丸は、重複でない行をまとめて選ぶ・外す�
 });
 
 test("まとめて選ぶボタンは、重複があれば「重複以外を選択」（SC-22-7）", () => {
-  const duplicates = findDuplicates(draft);
+  const duplicates = marks(draft);
   assert.equal(bulkActionOf(draft, duplicates), "clear");
   const cleared = applyBulkAction(toggleItem(draft, 3), "clear", duplicates);
   assert.deepEqual(selectedIds(cleared), []);
@@ -170,11 +172,11 @@ test("番号は、グループの番号とも重ねない", () => {
 });
 
 test("送るのは選んだ項目だけ。一覧の並びのとおりに送り、選んだ項目のないグループは作らない（SC-22-10）", () => {
-  assert.deepEqual(toPayload(draft), {
+  assert.deepEqual(payload(draft), {
     items: [item("食パン", "6枚"), item("のり")],
     groups: [{ name: "掃除", items: [item("スポンジ")] }],
   });
-  const duplicates = findDuplicates(draft);
+  const duplicates = marks(draft);
   const cleared = applyBulkAction(draft, "clear", duplicates);
   // 選ぶ順番を変えても、送る並びは同じ（D-307）
   const forward = [5, 6, 7].reduce(toggleItem, cleared);
@@ -183,10 +185,10 @@ test("送るのは選んだ項目だけ。一覧の並びのとおりに送り�
     items: [item("食パン", "6枚"), item("のり"), item("のり")],
     groups: [],
   };
-  assert.deepEqual(toPayload(forward), expected);
-  assert.deepEqual(toPayload(backward), expected);
+  assert.deepEqual(payload(forward), expected);
+  assert.deepEqual(payload(backward), expected);
   // 動かした後は、動かした後の並びとグループで送る
-  assert.deepEqual(toPayload(moveItem(draft, 5, 1, 0)), {
+  assert.deepEqual(payload(moveItem(draft, 5, 1, 0)), {
     items: [item("のり")],
     groups: [
       { name: "掃除", items: [item("食パン", "6枚"), item("スポンジ")] },

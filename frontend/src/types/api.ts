@@ -302,32 +302,33 @@ export type GroupingSaveResult = GroupingState & {
   group_key_map: Record<string, number>;
 };
 
-// API-34 一括追加の結果。追加した持ち物は選んだ順
+// API-34 一括追加と、API-101 写真から読み取った項目の追加の結果。追加した持ち物は選んだ順（API-101 は確認画面の並びの順）
 export type BulkAddResult = {
   grouping_revision: number;
-  // D-172：よく使うグループから新しく作ったグループだけ。同じ名前の今あるグループに足したときは入らない
+  // D-172：この通信で新しく作ったグループだけ。同じ名前の今あるグループに足したときは入らない
   groups: PackingListGroup[];
   items: PackingListItem[];
-  // D-270：「いつもの」で戻す持ち物として送った item_ids のすべて（表示順）。送らなければ []。
+  // D-270・D-307：「いつもの」・写真の確認画面で戻す持ち物として送った item_ids のすべて（表示順）。送らなければ []。
   // チェックを外して戻した持ち物は is_checked が false。D-280：見た後に買われていて戻さなかった持ち物は true のまま
   unchecked_items: PackingListItem[];
   // D-285：この通信で実際に戻した持ち物と、戻す前の状態。「元に戻す」は、この状態へ戻す。
   // 画面より先に Laravel が新しくなるとは限らないので、届かないときも落とさない（戻した項目なしとして扱う）
   reused_items?: ReusedItem[];
-  // D-293：この通信で再表示したグループと、再表示する前の状態。中の、選んでいない項目は個別に隠れている
+  // D-293：この通信で再表示したグループと、再表示する前の状態。中の、選んでいない項目は個別に隠れている。
+  // D-307：API-101 では、新しい項目を足す先のグループが隠れていたときも入る（戻した項目がなくても入る）
   reopened_groups?: ReopenedGroup[];
   // D-285・D-293：項目かグループが隠れていて、戻さなかった項目（ほかのメンバーが隠した直後など）
   hidden_item_ids?: number[];
 };
 
-// API-34 で戻した持ち物の、戻す前の状態（D-285）
+// API-34・101 で戻した持ち物の、戻す前の状態（D-285）
 export type ReusedItem = {
   id: number;
   was_checked: boolean;
   was_hidden: boolean;
 };
 
-// API-34 で再表示したグループの、再表示する前の状態（D-293）。was_checked は空のグループに付けたチェック（D-106）、
+// API-34・101 で再表示したグループの、再表示する前の状態（D-293）。was_checked は空のグループに付けたチェック（D-106）、
 // item_ids は個別には隠していなかった項目。取り消すとき（API-11 の reopened_group）に、このまま送る
 export type ReopenedGroup = {
   id: number;
@@ -352,7 +353,7 @@ export type PasteItemsResult = {
 // API-99 写真に書いてある項目1件。メモは数量・注意書きなど（D-305）
 export type PhotoReadingItem = { name: string; memo: string | null };
 
-// API-99 写真の読み取りの結果（F-53、D-305）。reading_id は登録（API-100）で1回だけ使える番号（D-308）
+// API-99 写真の読み取りの結果（F-53、D-305）。reading_id は登録（API-100・101）で1回だけ使える番号（D-308）
 export type PhotoReading = {
   reading_id: number;
   // no_items は文字は読めたが項目がない、unreadable は文字を読めない（SC-22-4 で分けて出す）

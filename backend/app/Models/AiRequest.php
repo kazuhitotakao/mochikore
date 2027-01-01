@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * 写真の読み取り（F-53）1回分の記録。番号（id）を reading_id として画面へ返し、登録（API-100）で1回だけ受け取る（D-308）。
+ * 写真の読み取り（F-53）1回分の記録。番号（id）を reading_id として画面へ返し、登録（API-100・101）で1回だけ受け取る（D-308）。
  * 使った人・回数・費用・登録したリストだけを持ち、写真と読み取った文字は、この表にもログにも残さない（D-310）。
  */
 #[Fillable(['feature', 'status', 'provider', 'cost_yen'])]

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AddItemsFromPhotoController;
 use App\Http\Controllers\AvatarController;
 use App\Http\Controllers\BulkAddItemsController;
 use App\Http\Controllers\BulkCheckItemsController;
@@ -168,6 +169,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/lists/{list}/items/bulk', BulkAddItemsController::class)->middleware(NotifyListChange::class);
         // API-74・D-161：貼り付けた文から、グループと項目をまとめて追加する
         Route::post('/lists/{list}/items/paste', PasteItemsController::class)->middleware(NotifyListChange::class);
+        // API-101・D-307：写真から読み取って選んだ項目を、今あるリストへ足す
+        Route::post('/lists/{list}/items/from-photo', AddItemsFromPhotoController::class)->middleware(NotifyListChange::class);
         Route::post('/lists/{list}/items/bulk-delete', BulkDeleteItemsController::class)->middleware(NotifyListChange::class);
         // API-51・52・D-118：選んだ持ち物を自分の別のリストへコピー・移動する
         Route::post('/lists/{list}/items/copy', [TransferItemsController::class, 'copy'])->middleware(NotifyListChange::class);

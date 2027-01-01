@@ -10,6 +10,7 @@ import {
   type Ref,
 } from "react";
 import { flushSync } from "react-dom";
+import { useRouter } from "next/navigation";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DialogCloseButton } from "@/components/DialogCloseButton";
@@ -21,10 +22,15 @@ import { useAuthErrorRedirect } from "@/features/auth/useAuthErrorRedirect";
 import { useFieldErrors } from "@/features/auth/useFieldErrors";
 import { firstErrors, trimLikeLaravel } from "@/features/auth/validation";
 import { useKeyboardFit } from "@/features/combined-views/useKeyboardFit";
-import { itemAdditionLimitMessage } from "@/features/lists/itemErrors";
+import {
+  isNotFound,
+  itemAdditionLimitMessage,
+} from "@/features/lists/itemErrors";
 import { groupKey } from "@/features/lists/PreviewList";
 import { allItems, dropGroup } from "@/features/lists/previewDraft";
 import { groupDeleteMessage } from "@/features/lists/SwipeDeleteRow";
+import { waitForItemSaves } from "@/features/lists/itemSaveQueue";
+import { flushUnsentChecks } from "@/features/lists/unsentChecks";
 import { useRowEscape } from "@/features/lists/useRowEscape";
 import {
   TITLE_MAX_LENGTH,
@@ -33,22 +39,32 @@ import {
 } from "@/features/lists/validation";
 import { clientApi } from "@/lib/api/client";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
-import type { Category, PackingList, PhotoReading } from "@/types/api";
+import type {
+  BulkAddResult,
+  Category,
+  PackingList,
+  PhotoReading,
+} from "@/types/api";
 import { PhotoViewDialog } from "./PhotoViewDialog";
 import type { SentPhoto } from "./readingPhoto";
 import {
   applyBulkAction,
   bulkActionOf,
   draftFromReading,
-  findDuplicates,
   resetChanged,
+  resetForList,
   toPayload,
   type BulkAction,
-  type Duplicates,
   type ReviewDraft,
   type ReviewGroup,
 } from "./reviewDraft";
 import { ReviewList, type AddingTo } from "./ReviewList";
+import {
+  planOf,
+  reuseBody,
+  type ReviewPlan,
+  type TargetList,
+} from "./reviewMarks";
 import { SentPhotoImage } from "./SentPhotoImage";
 
 // 画面の上からの並び。C-04 で最初のエラーへカーソルを移すのに使う。
@@ -61,6 +77,20 @@ const BULK_LABELS: Record<BulkAction, string> = {
   "select-unique": "重複以外を選択",
   clear: "選択を解除",
 };
+
+/** 登録する先。新しいリスト（SC-06 から、API-100）か、今あるリスト（SC-08 から、API-101） */
+export type RegisterTarget =
+  | { kind: "new"; input: NewListInput }
+  | {
+      kind: "existing";
+      // 確かめている間にほかのメンバーの変更が届いたら、新しいリストに替えて渡す（SC-22-8）。
+      // 描くたびに印を付け直さないよう、変わっていない間は同じものを渡す
+      list: TargetList;
+      // 登録できた。返事が届かずに送り直して、もう登録されていたときは、どの並びも空（D-308）
+      onAdded: (result: BulkAddResult) => void;
+      // 登録しようとしたら、画面のリストが古かった（使う項目が消えていた）。呼ぶ側が読み直す
+      onOutOfDate: () => void;
+    };
 
 /** SC-06 で先に入れた内容。リスト名とカテゴリーはこの画面の最初の値に、ほかはそのまま登録に使う（SC-22-6） */
 export type NewListInput = {
@@ -83,16 +113,18 @@ type Props = {
   ref: Ref<ReviewHandle>;
   photo: SentPhoto;
   reading: PhotoReading;
-  list: NewListInput;
+  target: RegisterTarget;
   // 確かめた後（項目がなければ確かめずに）、開く前の画面へ戻る
   onClose: () => void;
   // 確かめた後、読み取る所の選択（SC-22-2）へ戻る
   onCropAgain: () => void;
   onCreated: (list: PackingList) => void;
+  onAdded: (result: BulkAddResult) => void;
 };
 
 /**
- * SC-22-5〜12 確認画面（F-53、D-306）。読み取った項目を写真と見比べて直し、選んだものだけを、新しいリストとして1回で作る（API-100）。
+ * SC-22-5〜12 確認画面（F-53、D-306）。読み取った項目を写真と見比べて直し、選んだものだけを1回で登録する。
+ * 新しいリストとして作る（API-100）か、今あるリストへ足す（API-101）。違いは、上の欄・リストにある項目の印・送る所だけ。
  * 登録するまではこの画面の中だけの変更で、読み取った内容は useState だけに持つ（localStorage・Cache Storage・URL に入れない）。
  * 読み取った内容をなくさないよう、「×」・Esc・ブラウザの戻るでは破棄を確かめ、外枠では閉じない
  */
@@ -100,32 +132,38 @@ export function ReviewDialog({
   ref,
   photo,
   reading,
-  list,
+  target,
   onClose,
   onCropAgain,
   onCreated,
+  onAdded,
 }: Props) {
+  const router = useRouter();
   const redirectIfAuthError = useAuthErrorRedirect();
+  const newList = target.kind === "new" ? target.input : null;
+  const latestList = target.kind === "existing" ? target.list : null;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [title, setTitle] = useState(() =>
-    trimLikeLaravel(list.title) === "" ? (reading.title ?? "") : list.title,
+    newList && trimLikeLaravel(newList.title) !== ""
+      ? newList.title
+      : (reading.title ?? ""),
   );
   const [categoryId, setCategoryId] = useState(
-    list.categoryId ?? reading.category_id,
+    newList?.categoryId ?? reading.category_id,
   );
+  // 行の印を付けるのに使っている、追加する先のリスト。新しいリストを作るときは null
+  const [list, setList] = useState(latestList);
   const [draft, setDraft] = useState<ReviewDraft>(() =>
-    draftFromReading(reading),
+    draftFromReading(reading, list),
   );
   // 「…」を開いている行・名前を直している行（PreviewList の itemKey・groupKey）と、項目を足す欄を開いている所
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [addingTo, setAddingTo] = useState<AddingTo | null>(null);
-  // 行を動かしている間は、始めたときの重複の印のままにする（途中で印が出入りすると、行の高さが変わって下の行がずれる）
-  const [frozenDuplicates, setFrozenDuplicates] = useState<Duplicates | null>(
-    null,
-  );
+  // 行を動かしている間は、始めたときの印のままにする（途中で印が出入りすると、行の高さが変わって下の行がずれる）
+  const [frozenPlan, setFrozenPlan] = useState<ReviewPlan | null>(null);
   const [viewingPhoto, setViewingPhoto] = useState(false);
   // 破棄を確かめている操作（閉じる・切り抜き直す）
   const [discarding, setDiscarding] = useState<"close" | "crop" | null>(null);
@@ -148,12 +186,18 @@ export function ReviewDialog({
     openModal(dialogRef.current);
   }, []);
 
+  // SC-22-8：ほかのメンバーの変更が届いたら、印を付け直す。行を動かしている間と登録を送っている間は、終わるまで待つ
+  if (latestList !== list && frozenPlan === null && !sending) {
+    setList(latestList);
+    setDraft(resetForList(draft, list, latestList));
+  }
+
   // 1つも読み取れずに「自分で入力する」で開いたときは、見比べる項目がないので出さない
   const hasUnread = reading.result === "ok" && reading.has_unread;
-  const duplicates = frozenDuplicates ?? findDuplicates(draft);
+  const plan = frozenPlan ?? planOf(draft, list);
   const items = allItems(draft);
   const selectedCount = items.filter((item) => item.selected).length;
-  const bulkAction = bulkActionOf(draft, duplicates);
+  const bulkAction = bulkActionOf(draft, plan.marks);
 
   function changeDraft(update: (current: ReviewDraft) => ReviewDraft) {
     setError(null);
@@ -214,6 +258,11 @@ export function ReviewDialog({
       invalid.focus();
       return;
     }
+    if (target.kind === "new") await createList(target.input);
+    else await addToList(target);
+  }
+
+  async function createList(input: NewListInput) {
     // C-04：送信前に全項目を確かめる。最終的な判定は Laravel が行う
     const errors = {
       title: validateTitle(title),
@@ -235,12 +284,12 @@ export function ReviewDialog({
           reading_id: reading.reading_id,
           title,
           category_id: categoryId,
-          description: list.description,
+          description: input.description,
           // D-286：スイッチを押したときだけ送る（送らなければ、カテゴリーの初期設定に従うリストになる）
-          ...(list.recurringChoice === null
+          ...(input.recurringChoice === null
             ? {}
-            : { is_recurring: list.recurringChoice }),
-          ...toPayload(draft),
+            : { is_recurring: input.recurringChoice }),
+          ...toPayload(draft, plan),
         },
       });
       // 移動が終わるまで送信中のままにして、二重に送らない
@@ -254,7 +303,55 @@ export function ReviewDialog({
           ? firstErrors(failure.errors, FIELDS)
           : {};
       if (fieldErrors.hasAny(serverErrors)) fieldErrors.show(serverErrors);
-      else setError(createErrorMessage(failure));
+      else setError(registerErrorMessage(failure));
+    }
+  }
+
+  async function addToList({
+    list: { id: listId },
+    onOutOfDate,
+  }: Extract<RegisterTarget, { kind: "existing" }>) {
+    setSending(true);
+    try {
+      // D-146・D-302：付けたばかりのチェックを送り終えてから使う（後から届いて付け直さないように。「選んで追加」と同じ）
+      if (plan.reuses.size > 0) {
+        flushUnsentChecks(listId);
+        await waitForItemSaves(listId);
+      }
+      const added = toPayload(draft, plan);
+      const reused = reuseBody(plan);
+      // 付けたばかりのチェックが保存できず、画面でも外れた項目だけを選んでいた。印が付け直されるのを見てもらう
+      if (
+        added.items.length === 0 &&
+        added.groups.length === 0 &&
+        reused.item_ids.length === 0
+      ) {
+        setSending(false);
+        return;
+      }
+      const result = await clientApi<BulkAddResult>(
+        `/lists/${listId}/items/from-photo`,
+        {
+          method: "POST",
+          body: {
+            reading_id: reading.reading_id,
+            ...added,
+            ...(reused.item_ids.length > 0 && reused),
+          },
+        },
+      );
+      onAdded(result);
+    } catch (failure) {
+      if (redirectIfAuthError(failure)) return;
+      setSending(false);
+      // リストが消えた・メンバーから外された。読み直すと「ページが見つかりません」になる（D-43）
+      if (isNotFound(failure)) {
+        router.refresh();
+        return;
+      }
+      setError(registerErrorMessage(failure));
+      // 使う項目が先に消されていた。読み直した内容で印が付け直される
+      if (failure instanceof ApiError && failure.errors.item_ids) onOutOfDate();
     }
   }
 
@@ -337,69 +434,81 @@ export function ReviewDialog({
                 </div>
               )}
 
-              <div>
-                <label
-                  htmlFor={`${FIELD_PREFIX}title`}
-                  className="mb-1 block font-bold"
-                >
-                  リスト名
-                </label>
-                <LimitedInput
-                  maxChars={TITLE_MAX_LENGTH}
-                  id={`${FIELD_PREFIX}title`}
-                  type="text"
-                  value={title}
-                  disabled={sending}
-                  autoComplete="off"
-                  enterKeyHint="done"
-                  aria-required
-                  aria-describedby={`${FIELD_PREFIX}title-error`}
-                  aria-invalid={Boolean(fieldErrors.errors.title)}
-                  onChange={(event) => {
-                    setTitle(event.target.value);
-                    fieldErrors.clear("title");
-                  }}
-                  onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-                    // 日本語の変換を確定する Enter では、キーボードを下げない（Safari は変換の後に届くので 229 でも見分ける）
-                    if (
-                      event.key !== "Enter" ||
-                      event.nativeEvent.isComposing ||
-                      event.nativeEvent.keyCode === 229
-                    )
-                      return;
-                    event.currentTarget.blur();
-                  }}
-                  className="field w-full"
-                />
-                <FieldError
-                  id={`${FIELD_PREFIX}title-error`}
-                  message={fieldErrors.errors.title}
-                />
-              </div>
+              {list && (
+                <p className="flex items-baseline gap-4">
+                  <span className="shrink-0 text-muted">追加先</span>
+                  <span className="min-w-0 font-bold wrap-break-word">
+                    {list.title}
+                  </span>
+                </p>
+              )}
+              {newList && (
+                <>
+                  <div>
+                    <label
+                      htmlFor={`${FIELD_PREFIX}title`}
+                      className="mb-1 block font-bold"
+                    >
+                      リスト名
+                    </label>
+                    <LimitedInput
+                      maxChars={TITLE_MAX_LENGTH}
+                      id={`${FIELD_PREFIX}title`}
+                      type="text"
+                      value={title}
+                      disabled={sending}
+                      autoComplete="off"
+                      enterKeyHint="done"
+                      aria-required
+                      aria-describedby={`${FIELD_PREFIX}title-error`}
+                      aria-invalid={Boolean(fieldErrors.errors.title)}
+                      onChange={(event) => {
+                        setTitle(event.target.value);
+                        fieldErrors.clear("title");
+                      }}
+                      onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+                        // 日本語の変換を確定する Enter では、キーボードを下げない（Safari は変換の後に届くので 229 でも見分ける）
+                        if (
+                          event.key !== "Enter" ||
+                          event.nativeEvent.isComposing ||
+                          event.nativeEvent.keyCode === 229
+                        )
+                          return;
+                        event.currentTarget.blur();
+                      }}
+                      className="field w-full"
+                    />
+                    <FieldError
+                      id={`${FIELD_PREFIX}title-error`}
+                      message={fieldErrors.errors.title}
+                    />
+                  </div>
 
-              <div className="mt-4">
-                <CategoryPicker
-                  id={`${FIELD_PREFIX}category_id`}
-                  label="カテゴリー"
-                  options={list.categories.map(({ id, name }) => ({
-                    value: id,
-                    label: name,
-                  }))}
-                  value={categoryId}
-                  placeholder="選んでください"
-                  disabled={sending}
-                  describedBy={`${FIELD_PREFIX}category_id-error`}
-                  invalid={Boolean(fieldErrors.errors.category_id)}
-                  onChange={(id) => {
-                    setCategoryId(id);
-                    fieldErrors.clear("category_id");
-                  }}
-                />
-                <FieldError
-                  id={`${FIELD_PREFIX}category_id-error`}
-                  message={fieldErrors.errors.category_id}
-                />
-              </div>
+                  <div className="mt-4">
+                    <CategoryPicker
+                      id={`${FIELD_PREFIX}category_id`}
+                      label="カテゴリー"
+                      options={newList.categories.map(({ id, name }) => ({
+                        value: id,
+                        label: name,
+                      }))}
+                      value={categoryId}
+                      placeholder="選んでください"
+                      disabled={sending}
+                      describedBy={`${FIELD_PREFIX}category_id-error`}
+                      invalid={Boolean(fieldErrors.errors.category_id)}
+                      onChange={(id) => {
+                        setCategoryId(id);
+                        fieldErrors.clear("category_id");
+                      }}
+                    />
+                    <FieldError
+                      id={`${FIELD_PREFIX}category_id-error`}
+                      message={fieldErrors.errors.category_id}
+                    />
+                  </div>
+                </>
+              )}
 
               {/* まとめて選ぶボタンがあってもなくても、下の一覧の位置を変えない */}
               <div className="mt-5 mb-2 flex min-h-8 items-center justify-between gap-3">
@@ -410,7 +519,7 @@ export function ReviewDialog({
                     disabled={sending}
                     onClick={() =>
                       changeDraft((current) =>
-                        applyBulkAction(current, bulkAction, duplicates),
+                        applyBulkAction(current, bulkAction, plan.marks),
                       )
                     }
                     className="tap-target btn-outline btn-sm"
@@ -422,10 +531,11 @@ export function ReviewDialog({
               <div ref={listRef}>
                 <ReviewList
                   draft={draft}
-                  duplicates={duplicates}
+                  list={list}
+                  plan={plan}
                   onEdit={(update) =>
                     changeDraft((current) =>
-                      resetChanged(current, update(current)),
+                      resetChanged(current, update(current), list),
                     )
                   }
                   onSelect={changeDraft}
@@ -439,7 +549,7 @@ export function ReviewDialog({
                   onEditingKeyChange={setEditingKey}
                   onDraggingChange={(dragging) => {
                     onDraggingChange(dragging);
-                    setFrozenDuplicates(dragging ? duplicates : null);
+                    setFrozenPlan(dragging ? plan : null);
                   }}
                   onError={setError}
                   onDeleteGroup={(group, fromMenu) =>
@@ -466,7 +576,13 @@ export function ReviewDialog({
                 disabled={sending || selectedCount === 0}
                 className="btn-primary"
               >
-                {sending ? "作成中…" : "リストを作成"}
+                {newList
+                  ? sending
+                    ? "作成中…"
+                    : "リストを作成"
+                  : sending
+                    ? "追加中…"
+                    : "追加"}
               </button>
             </div>
           </div>
@@ -514,7 +630,7 @@ export function ReviewDialog({
           if (deletingGroup) {
             const { id } = deletingGroup.group;
             changeDraft((current) =>
-              resetChanged(current, dropGroup(current, id, null)),
+              resetChanged(current, dropGroup(current, id, null), list),
             );
           }
           setDeletingGroup(null);
@@ -530,7 +646,7 @@ export function ReviewDialog({
 }
 
 // SC-22-12：登録できなかった理由。写真・直した内容は残し、自動では送り直さない
-function createErrorMessage(failure: unknown): string {
+function registerErrorMessage(failure: unknown): string {
   if (!(failure instanceof ApiError)) return NETWORK_ERROR_MESSAGE;
   switch (failure.code) {
     case "list_limit_reached":

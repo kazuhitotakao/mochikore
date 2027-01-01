@@ -6,6 +6,7 @@ import { Icon } from "@/components/Icon";
 import { RowMenu } from "@/components/RowMenu";
 import { trimLikeLaravel } from "@/features/auth/validation";
 import { validateGroupName } from "@/features/grouping/validation";
+import { HiddenMark } from "@/features/lists/HiddenMark";
 import { FIRST_LINE } from "@/features/lists/ItemRow";
 import {
   allItems,
@@ -30,10 +31,15 @@ import {
   selectionOf,
   toggleGroup,
   toggleItem,
-  type Duplicates,
   type ReviewGroup,
   type ReviewItem,
 } from "./reviewDraft";
+import {
+  groupNoteOf,
+  noteOf,
+  type ReviewPlan,
+  type TargetList,
+} from "./reviewMarks";
 
 // V-51：一度に登録できる項目の数は、まとめて追加と同じ
 const TOO_MANY_ITEMS_MESSAGE = `一度に追加できるのは${MAX_PASTED_ITEMS}件までです。`;
@@ -52,7 +58,7 @@ const ROW =
   "flex min-h-12 gap-2 py-0.5 xsmall:min-h-10 large:min-h-14 xlarge:min-h-16";
 const NAME_TEXT = "wrap-break-word xsmall:text-sm large:text-lg xlarge:text-xl";
 const NOTE_TEXT =
-  "text-sm wrap-break-word text-muted xsmall:text-xs large:text-base xlarge:text-lg";
+  "text-sm wrap-break-word xsmall:text-xs large:text-base xlarge:text-lg";
 const NOTED_TOP = "pt-2.5 xsmall:pt-2 large:pt-3 xlarge:pt-4";
 const NOTED_BOTTOM = "pb-2.5 xsmall:pb-1.5 large:pb-3 xlarge:pb-4";
 
@@ -74,8 +80,11 @@ type Props = Pick<
   | "onError"
   | "onDeleteGroup"
 > & {
-  duplicates: Duplicates;
-  // 項目・グループを直す・足す・消す（重複の印が変わった行は、呼ぶ側が始めの状態に戻す、SC-22-8）
+  // 追加する先のリスト。新しいリストを作るときは null
+  list: TargetList | null;
+  // 行の印と、今ある項目を使う行（SC-22-8、D-307）
+  plan: ReviewPlan;
+  // 項目・グループを直す・足す・消す（印が変わった行は、呼ぶ側が始めの状態に戻す、SC-22-8）
   onEdit: ListProps["onChange"];
   // 選ぶ・外すだけ
   onSelect: ListProps["onChange"];
@@ -85,11 +94,12 @@ type Props = Pick<
 
 /**
  * SC-22-7〜9：読み取った項目の一覧。並べ替え・スワイプ・「…」は、まとめて追加のプレビュー（SC-07-26）と同じ部品
- * （PreviewList）を使い、ここは選ぶ丸・名前とメモ・重複の印・手入力だけを持つ
+ * （PreviewList）を使い、ここは選ぶ丸・名前とメモ・同じ項目の印・手入力だけを持つ
  */
 export function ReviewList({
   draft,
-  duplicates,
+  list,
+  plan,
   onEdit,
   onSelect,
   addingTo,
@@ -97,7 +107,7 @@ export function ReviewList({
   disabled,
   editingKey,
   onEditingKeyChange,
-  ...list
+  ...rest
 }: Props) {
   // メモを押して直し始めたか（そのときは、メモの欄にカーソルを置く）
   const [startsInMemo, setStartsInMemo] = useState(false);
@@ -139,10 +149,9 @@ export function ReviewList({
 
   function renderItem(item: ReviewItem, row: PreviewRow) {
     const key = `item-${item.id}`;
-    const count = duplicates.get(item.id);
-    const mark = count === undefined ? null : `写真に${count}つあります`;
-    const markId = `photo-item-mark-${item.id}`;
-    const noted = item.memo !== null || mark !== null;
+    const note = noteOf(item, plan);
+    const noteId = `photo-item-note-${item.id}`;
+    const noted = item.memo !== null || note !== null;
     const startEditing = (inMemo: boolean) => {
       setStartsInMemo(inMemo);
       row.startEditing();
@@ -157,7 +166,7 @@ export function ReviewList({
             data-no-drag
             aria-pressed={item.selected}
             aria-label={`${item.name}を選ぶ`}
-            aria-describedby={mark === null ? undefined : markId}
+            aria-describedby={note === null ? undefined : noteId}
             disabled={disabled}
             onClick={() => onSelect((current) => toggleItem(current, item.id))}
             className="check-tap flex shrink-0 rounded-full xsmall:after:h-10"
@@ -189,6 +198,7 @@ export function ReviewList({
               className={`block w-full cursor-grab text-left ${NAME_TEXT} ${noted ? NOTED_TOP : ""} ${item.selected ? "" : "text-muted"}`}
             >
               {item.name}
+              {note?.hidden && <HiddenMark />}
               <span className="sr-only">（名前を変更）</span>
             </button>
             {item.memo !== null && (
@@ -196,15 +206,18 @@ export function ReviewList({
                 type="button"
                 disabled={disabled}
                 onClick={() => startEditing(true)}
-                className={`block w-full cursor-grab text-left whitespace-pre-wrap ${NOTE_TEXT} ${mark === null ? NOTED_BOTTOM : ""}`}
+                className={`block w-full cursor-grab text-left whitespace-pre-wrap text-muted ${NOTE_TEXT} ${note === null ? NOTED_BOTTOM : ""}`}
               >
                 <span className="sr-only">メモ：</span>
                 {item.memo}
               </button>
             )}
-            {mark !== null && (
-              <p id={markId} className={`${NOTE_TEXT} ${NOTED_BOTTOM}`}>
-                {mark}
+            {note !== null && (
+              <p
+                id={noteId}
+                className={`${NOTE_TEXT} ${note.outcome ? "text-brand" : "text-muted"} ${NOTED_BOTTOM}`}
+              >
+                {note.text}
               </p>
             )}
           </div>
@@ -219,7 +232,8 @@ export function ReviewList({
 
   function renderGroup(group: ReviewGroup, row: PreviewRow) {
     const key = `group-${group.id}`;
-    const state = selectionOf(group.items, duplicates);
+    const state = selectionOf(group.items, plan.marks);
+    const note = groupNoteOf(group.name, list);
     return (
       <>
         {state === null ? (
@@ -233,7 +247,7 @@ export function ReviewList({
             aria-label={`「${group.name}」の項目をまとめて選ぶ`}
             disabled={disabled}
             onClick={() =>
-              onSelect((current) => toggleGroup(current, group.id, duplicates))
+              onSelect((current) => toggleGroup(current, group.id, plan.marks))
             }
             className="check-tap flex shrink-0 rounded-full"
           >
@@ -275,6 +289,15 @@ export function ReviewList({
               <span className="sr-only">（名前を変更）</span>
             </button>
           )}
+          {note.length > 0 && (
+            <span className={`-mt-1 pb-1 text-muted ${NOTE_TEXT}`}>
+              {note.map((phrase) => (
+                <span key={phrase} className="inline-block">
+                  {phrase}
+                </span>
+              ))}
+            </span>
+          )}
         </span>
         <button
           type="button"
@@ -306,7 +329,9 @@ export function ReviewList({
         >
           {item.name}
           {item.memo !== null && (
-            <span className={`block whitespace-pre-wrap ${NOTE_TEXT}`}>
+            <span
+              className={`block whitespace-pre-wrap text-muted ${NOTE_TEXT}`}
+            >
               {item.memo}
             </span>
           )}
@@ -353,7 +378,7 @@ export function ReviewList({
   return (
     <div ref={listRef}>
       <PreviewList<ReviewItem, ReviewGroup>
-        {...list}
+        {...rest}
         draft={draft}
         onChange={onEdit}
         disabled={disabled}
