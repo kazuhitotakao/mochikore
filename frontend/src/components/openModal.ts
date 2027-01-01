@@ -15,6 +15,12 @@ function isOpen({ dialog }: Opened): boolean {
   return dialog.open && dialog.isConnected;
 }
 
+// Esc で閉じるのは、いちばん上（最後に開いた）のダイアログだけ
+function topOpened(): Opened | undefined {
+  opened = opened.filter(isOpen);
+  return opened[opened.length - 1];
+}
+
 // 今から開くダイアログの、開いた元。指・マウスで押したもの、キーボードで開いたときはカーソルのある所
 function openerNow(): HTMLElement | null {
   if (pressed?.isConnected) return pressed;
@@ -38,9 +44,7 @@ function returnFocusIfClosed(entry: Opened) {
  * 「…」の項目から開いたダイアログは、開いた元の項目がもうないので、今までどおり「…」を開き直す側（reopenMenu）に任せる
  */
 function onEscape() {
-  opened = opened.filter(isOpen);
-  // Esc で閉じるのは、いちばん上（最後に開いた）のダイアログだけ
-  const top = opened[opened.length - 1];
+  const top = topOpened();
   if (!top) return;
   // 閉じるかどうかは画面の側が決める（この後の cancel で閉じる）ので、その処理が終わってから確かめる。
   // 閉じた後にカーソルを置く処理（確認を閉じる・「…」を開き直す）が次の描画になる場合に備えて、もう一度確かめる
@@ -48,6 +52,22 @@ function onEscape() {
     returnFocusIfClosed(top);
     requestAnimationFrame(() => returnFocusIfClosed(top));
   }, 0);
+}
+
+/**
+ * Esc はブラウザに任せず、いちばん上のダイアログへ cancel として自分で届ける。閉じるかは、今までどおり各画面の onCancel が決める。
+ * Chrome は、閉じるのを続けて止めると（「…」のメニューだけを閉じた・送信中）、次の Esc では止めさせずに閉じる。
+ * 画面は開いたつもりのままなので、もう開き直せず、送信の失敗の理由も見えなくなる（SC-07-26・SC-08 など）
+ */
+function sendEscape(event: KeyboardEvent) {
+  // 中の欄や一覧が受けた Esc（カテゴリーの一覧など）は届けない。日本語の変換中は、ブラウザに任せる
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (event.isComposing || event.keyCode === 229) return;
+  const top = topOpened();
+  if (!top) return;
+  event.preventDefault();
+  const cancel = new Event("cancel", { cancelable: true });
+  if (top.dialog.dispatchEvent(cancel)) top.dialog.close();
 }
 
 let watching = false;
@@ -76,6 +96,8 @@ export function watchInput() {
     },
     true,
   );
+  // 並べ替え（dnd-kit）・メニュー・入力欄が Esc を受けた後に届くよう、最後に受ける
+  window.addEventListener("keydown", sendEscape);
 }
 // ダイアログを開く前の押す操作から覚えられるよう、読み込んだときに始める
 if (typeof window !== "undefined") watchInput();
