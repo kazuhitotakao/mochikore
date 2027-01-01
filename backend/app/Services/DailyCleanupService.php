@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AiRequest;
 use App\Models\PackingList;
 use App\Models\PackingListItem;
 use App\Models\PersonalAccessToken;
@@ -14,7 +15,7 @@ class DailyCleanupService
     public function __construct(private CollaborationService $collaboration, private TagService $tags) {}
 
     /**
-     * @return array{users: int, lists: int, members: int, items: int, tokens: int, tags: int}
+     * @return array{users: int, lists: int, members: int, items: int, tokens: int, tags: int, photo_readings: int}
      */
     public function run(): array
     {
@@ -32,6 +33,8 @@ class DailyCleanupService
             'tokens' => $this->deleteExpiredTokens($now),
             // D-82：だれも使わなくなった利用者のタグ。公開リストを消した後に数えるので、最後に回す
             'tags' => $this->tags->deleteUnused(),
+            // D-309：写真の読み取りの利用の記録。月末でも13か月に足りない行を消さないよう、月の日数を越えて繰り上げない
+            'photo_readings' => AiRequest::where('created_at', '<=', $now->copy()->subMonthsNoOverflow(AiRequest::RETENTION_MONTHS))->delete(),
         ];
     }
 

@@ -42,6 +42,25 @@ abstract class ListApiTestCase extends TestCase
     }
 
     /**
+     * D-309：写真の読み取りを使える人にする（環境変数 AI_ALLOWED_USER_IDS に番号を書いたのと同じ）。渡した人だけになる。
+     */
+    protected function allowPhotoReading(User ...$users): void
+    {
+        config(['photo_reading.allowed_user_ids' => array_map(fn (User $user) => $user->id, $users)]);
+    }
+
+    /**
+     * 写真の読み取りを使える利用者を1人作る。
+     */
+    protected function photoReadingUser(): User
+    {
+        $user = User::factory()->create();
+        $this->allowPhotoReading($user);
+
+        return $user;
+    }
+
+    /**
      * D-130・D-223・D-266：checked_by・edited_by の応答の形（表示名と色の番号）を、渡した順に返す。
      * 色の番号は同じリストの人たちの中で決まるので、そのリストの所有者とメンバーをまとめて渡す。
      * 番号の決まりそのものは MemberColorTest で確かめる。

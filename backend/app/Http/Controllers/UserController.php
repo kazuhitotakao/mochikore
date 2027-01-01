@@ -17,7 +17,9 @@ class UserController extends Controller
      */
     public function show(Request $request, PhotoReadingAccess $photoReading): UserResource
     {
-        return new UserResource($request->user()->loadExists('publicLists'), $photoReading->isAvailable());
+        $user = $request->user()->loadExists('publicLists');
+
+        return new UserResource($user, $photoReading->isAvailableTo($user));
     }
 
     /**

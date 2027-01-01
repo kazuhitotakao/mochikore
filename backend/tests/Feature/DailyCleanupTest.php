@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
+use App\Models\AiRequest;
 use App\Models\ListReport;
 use App\Models\PackingList;
 use App\Models\PackingListGroup;
@@ -52,7 +53,7 @@ class DailyCleanupTest extends TestCase
         $verified = User::factory()->create(['created_at' => now()->subYear()]);
 
         $this->artisan('maintenance:cleanup')
-            ->expectsOutput('未認証アカウント2件、削除したリスト0件、抜けたメンバー0件、削除済みの持ち物0件、期限切れのログイン情報0件、使われなくなったタグ0件を削除しました。')
+            ->expectsOutput('未認証アカウント2件、削除したリスト0件、抜けたメンバー0件、削除済みの持ち物0件、期限切れのログイン情報0件、使われなくなったタグ0件、写真の読み取りの記録0件を削除しました。')
             ->assertSuccessful();
 
         $this->assertModelMissing($expired);
@@ -112,6 +113,31 @@ class DailyCleanupTest extends TestCase
         $this->assertDatabaseHas('password_reset_tokens', ['email' => $user->email]);
     }
 
+    public function test_13か月たった写真の読み取りの記録だけを削除する(): void
+    {
+        // D-309：3月31日の13か月前は、日数を越えて3月に繰り上げず、2月の末日にする
+        $this->travelTo('2028-03-31 00:00:00');
+        $user = User::factory()->create();
+        $list = PackingList::factory()->for($user)->create();
+        $reading = fn (string $createdAt, array $attributes = []) => AiRequest::factory()->for($user)->create(['created_at' => $createdAt, ...$attributes]);
+        $expired = $reading('2027-02-28 00:00:00', ['is_counted' => true, 'cost_yen' => 1.5]);
+        $registered = $reading('2026-12-01 00:00:00', ['packing_list_id' => $list->id, 'registered_at' => '2026-12-01 00:00:10']);
+        $leftUser = AiRequest::factory()->create(['user_id' => null, 'created_at' => '2027-01-01 00:00:00']);
+        $recent = $reading('2027-02-28 00:00:01');
+
+        $this->artisan('maintenance:cleanup')
+            ->expectsOutput('未認証アカウント0件、削除したリスト0件、抜けたメンバー0件、削除済みの持ち物0件、期限切れのログイン情報0件、使われなくなったタグ0件、写真の読み取りの記録3件を削除しました。')
+            ->assertSuccessful();
+
+        foreach ([$expired, $registered, $leftUser] as $deleted) {
+            $this->assertModelMissing($deleted);
+        }
+        $this->assertModelExists($recent);
+        // 消すのは利用の記録だけ。使った人・登録したリストは残る
+        $this->assertModelExists($user);
+        $this->assertModelExists($list);
+    }
+
     public function test_削除から7日経過した持ち物だけを完全削除しリストの日時や構造を変えない(): void
     {
         $list = PackingList::factory()->create(['updated_at' => now()->subDays(2), 'grouping_revision' => 7]);
@@ -122,7 +148,7 @@ class DailyCleanupTest extends TestCase
         $recent = PackingListItem::factory()->for($list)->create(['deleted_at' => now()->subDays(7)->addSecond()]);
         $updatedAt = $list->updated_at;
 
-        $this->assertSame(['users' => 0, 'lists' => 0, 'members' => 0, 'items' => 2, 'tokens' => 0, 'tags' => 0], app(DailyCleanupService::class)->run());
+        $this->assertSame(['users' => 0, 'lists' => 0, 'members' => 0, 'items' => 2, 'tokens' => 0, 'tags' => 0, 'photo_readings' => 0], app(DailyCleanupService::class)->run());
 
         $this->assertDatabaseMissing('packing_list_items', ['id' => $expired->id]);
         $this->assertDatabaseMissing('packing_list_items', ['id' => $older->id]);
@@ -180,7 +206,7 @@ class DailyCleanupTest extends TestCase
 
         $this->assertSame(103, app(DailyCleanupService::class)->run()['users']);
         $this->assertDatabaseCount('users', 0);
-        $this->assertSame(['users' => 0, 'lists' => 0, 'members' => 0, 'items' => 0, 'tokens' => 0, 'tags' => 0], app(DailyCleanupService::class)->run());
+        $this->assertSame(['users' => 0, 'lists' => 0, 'members' => 0, 'items' => 0, 'tokens' => 0, 'tags' => 0, 'photo_readings' => 0], app(DailyCleanupService::class)->run());
     }
 
     public function test_削除後の古い本人情報でログイン情報を作り直せない(): void
