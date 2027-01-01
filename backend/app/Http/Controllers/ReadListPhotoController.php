@@ -13,6 +13,6 @@ class ReadListPhotoController extends Controller
      */
     public function __invoke(ReadListPhotoRequest $request, PhotoReadingService $service): JsonResponse
     {
-        return response()->json(['data' => $service->read($request->user(), $request->photo())]);
+        return response()->json(['data' => $service->read($request->user(), $request->photo(), $request->mode())]);
     }
 }

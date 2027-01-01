@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ApiErrorCode;
 use App\Enums\FakePhotoScene;
+use App\Enums\PhotoReadingMode;
 use App\Exceptions\ApiException;
 use App\Models\AiRequest;
 use App\Models\User;
@@ -46,11 +47,12 @@ class PhotoReadingAccess
     /**
      * 今日の回数・今月の費用の上限。日と月は日本時間（アプリの時刻）で区切る。
      * 同時に送られても超えないよう、本人の行をロックした中で呼び、同じトランザクションで今回の行を足す。
+     * 「くわしく読む」も同じ1回と数える。費用は高いので、ふだんの読み取りより先に月の額に届く（D-311）。
      */
-    public function ensureWithinLimits(User $user, PhotoReader $reader): void
+    public function ensureWithinLimits(User $user, PhotoReader $reader, PhotoReadingMode $mode): void
     {
         if (! $reader->isCounted()) {
-            $this->ensureSceneIsWithinLimits();
+            $this->ensureSceneIsWithinLimits($mode);
 
             return;
         }
@@ -70,13 +72,13 @@ class PhotoReadingAccess
             // 実際の費用が分からない回（読み取り中も）は、見込みの額で数える
             ->sum(DB::raw('COALESCE(cost_yen, estimated_cost_yen)'));
         // 表と同じ小数4桁にそろえ、ちょうど上限の額を小数の誤差で断らない
-        if (round($spentThisMonth + $reader->estimatedCostYen(), 4) > config('photo_reading.monthly_limit_yen')) {
-            throw $this->monthlyLimitReached();
+        if (round($spentThisMonth + $reader->estimatedCostYen($mode), 4) > config('photo_reading.monthly_limit_yen')) {
+            throw $this->monthlyLimitReached($mode);
         }
     }
 
     /**
-     * 外部のAIはまだ選んでいないので、仮の読み取りのほかは使えないものとして扱う（D-305）。
+     * 外部のAIへはまだつないでいないので、仮の読み取りのほかは使えないものとして扱う（D-305）。
      */
     private function hasReader(): bool
     {
@@ -87,11 +89,11 @@ class PhotoReadingAccess
     /**
      * 仮の読み取りは数えないので上限に達しない。断ったときの画面は、場面（FakePhotoScene）を選んで確かめる。
      */
-    private function ensureSceneIsWithinLimits(): void
+    private function ensureSceneIsWithinLimits(PhotoReadingMode $mode): void
     {
         match (FakePhotoScene::current()) {
             FakePhotoScene::DailyLimit => throw $this->dailyLimitReached(),
-            FakePhotoScene::MonthlyLimit => throw $this->monthlyLimitReached(),
+            FakePhotoScene::MonthlyLimit => throw $this->monthlyLimitReached($mode),
             default => null,
         };
     }
@@ -105,11 +107,12 @@ class PhotoReadingAccess
         );
     }
 
-    private function monthlyLimitReached(): ApiException
+    private function monthlyLimitReached(PhotoReadingMode $mode): ApiException
     {
-        return new ApiException(
-            ApiErrorCode::AiUnavailable,
-            '今月の読み取りは上限に達しました。来月またお試しください。',
-        );
+        return new ApiException(ApiErrorCode::AiUnavailable, match ($mode) {
+            PhotoReadingMode::Normal => '今月の読み取りは上限に達しました。来月またお試しください。',
+            // D-311：ふだんの読み取りは、まだ使えることがある
+            PhotoReadingMode::Detailed => '今月の「くわしく読む」は上限に達しました。来月またお試しください。',
+        });
     }
 }

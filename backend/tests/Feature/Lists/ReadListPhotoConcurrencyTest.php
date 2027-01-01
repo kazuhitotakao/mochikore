@@ -3,6 +3,7 @@
 namespace Tests\Feature\Lists;
 
 use App\Enums\AiRequestStatus;
+use App\Enums\PhotoReadingMode;
 use App\Exceptions\ApiException;
 use App\Models\AiRequest;
 use App\Models\User;
@@ -125,12 +126,12 @@ class ReadListPhotoConcurrencyTest extends TestCase
                     return $this->isCounted;
                 }
 
-                public function estimatedCostYen(): float
+                public function estimatedCostYen(PhotoReadingMode $mode): float
                 {
                     return $this->isCounted ? 60 : 0;
                 }
 
-                public function read(#[SensitiveParameter] string $jpeg, Closure $recordUsage): array
+                public function read(#[SensitiveParameter] string $jpeg, PhotoReadingMode $mode, Closure $recordUsage): array
                 {
                     usleep($this->readingMicroseconds);
 

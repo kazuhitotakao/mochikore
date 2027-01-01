@@ -3,6 +3,7 @@
 namespace Tests\Feature\Lists;
 
 use App\Enums\AiRequestStatus;
+use App\Enums\PhotoReadingMode;
 use App\Exceptions\PhotoReadingFailedException;
 use App\Models\AiRequest;
 use App\Models\PackingListItem;
@@ -178,6 +179,45 @@ class PhotoReadingLimitTest extends ListApiTestCase
         $this->read()->assertUnprocessable()->assertJsonPath('message', self::MONTHLY_MESSAGE);
     }
 
+    public function test_くわしく読む回は、使ったモデルとその見込みの額を記録し、同じ1回と数える(): void
+    {
+        $this->bindCountedReader(function (Closure $recordUsage): array {
+            $recordUsage(1800, 250, 2.17);
+
+            return self::answer();
+        });
+        config(['photo_reading.daily_limit_per_user' => 2]);
+
+        $this->read(isDetailed: true)->assertOk();
+        $this->assertRecorded(['model' => 'test-detailed-model', 'status' => 'succeeded', 'is_counted' => true, 'estimated_cost_yen' => 5, 'cost_yen' => 2.17]);
+
+        $this->read()->assertOk();
+        $this->assertSame(['test-detailed-model', 'test-model'], AiRequest::orderBy('id')->pluck('model')->all());
+        // ふだんの読み取りと合わせて2回。どちらの読み方も止まる
+        $this->read(isDetailed: true)->assertTooManyRequests()->assertJsonPath('message', self::DAILY_MESSAGE);
+        $this->read()->assertTooManyRequests()->assertJsonPath('message', self::DAILY_MESSAGE);
+    }
+
+    public function test_月の残りがくわしく読む1回分に足りなければ、くわしく読む分だけを断る(): void
+    {
+        $this->bindCountedReader(function (Closure $recordUsage): array {
+            $recordUsage(1800, 250, 0.1);
+
+            return self::answer();
+        });
+        $this->record(1, ['cost_yen' => 95]);
+
+        // ちょうど100円になるまでは、くわしく読める
+        $this->read(isDetailed: true)->assertOk();
+
+        $count = AiRequest::count();
+        $this->read(isDetailed: true)->assertUnprocessable()
+            ->assertExactJson(['message' => '今月の「くわしく読む」は上限に達しました。来月またお試しください。', 'code' => 'ai_unavailable']);
+        $this->assertSame($count, AiRequest::count());
+
+        $this->read()->assertOk();
+    }
+
     public function test_仮の読み取りは、上限に達していても止めず、数えない(): void
     {
         $this->record(20, ['cost_yen' => 10]);
@@ -217,15 +257,15 @@ class PhotoReadingLimitTest extends ListApiTestCase
         $this->assertSame(['水筒', 'タオル', '帽子'], PackingListItem::where('packing_list_id', $listId)->orderBy('id')->pluck('name')->all());
     }
 
-    private function read(): TestResponse
+    private function read(bool $isDetailed = false): TestResponse
     {
         $jpeg = (string) file_get_contents(__DIR__.'/../../Fixtures/avatars/square-256.jpg');
 
-        return $this->postJson(self::URL, ['photo' => 'data:image/jpeg;base64,'.base64_encode($jpeg)]);
+        return $this->postJson(self::URL, ['photo' => 'data:image/jpeg;base64,'.base64_encode($jpeg), ...($isDetailed ? ['is_detailed' => true] : [])]);
     }
 
     /**
-     * 本物のAIと同じく、回数と費用に数える読み取り。1回の見込みは0.5円。
+     * 本物のAIと同じく、回数と費用に数える読み取り。1回の見込みは0.5円で、「くわしく読む」（D-311）は別のモデルで5円。
      *
      * @param  Closure(Closure): array<string, mixed>  $answer  使用量を記録する処理を受け取り、答えを返す
      */
@@ -240,9 +280,9 @@ class PhotoReadingLimitTest extends ListApiTestCase
                 return 'test';
             }
 
-            public function model(): string
+            public function model(PhotoReadingMode $mode): string
             {
-                return 'test-model';
+                return $mode === PhotoReadingMode::Detailed ? 'test-detailed-model' : 'test-model';
             }
 
             public function isCounted(): bool
@@ -250,12 +290,12 @@ class PhotoReadingLimitTest extends ListApiTestCase
                 return true;
             }
 
-            public function estimatedCostYen(): float
+            public function estimatedCostYen(PhotoReadingMode $mode): float
             {
-                return 0.5;
+                return $mode === PhotoReadingMode::Detailed ? 5 : 0.5;
             }
 
-            public function read(#[SensitiveParameter] string $jpeg, Closure $recordUsage): array
+            public function read(#[SensitiveParameter] string $jpeg, PhotoReadingMode $mode, Closure $recordUsage): array
             {
                 return ($this->answer)($recordUsage);
             }

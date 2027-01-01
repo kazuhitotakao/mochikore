@@ -9,6 +9,7 @@ const {
   applyBulkAction,
   bulkActionOf,
   draftFromReading: fromReading,
+  isSameDraft,
   resetChanged: resetWith,
   selectionOf,
   toPayload,
@@ -194,4 +195,36 @@ test("送るのは選んだ項目だけ。一覧の並びのとおりに送り�
       { name: "掃除", items: [item("食パン", "6枚"), item("スポンジ")] },
     ],
   });
+});
+
+test("「くわしく読む」で消える変更があるか：名前・メモ・並び・選んだかどうか・足した・消したで変わり、元に戻せば同じ", () => {
+  const reading = {
+    items: [item("食パン", "6枚"), item("のり")],
+    groups: [{ name: "掃除", items: [item("スポンジ")] }],
+  };
+  const original = draftFromReading(reading);
+  assert.ok(isSameDraft(original, draftFromReading(reading)));
+
+  const [sponge, bread, nori] = allItems(original);
+  const edit = (id, changes) =>
+    mapItems(original, (each) =>
+      each.id === id ? { ...each, ...changes } : each,
+    );
+  for (const changed of [
+    edit(bread.id, { name: "パン" }),
+    edit(bread.id, { memo: null }),
+    toggleItem(original, nori.id),
+    addItem(original, null, item("牛乳")),
+    removeItem(original, sponge.id),
+    { ...original, ungrouped: [nori, bread] },
+    {
+      ...original,
+      groups: original.groups.map((group) => ({ ...group, name: "台所" })),
+    },
+  ])
+    assert.ok(!isSameDraft(original, changed));
+
+  assert.ok(
+    isSameDraft(original, toggleItem(toggleItem(original, nori.id), nori.id)),
+  );
 });
