@@ -1,0 +1,45 @@
+# 公開先（Railway）の Web サーバーの設定。組み立てのとき、Railpack の標準の設定の代わりに使われる。
+# 標準のままだとログが DEBUG で、通信のたびに、Next.js の合言葉・利用者のIP・署名付きリンクの署名が残る（D-41）。
+# ログのほかは標準と同じ（Railpack 0.44.0 の core/providers/php/Caddyfile）。標準が変わったら、そろえ直す。
+{
+	admin off
+	persist_config off
+	auto_https off
+
+	{$CADDY_GLOBAL_OPTIONS}
+
+	log {
+		output stderr
+		level INFO
+		# INFO でも、Caddy の中で起きた500番台のエラーには、通信のヘッダーとURLが付く。
+		# ヘッダーは残さず、URLの長い文字（限定公開・招待のリンクと署名。32文字以上）は伏せる。
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri regexp "[A-Za-z0-9]{32,}" "REDACTED"
+			}
+		}
+	}
+
+	frankenphp {
+		{$FRANKENPHP_CONFIG}
+	}
+}
+
+{$CADDY_EXTRA_CONFIG}
+
+:{$PORT:80} {
+	root * /app/public
+
+	encode zstd br gzip
+
+	file_server {
+		hide .git
+		hide .env*
+	}
+
+	{$CADDY_SERVER_EXTRA_DIRECTIVES}
+
+	php_server
+}
