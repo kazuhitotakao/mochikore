@@ -136,11 +136,11 @@ export function PhotoCropDialog({
             選び直す
           </button>
         </div>
-        {/* D-310：AIの会社を変えるときは、先にこの文とプライバシーポリシー（SC-16）を直す */}
-        <p className="text-sm text-muted">
+        {/* D-310：外部のAIへ送ることは毎回出す。AIの会社の名前は、プライバシーポリシー（SC-16）だけに書く */}
+        <p className="text-sm text-pretty whitespace-pre-line text-muted">
           {isFakeAi
             ? "開発用の見本を出します。写真は外部へ送りません。"
-            : "枠の中を外部のAI（Anthropic社）へ送って読み取ります。もちこれには残りません。名前や連絡先は枠から外してください。"}
+            : "枠の中だけを外部のAIに送って読み取ります。\n写真はもちこれに残りません。\n名前や連絡先は、枠の外にしてください。"}
         </p>
         {error && (
           <p role="alert" className="text-sm text-danger">

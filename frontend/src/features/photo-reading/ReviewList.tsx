@@ -20,7 +20,6 @@ import {
   type PreviewRow,
 } from "@/features/lists/PreviewList";
 import { RenameField } from "@/features/lists/RenameField";
-import { SelectMark } from "@/features/lists/SelectionList";
 import { MAX_PASTED_ITEMS } from "@/features/lists/pasteText";
 import type { PhotoReadingItem } from "@/types/api";
 import { ItemFields } from "./ItemFields";
@@ -171,7 +170,7 @@ export function ReviewList({
             onClick={() => onSelect((current) => toggleItem(current, item.id))}
             className="check-tap flex shrink-0 rounded-full xsmall:after:h-10"
           >
-            <SelectMark selected={item.selected} />
+            <IncludeMark selected={item.selected} />
           </button>
         </span>
         {row.editing ? (
@@ -251,7 +250,10 @@ export function ReviewList({
             }
             className="check-tap flex shrink-0 rounded-full"
           >
-            <SelectMark selected={state === "all"} partial={state === "some"} />
+            <IncludeMark
+              selected={state === "all"}
+              partial={state === "some"}
+            />
           </button>
         )}
         <span className="flex min-w-0 flex-1 flex-col py-1">
@@ -323,7 +325,7 @@ export function ReviewList({
   function renderDragged(item: ReviewItem) {
     return (
       <div className={`${ROW} items-center pl-1.5`}>
-        <SelectMark selected={item.selected} />
+        <IncludeMark selected={item.selected} />
         <span
           className={`min-w-0 flex-1 ${NAME_TEXT} ${item.selected ? "" : "text-muted"}`}
         >
@@ -349,7 +351,7 @@ export function ReviewList({
         className={`${ROW} items-start ${groupId === null ? "" : "pl-7"}`}
       >
         <span className={FIRST_LINE}>
-          <SelectMark selected />
+          <IncludeMark selected />
         </span>
         <ItemFields
           repeats
@@ -414,5 +416,30 @@ export function ReviewList({
         }
       />
     </div>
+  );
+}
+
+// D-312：追加する項目の印。最初から選んだ行が並ぶので、ほかの画面の「✓」の丸（SelectMark）だと、もう済んだ項目に
+// 見える。選んだ行は丸の中の点、グループの一部だけは「−」、外した行は空の丸にする（色だけで示さない）
+function IncludeMark({
+  selected,
+  partial = false,
+}: {
+  selected: boolean;
+  partial?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 ${
+        selected || partial ? "border-brand" : "border-line-strong"
+      }`}
+    >
+      {selected ? (
+        <span className="size-2.5 rounded-full bg-brand" />
+      ) : (
+        partial && <span className="h-0.5 w-2 rounded-full bg-brand" />
+      )}
+    </span>
   );
 }
