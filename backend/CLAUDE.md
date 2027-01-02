@@ -128,6 +128,8 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 - `last_activity_at` は `X-User-Activity` があるときだけ更新する。
 - 失効させるトークン：ログアウトは現在の分、パスワード再設定・退会・未認証アカウントの削除は本人のすべて、メール変更の確定は現在以外のすべて。期限切れは1日1回の定期処理で削除する。
 - 転送ヘッダーのIPをそのまま信用しない。転送元（TrustProxies）は信頼せず、Next.jsが合言葉（`NEXTJS_PROXY_KEY`）付きで渡した利用者のIPだけを `UseClientIpFromNextJs` で使う（D-41）。
+- 公開先の Web サーバー（FrankenPHP の Caddy）の設定は `Caddyfile`。Railpack の標準はログが DEBUG で、通信のたびに合言葉・利用者のIP・リンクの署名が残るので、`level INFO` と、ヘッダー・URLの長い文字を除く設定を外さない（`CaddyfileLogTest` で確かめる）。ログのほかは標準に合わせる（D-41）。
+- DBのエラーはログに残すが、文の中のSQLに値（リンクの文字・メールアドレス・項目名など）を入れない（`config/database.php` の `mask_bindings_in_exception_messages`、`DatabaseErrorLogTest`）。
 
 ## 管理コマンド
 
