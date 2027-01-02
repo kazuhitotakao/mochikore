@@ -564,7 +564,7 @@ export function ReviewDialog({
 
               {/* まとめて選ぶボタンがあってもなくても、下の一覧の位置を変えない */}
               <div className="mt-5 mb-2 flex min-h-8 items-center justify-between gap-3">
-                <h3 className="font-bold">項目</h3>
+                <h3 className="font-bold">追加する項目</h3>
                 {bulkAction !== null && (
                   <button
                     type="button"
