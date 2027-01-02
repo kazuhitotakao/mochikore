@@ -173,7 +173,33 @@ class RegisterTest extends TestCase
             'null' => [null, 'メールアドレスを入力してください。'],
             '文字列でない' => [12345, 'メールアドレスを文字で入力してください。'],
             '形式違い' => ['abc', '正しいメールアドレスを入力してください。'],
+            // email:rfc は通すが、メールを送る部品が受け取らない（登録だけ済んで確認メールを送れなくなる）
+            'かっこの注釈つき' => ['a(memo)@example.com', '正しいメールアドレスを入力してください。'],
+            '途中にタブ' => ["a\t@example.com", '正しいメールアドレスを入力してください。'],
             '256文字' => [str_repeat('a', 244).'@example.com', 'メールアドレスは255文字以内で入力してください。'],
+        ];
+    }
+
+    #[DataProvider('unusualEmails')]
+    public function test_珍しい形でも、メールを送れるアドレスなら登録できる(string $email): void
+    {
+        $this->postJson('/api/register', ['email' => $email, 'password' => 'password1!', 'display_name' => 'たろう'])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('users', ['email' => $email]);
+    }
+
+    /**
+     * V-01：注釈つきを断るときに、正しいアドレスまで断らない
+     *
+     * @return array<string, array{string}>
+     */
+    public static function unusualEmails(): array
+    {
+        return [
+            '記号' => ["o'brien+list_a-b@example.co.jp"],
+            '引用符の中のかっこ' => ['"a(b)"@example.com'],
+            '日本語のドメイン' => ['a@日本語.jp'],
         ];
     }
 

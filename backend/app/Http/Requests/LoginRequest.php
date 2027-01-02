@@ -28,7 +28,7 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['bail', 'required', 'string', 'max:255', 'email:rfc'],
+            'email' => $this->emailRules(),
             'password' => ['bail', 'required', 'string', 'regex:/\A[!-~]{8,72}\z/'],
         ];
     }

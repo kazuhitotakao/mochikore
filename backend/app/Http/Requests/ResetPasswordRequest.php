@@ -30,7 +30,7 @@ class ResetPasswordRequest extends FormRequest
         return [
             // V-16：空でない文字列。前後の空白も削らずにそのまま照合する（bootstrap/app.php の trimStrings）
             'token' => ['bail', 'required', 'string'],
-            'email' => ['bail', 'required', 'string', 'max:255', 'email:rfc'],
+            'email' => $this->emailRules(),
             // V-02：会員登録と同じ条件。入力は変換しない
             'password' => ['bail', 'required', 'string', 'regex:/\A[!-~]{8,72}\z/'],
         ];

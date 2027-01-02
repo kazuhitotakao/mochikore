@@ -32,7 +32,7 @@ class RegisterUserRequest extends FormRequest
     {
         return [
             // V-01：DNS確認は条件にしない。登録済みかは AuthService で確かめる
-            'email' => ['bail', 'required', 'string', 'max:255', 'email:rfc'],
+            'email' => $this->emailRules(),
             // V-02：空白を含めず、ASCIIの0x21〜0x7Eで8〜72文字。入力は変換しない。72はbcryptが扱える上限
             'password' => ['bail', 'required', 'string', 'regex:/\A[!-~]{8,72}\z/'],
             // V-27・D-127：共同編集のメンバーに見せる表示名（ニックネーム）。アカウント設定と同じ条件

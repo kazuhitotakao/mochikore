@@ -182,6 +182,7 @@ class LoginTest extends TestCase
             'パスワードの前後の空白' => [['email' => 'user@example.com', 'password' => ' password1! '], 'password', $rule],
             'パスワードが文字列でない' => [['email' => 'user@example.com', 'password' => 12345678], 'password', 'パスワードを文字で入力してください。'],
             'メール形式違い' => [['email' => 'abc', 'password' => 'password1!'], 'email', '正しいメールアドレスを入力してください。'],
+            'メールがかっこの注釈つき' => [['email' => 'a(memo)@example.com', 'password' => 'password1!'], 'email', '正しいメールアドレスを入力してください。'],
             'メール256文字' => [['email' => str_repeat('a', 244).'@example.com', 'password' => 'password1!'], 'email', 'メールアドレスは255文字以内で入力してください。'],
             'メールが文字列でない' => [['email' => 12345, 'password' => 'password1!'], 'email', 'メールアドレスを文字で入力してください。'],
         ];
