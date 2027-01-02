@@ -98,6 +98,7 @@ class EmailChangeTest extends TestCase
             'empty array email' => [[], 'Password1!', 'pending_email', 'メールアドレスを入力してください。'],
             'array email' => [[1], 'Password1!', 'pending_email', 'メールアドレスを文字で入力してください。'],
             'bad email' => ['abc', 'Password1!', 'pending_email', '正しいメールアドレスを入力してください。'],
+            'comment email' => ['a(memo)@example.com', 'Password1!', 'pending_email', '正しいメールアドレスを入力してください。'],
             // Laravel の email:rfc は、国際的な決まり（RFC 5321）に合わせて254文字まで
             '255 email' => [str_repeat('a', 64).'@'.str_repeat('b', 62).'.'.str_repeat('c', 62).'.'.str_repeat('d', 60).'.com', 'Password1!', 'pending_email', '正しいメールアドレスを入力してください。'],
             '256 email' => [str_repeat('a', 245).'@example.co', 'Password1!', 'pending_email', 'メールアドレスは255文字以内で入力してください。'],

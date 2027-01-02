@@ -24,6 +24,7 @@ Laravel Boost などの新しいパッケージは、確認してから入れる
 - FormRequest の `authorize()` は `true` のまま。認可は Controller の `Gate::authorize()` で行う。
 - 入力条件は `09_バリデーション` の対象行・J列のセルメモ・共通C-01〜08、送受信の形は `06_API詳細` に合わせる。API-11 で `group_id` を受け取らない。
 - 入力エラーの文言は `lang/ja/validation.php` に日本語で用意する。
+- メールアドレスを受け取る FormRequest は `NormalizesEmail` の `normalizeEmail()` と `emailRules()` を使う（V-01）。`email:rfc` だけだと、メールを送る部品が受け取らないアドレスも通り、登録だけ済んで確認メールを送れない。
 - 応答は Resource で返し、Model をそのまま返さない。公開用は別の Resource にする。
 - 名前（リスト名・持ち物名・グループ名・よく使う項目・よく使うグループ・まとめ表示の名前）と公開リストの検索のキーワードは `max:100`、DBの列は VARCHAR(100)（公開の写しも同じ、D-143）。上限を変えるときは FormRequest・`lang/ja/validation.php`・テスト・migration と、frontend の定数をそろえる。
 - 持ち物のメモ（`memo`、D-141・V-33）は説明文と同じ扱い：`NormalizesListText::normalizeLineBreaks('memo')` で CRLF・CR を LF にし、`nullable|string|max:200`。API-11 では送られた空欄・null で消し、省略は変えない。メモを変えたら名前と同じく親の `updated_at` だけを新しくし、`grouping_revision` は増やさない。持ち物を写す処理（公開の写し `PublicListService::writeSnapshot`・複製とコピー `PackingListService::copyLocked`・コピーと取り込み `ItemTransferService`）はメモも写す。よく使う項目には写さない。

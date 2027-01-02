@@ -27,7 +27,7 @@ class SendEmailChangeRequest extends FormRequest
     {
         return [
             // V-16・V-01：登録済みかはここで判定せず、同じ受付応答を保つ
-            'pending_email' => ['bail', 'required', 'string', 'max:255', 'email:rfc'],
+            'pending_email' => $this->emailRules(),
             'password' => ['bail', 'required', 'string', 'regex:/\A[!-~]{8,72}\z/'],
         ];
     }

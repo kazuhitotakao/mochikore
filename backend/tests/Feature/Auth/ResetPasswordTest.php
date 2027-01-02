@@ -259,14 +259,16 @@ class ResetPasswordTest extends TestCase
 
     public function test_条件に合わないメールアドレスは入力エラーになる(): void
     {
-        $this->postJson('/api/reset-password', [
-            'token' => 'abc',
-            'email' => 'abc',
-            'password' => 'new-password1',
-        ])
-            ->assertUnprocessable()
-            ->assertJsonPath('code', 'validation_error')
-            ->assertJsonPath('errors.email', ['正しいメールアドレスを入力してください。']);
+        foreach (['abc', 'a(memo)@example.com'] as $email) {
+            $this->postJson('/api/reset-password', [
+                'token' => 'abc',
+                'email' => $email,
+                'password' => 'new-password1',
+            ])
+                ->assertUnprocessable()
+                ->assertJsonPath('code', 'validation_error')
+                ->assertJsonPath('errors.email', ['正しいメールアドレスを入力してください。']);
+        }
     }
 
     private function tokenFor(User $user): string
