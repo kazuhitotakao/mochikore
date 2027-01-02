@@ -98,6 +98,8 @@ class EmailChangeTest extends TestCase
             'empty array email' => [[], 'Password1!', 'pending_email', 'メールアドレスを入力してください。'],
             'array email' => [[1], 'Password1!', 'pending_email', 'メールアドレスを文字で入力してください。'],
             'bad email' => ['abc', 'Password1!', 'pending_email', '正しいメールアドレスを入力してください。'],
+            // Laravel の email:rfc は、国際的な決まり（RFC 5321）に合わせて254文字まで
+            '255 email' => [str_repeat('a', 64).'@'.str_repeat('b', 62).'.'.str_repeat('c', 62).'.'.str_repeat('d', 60).'.com', 'Password1!', 'pending_email', '正しいメールアドレスを入力してください。'],
             '256 email' => [str_repeat('a', 245).'@example.co', 'Password1!', 'pending_email', 'メールアドレスは255文字以内で入力してください。'],
             'empty password' => ['next@example.com', '', 'password', 'パスワードを入力してください。'],
             'null password' => ['next@example.com', null, 'password', 'パスワードを入力してください。'],
@@ -125,10 +127,10 @@ class EmailChangeTest extends TestCase
         $this->assertNull($user->fresh()->pending_email);
     }
 
-    public function test_255文字のアドレスと8文字または72文字のパスワードを受け付ける(): void
+    public function test_254文字のアドレスと8文字または72文字のパスワードを受け付ける(): void
     {
-        $email = str_repeat('a', 64).'@'.str_repeat('b', 62).'.'.str_repeat('c', 62).'.'.str_repeat('d', 60).'.com';
-        $this->assertSame(255, strlen($email));
+        $email = str_repeat('a', 64).'@'.str_repeat('b', 62).'.'.str_repeat('c', 62).'.'.str_repeat('d', 59).'.com';
+        $this->assertSame(254, strlen($email));
         foreach ([8, 72] as $length) {
             $password = str_repeat('a', $length);
             $user = User::factory()->create(['password' => $password]);
